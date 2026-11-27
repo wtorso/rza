@@ -1538,6 +1538,7 @@ fn void open_casc(String rest, int line, bool is_async) {
 		.seq = casc_seq,
 		.is_async = is_async,
 		.block = (int)blocks.len() - 1,
+		.scope = cur_proc,
 		.med_idxs = med_idxs,
 		.med_names = med_names,
 		.med_count = count,

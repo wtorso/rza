@@ -12,6 +12,7 @@ struct Value {
 	ScalarType scalar_type;
 	Immediate immediate;
 	int block;
+	int next_name;
 	String source_name;
 }
 
@@ -28,7 +29,12 @@ fn int value_scope(int block) {
 	Block current = blocks[block];
 	if (current.kind == 0) return 0;
 	if (current.kind == 1) return current.aux + 1;
-	return cur_proc;
+	assert(current.kind == 2);
+	int cascade_index = current.aux - 1;
+	assert(cascade_index >= 0 && cascade_index < (int)cascades.len());
+	Cascade owner = cascades[cascade_index];
+	assert(owner.seq == current.aux && owner.block == block);
+	return owner.scope;
 }
 
 fn int value_new(ValueKind kind, ScalarType scalar_type, int block, String source_name) {
@@ -39,6 +45,7 @@ fn int value_new(ValueKind kind, ScalarType scalar_type, int block, String sourc
 		.kind = kind,
 		.scalar_type = scalar_type,
 		.block = block,
+		.next_name = -1,
 		.source_name = source_name
 	});
 	return id;
@@ -50,8 +57,13 @@ fn int value_find(String name, int block) {
 	int? found = value_names.get(name);
 	if (catch found) return -1;
 	int id = found;
-	assert(id >= 0 && id < (int)values.len());
-	return value_scope(values[id].block) == value_scope(block) ? id : -1;
+	int scope = value_scope(block);
+	while (id >= 0) {
+		assert(id < (int)values.len());
+		if (value_scope(values[id].block) == scope) return id;
+		id = values[id].next_name;
+	}
+	return -1;
 }
 
 fn int value_define(String name, int block, ScalarType scalar_type, int line) {
@@ -64,6 +76,8 @@ fn int value_define(String name, int block, ScalarType scalar_type, int line) {
 		viol(line, "STRUCT", "too many values");
 		return -1;
 	}
+	int previous = value_names.get(name) ?? -1;
+	values[id].next_name = previous;
 	value_names.set(name, id);
 	return id;
 }

@@ -151,6 +151,7 @@ struct Cascade {
 	int seq;
 	bool is_async;
 	int block;
+	int scope;
 	int[CASC_MED_MAX] med_idxs;
 	String[CASC_MED_MAX] med_names;
 	int med_count;
