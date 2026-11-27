@@ -1,0 +1,16 @@
+res data, field, 4
+med data_m, data, field
+
+mov.f32 source, 0x3f800000
+store.f32 [data_m + 0], source
+load.f32 loaded, [data_m + 0]
+mov.f32 copied, loaded
+add.f32 doubled, copied, copied
+add.f32 tripled, doubled, 0x3f800000
+bitcast.i32.f32 bits, tripled
+print bits
+cvt.i32.f32 integer, tripled
+print integer
+cvt.f64.f32 wide, copied
+print wide
+ret

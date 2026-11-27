@@ -170,3 +170,48 @@ fn void strict_values_emit_distinct_zero_initialized_locals() @test {
     assert(out.str_view() == "    int64_t v16 = 0;\n");
     free_checker();
 }
+
+
+fn void check_failed_instruction_atomic(String source, String message) {
+    start_invalid_layout(source);
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 1 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == message);
+    assert(value_find("x", 0) == -1);
+    free_checker();
+}
+
+fn void failed_named_destinations_are_atomic() @test {
+    check_failed_instruction_atomic("mov x, x", "unknown value x");
+    check_failed_instruction_atomic("add x, x, 1", "unknown value x");
+    check_failed_instruction_atomic("add x, %r0, missing", "unknown value missing");
+    check_failed_instruction_atomic("load x, [missing_m + 0]",
+        "load via unknown mediator missing_m");
+    check_failed_instruction_atomic("cvt.u64.f32 x, missing", "unknown value missing");
+    check_failed_instruction_atomic("inc x, x", "unknown value x");
+    check_failed_instruction_atomic("mov.i8 x, 300", "immediate out of i8 range: 300");
+    check_failed_instruction_atomic("add.i8 x, %r0, 300",
+        "immediate out of i8 range: 300");
+    start_invalid_layout("mov x, x\nmov x, 1\n");
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 1 && lsp_diags[0].msg == "unknown value x");
+    assert(value_find("x", 0) >= 0);
+    assert(instrs.len() == 1);
+    free_checker();
+}
+
+fn void await_defines_value_once_for_later_reads() @test {
+    prepare_checker("await completed\nprint completed\n");
+    ValueId completed = value_find("completed", 0);
+    assert(completed >= 0);
+    assert(values[completed].scalar_type == ScalarType.I64);
+    assert(instrs.len() == 2);
+    assert(instrs[0].op == Op.AWAIT && instrs[0].a == completed);
+    assert(instrs[1].op == Op.PRINT && instrs[1].a == completed);
+    op_await("completed", 3);
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "DUP");
+    assert(lsp_diags[0].msg == "duplicate value completed");
+    assert(instrs.len() == 2 && value_find("completed", 0) == completed);
+    free_checker();
+}

@@ -1008,12 +1008,13 @@ fn int resolve_mem_med(
 fn void op_load2(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
-	int dst     = parse_destination(buf[0], line, desc.scalar_type);
 	int off     = 0;
 	int off_reg = -1;
 	int field   = -1;
 	int mi      = resolve_mem_med(buf[1], line, desc, &off, &off_reg, &field);
-	if (dst < 0 || mi < 0) return;
+	if (mi < 0) return;
+	int dst = parse_destination(buf[0], line, desc.scalar_type);
+	if (dst < 0) return;
 	add_instr(
 		{
 			.op = Op.LOAD,
@@ -1055,9 +1056,10 @@ fn void op_store2(String rest, int line, OpDesc* desc) {
 fn void op_conversion(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
-	int dst = parse_destination(buf[0], line, desc.scalar_type);
 	int src = parse_value(buf[1], line);
-	if (dst < 0 || src < 0) return;
+	if (src < 0) return;
+	int dst = parse_destination(buf[0], line, desc.scalar_type);
+	if (dst < 0) return;
 	add_instr({
 		.op = desc.op,
 		.line = line,
@@ -1073,14 +1075,14 @@ fn void op_mov(String rest, int line, OpDesc* desc) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
-	int dst = parse_destination(buf[0], line, desc.scalar_type);
-	if (dst < 0) return;
 	if (is_int(buf[1])) {
 		Immediate value;
 		bool valid = desc.typed
 			? parse_typed_immediate(buf[1], desc.scalar_type, line, &value)
 			: parse_i64(buf[1], line, &value);
 		if (!valid) return;
+		int dst = parse_destination(buf[0], line, desc.scalar_type);
+		if (dst < 0) return;
 		add_instr({
 			.op = Op.MOV,
 			.line = line,
@@ -1093,6 +1095,8 @@ fn void op_mov(String rest, int line, OpDesc* desc) {
 	}
 	int src = parse_value(buf[1], line);
 	if (src < 0) return;
+	int dst = parse_destination(buf[0], line, desc.scalar_type);
+	if (dst < 0) return;
 	add_instr({
 		.op = Op.MOV,
 		.line = line,
@@ -1108,9 +1112,8 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[3] buf;
 	if (!split_ops_exact(rest, 3, line, desc.source_name, &buf)) return;
-	int d = parse_destination(buf[0], line, desc.scalar_type);
 	int a = parse_value(buf[1], line);
-	if (d < 0 || a < 0) return;
+	if (a < 0) return;
 	if (is_int(buf[2])) {
 		Immediate value;
 		bool shift_count = desc.alu_op == AluOp.SHL || desc.alu_op == AluOp.SHR ||
@@ -1119,6 +1122,8 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 			? parse_typed_immediate(buf[2], desc.scalar_type, line, &value)
 			: parse_i64(buf[2], line, &value);
 		if (!valid) return;
+		int d = parse_destination(buf[0], line, desc.scalar_type);
+		if (d < 0) return;
 		add_instr({
 			.op = Op.ALU3,
 			.line = line,
@@ -1133,6 +1138,8 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 	}
 	int b = parse_value(buf[2], line);
 	if (b < 0) return;
+	int d = parse_destination(buf[0], line, desc.scalar_type);
+	if (d < 0) return;
 	add_instr({
 		.op = Op.ALU3,
 		.line = line,
@@ -1170,9 +1177,10 @@ fn void op_alu1(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	int count = split_ops(rest, &buf);
 	if (count == 2 && buf[0].len > 0 && buf[1].len > 0) {
-		int dst = parse_destination(buf[0], line, desc.scalar_type);
 		int src = parse_value(buf[1], line);
-		if (dst < 0 || src < 0) return;
+		if (src < 0) return;
+		int dst = parse_destination(buf[0], line, desc.scalar_type);
+		if (dst < 0) return;
 		add_rmw3(dst, src, line, desc);
 		return;
 	}
@@ -1210,7 +1218,7 @@ fn void op_await(String rest, int line) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[1] buf;
 	if (!split_ops_exact(rest, 1, line, "await", &buf)) return;
-	int r = parse_value(buf[0], line);
+	int r = parse_destination(buf[0], line, ScalarType.I64);
 	if (r < 0) return;
 	add_instr({ .op = Op.AWAIT, .line = line, .a = r });
 }

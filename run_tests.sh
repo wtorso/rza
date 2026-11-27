@@ -771,6 +771,7 @@ for t in fib counter indexed mangle_label mangle_proc mangle_cav no_cells unalig
     run_good "$t"
 done
 DIR=tests/fixtures/values run_good named_basic
+DIR=tests/fixtures/values run_good named_float
 DIR=tests/fixtures/cascades run_good back_button
 DIR=tests/fixtures/cascades run_good cascade
 DIR=tests/fixtures/ownership run_good decay_subtree
@@ -1215,7 +1216,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=335
+EXPECTED_PASS=336
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1225,7 +1226,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=334; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=335; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

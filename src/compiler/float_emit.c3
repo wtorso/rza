@@ -64,7 +64,7 @@ fn void emit_float_load(
     pad(out, ind + 1);
     out.appendf("memcpy(&value, (char*)%s + %s, %d);\n", ptr, offset, single ? 4 : 8);
     pad(out, ind + 1);
-    out.appendf("r%d = %s(value); }\n", ins.a, single ? "rez_f32_from_bits"
+    out.appendf("%s = %s(value); }\n", value_cname(ins.a), single ? "rez_f32_from_bits"
         : "rez_f64_from_bits");
 }
 
@@ -77,8 +77,8 @@ fn void emit_float_store(
 ) {
     bool single = ins.scalar_type == ScalarType.F32;
     assert(single || ins.scalar_type == ScalarType.F64);
-    out.appendf("{ uint%d_t value = (uint%d_t)rez_i64_bits(r%d);\n",
-        single ? 32 : 64, single ? 32 : 64, ins.a);
+    out.appendf("{ uint%d_t value = (uint%d_t)rez_i64_bits(%s);\n",
+        single ? 32 : 64, single ? 32 : 64, value_cname(ins.a));
     pad(out, ind + 1);
     out.appendf("memcpy((char*)%s + %s, &value, %d);\n", ptr, offset, single ? 4 : 8);
     pad(out, ind);
@@ -92,13 +92,14 @@ fn void emit_float_mov(Output* out, int ind, Instr* ins) {
     pad(out, ind);
     String helper = single ? "rez_f32_from_bits" : "rez_f64_from_bits";
     if (!immediate) {
-        out.appendf("r%d = %s((uint64_t)r%d);\n", ins.a, helper, ins.b);
+        out.appendf("%s = %s((uint64_t)%s);\n", value_cname(ins.a), helper, value_cname(ins.b));
         return;
     }
     if (single) {
-        out.appendf("r%d = %s(0x%08xULL);\n", ins.a, helper, (uint)ins.immediate.bits);
+        out.appendf("%s = %s(0x%08xULL);\n", value_cname(ins.a), helper, (uint)ins.immediate.bits);
     } else {
-        out.appendf("r%d = %s(0x%016xULL);\n", ins.a, helper, (ulong)ins.immediate.bits);
+        out.appendf("%s = %s(0x%016xULL);\n",
+            value_cname(ins.a), helper, (ulong)ins.immediate.bits);
     }
 }
 
@@ -125,15 +126,17 @@ fn void emit_float_alu3(Output* out, int ind, Instr* ins) {
     String helper = float_alu_helper(ins.alu_op, single);
     pad(out, ind);
     if (ins.operand_kind != OperandKind.IMMEDIATE) {
-        out.appendf("r%d = %s(r%d, r%d);\n", ins.a, helper, ins.b, ins.c);
+        out.appendf("%s = %s(%s, %s);\n",
+            value_cname(ins.a), helper, value_cname(ins.b), value_cname(ins.c));
         return;
     }
     String bits_helper = single ? "rez_f32_from_bits" : "rez_f64_from_bits";
     if (single) {
-        out.appendf("r%d = %s(r%d, %s(0x%08xULL));\n", ins.a, helper, ins.b,
+        out.appendf("%s = %s(%s, %s(0x%08xULL));\n", value_cname(ins.a), helper, value_cname(ins.b),
             bits_helper, (uint)ins.immediate.bits);
     } else {
-        out.appendf("r%d = %s(r%d, %s(0x%016xULL));\n", ins.a, helper, ins.b,
+        out.appendf("%s = %s(%s, %s(0x%016xULL));\n",
+            value_cname(ins.a), helper, value_cname(ins.b),
             bits_helper, (ulong)ins.immediate.bits);
     }
 }
@@ -145,11 +148,12 @@ fn void emit_float_bitcast(Output* out, int ind, Instr* ins) {
         scalar_type_desc(ins.source_type).bit_width);
     pad(out, ind);
     if (ins.scalar_type == ScalarType.I64) {
-        out.appendf("r%d = rez_i64_value(rez_i64_bits(r%d));\n", ins.a, ins.b);
+        out.appendf("%s = rez_i64_value(rez_i64_bits(%s));\n",
+            value_cname(ins.a), value_cname(ins.b));
         return;
     }
     String helper = cat({"rez_", scalar_type_desc(ins.scalar_type).source_name, "_from_bits"});
-    out.appendf("r%d = %s(rez_i64_bits(r%d));\n", ins.a, helper, ins.b);
+    out.appendf("%s = %s(rez_i64_bits(%s));\n", value_cname(ins.a), helper, value_cname(ins.b));
 }
 
 fn String float_cvt_value_helper(Instr* ins) {
@@ -180,7 +184,7 @@ fn void emit_float_cvt(Output* out, int ind, Instr* ins) {
     if (!scalar_type_is_float(ins.scalar_type)) {
         String helper = float_cvt_integer_helper(ins);
         pad(out, ind);
-        out.appendf("if (%s(r%d, &r%d)) {\n", helper, ins.b, ins.a);
+        out.appendf("if (%s(%s, &%s)) {\n", helper, value_cname(ins.b), value_cname(ins.a));
         emit_coded_fault(out, ind + 1, "RZA_FAULT_ARITHMETIC_OVERFLOW", ins.line,
             "invalid conversion", "");
         pad(out, ind);
@@ -189,7 +193,7 @@ fn void emit_float_cvt(Output* out, int ind, Instr* ins) {
     }
     String helper = float_cvt_value_helper(ins);
     pad(out, ind);
-    out.appendf("r%d = %s(r%d);\n", ins.a, helper, ins.b);
+    out.appendf("%s = %s(%s);\n", value_cname(ins.a), helper, value_cname(ins.b));
 }
 
 fn void emit_float_conversion(Output* out, int ind, Instr* ins) {
