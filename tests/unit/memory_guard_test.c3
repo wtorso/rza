@@ -98,7 +98,8 @@ fn void allocation_guard_list_reset() @test {
     blocks.free();
     labels.free();
     instrs.free();
+    values.free();
     lsp_diags.free();
     g_state_inited = false;
-    assert(list_guard.release_count == 11);
+    assert(list_guard.release_count == 12);
 }

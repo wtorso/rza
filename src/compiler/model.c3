@@ -198,12 +198,14 @@ enum Op : char {
 	RET
 }
 
+alias ValueId = int;
+
 struct Instr {
 	Op op;
 	int line;
 	int func; // 0 = main, иначе индекс proc (1-based)
 	int block;
-	int a, b, c; // regs / imm / off / size / casc idx
+	ValueId a, b, c; // value ids / imm / off / size / casc idx
 	int x, y; // индексы frame/cell/med/proc
 	String s1;
 	Immediate immediate;

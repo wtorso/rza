@@ -19,6 +19,7 @@ fn void init_state_lists() {
 	blocks.init(list_mem, NODE_MAX);
 	labels.init(list_mem, NODE_MAX);
 	instrs.init(list_mem, NODE_MAX);
+	values.init(list_mem, NODE_MAX);
 	lsp_diags.init(list_mem, LSP_DIAG_MAX + 1);
 	g_state_inited = true;
 }
@@ -51,6 +52,7 @@ fn void reset_state() {
 	casc_seq = 0;
 	g_lib_mode = false;
 	blocks.push({ .kind = 0, .aux = 0 }); // block 0 = top
+	reset_values();
 	// field — frames[0], бессмертен
 	frames.push(
 		{
@@ -241,7 +243,11 @@ fn bool check_name(String name, int line) {
 fn int parse_reg(String tok, int line) {
 	if (tok.len >= 3 && tok[0] == '%' && tok[1] == 'r' && is_int(tok[2..])) {
 		int r = tok[2..].to_int() ?? -1;
-		if (r >= 0 && r <= 15) return r;
+		if (r >= 0 && r <= 15) {
+			int id = value_find(LEGACY_VALUE_NAMES[r], 0);
+			assert(id == r);
+			return id;
+		}
 	}
 	viol(line, "STRUCT", cat({ "bad register ", tok, " (want %r0..%r15)" }));
 	return -1;
