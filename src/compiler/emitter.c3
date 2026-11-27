@@ -166,9 +166,10 @@ fn void func_instr_bounds(int func, int* first, int* end) {
     *end = info.last_instr + 1;
 }
 
-// битмаски чтения/записи регистров функции
+// Legacy registers use masks; named values use fixed-storage read/write marks.
 fn void scan_regs(int func, uint* rd, uint* wr) {
     *rd = 0; *wr = 0;
+    clear_value_marks();
     int first, end;
     func_instr_bounds(func, &first, &end);
     for (int i = first; i < end; i++) {
@@ -176,38 +177,42 @@ fn void scan_regs(int func, uint* rd, uint* wr) {
         if (func == 0 && ins.func != 0) continue;
         switch (ins.op) {
             case Op.LOAD:
-                *wr |= 1u << ins.a;
-                if (ins.c >= 0) *rd |= 1u << ins.c;
+                *wr = mark_value_write(ins.a, *wr);
+                if (ins.c >= 0) *rd = mark_value_read(ins.c, *rd);
             case Op.STORE:
-                *rd |= 1u << ins.a;
-                if (ins.c >= 0) *rd |= 1u << ins.c;
+                *rd = mark_value_read(ins.a, *rd);
+                if (ins.c >= 0) *rd = mark_value_read(ins.c, *rd);
             case Op.VIEW:
                 if (meds[ins.x].view_offset.operand_kind == OperandKind.REGISTER) {
-                    *rd |= 1u << meds[ins.x].view_offset.reg;
+                    *rd = mark_value_read(meds[ins.x].view_offset.reg, *rd);
                 }
                 if (meds[ins.x].view_length.operand_kind == OperandKind.REGISTER) {
-                    *rd |= 1u << meds[ins.x].view_length.reg;
+                    *rd = mark_value_read(meds[ins.x].view_length.reg, *rd);
                 }
             case Op.MOV:
                 if (ins.operand_kind == OperandKind.REGISTER && ins.a == ins.b) break;
-                *wr |= 1u << ins.a;
-                if (ins.operand_kind == OperandKind.REGISTER) *rd |= 1u << ins.b;
+                *wr = mark_value_write(ins.a, *wr);
+                if (ins.operand_kind == OperandKind.REGISTER) {
+                    *rd = mark_value_read(ins.b, *rd);
+                }
             case Op.CVT: case Op.BITCAST:
-                *wr |= 1u << ins.a;
-                *rd |= 1u << ins.b;
+                *wr = mark_value_write(ins.a, *wr);
+                *rd = mark_value_read(ins.b, *rd);
             case Op.ALU3:
-                *wr |= 1u << ins.a;
+                *wr = mark_value_write(ins.a, *wr);
                 if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.REGISTER
                         && ins.b == ins.c) break;
-                *rd |= 1u << ins.b;
-                if (ins.operand_kind == OperandKind.REGISTER) *rd |= 1u << ins.c;
+                *rd = mark_value_read(ins.b, *rd);
+                if (ins.operand_kind == OperandKind.REGISTER) {
+                    *rd = mark_value_read(ins.c, *rd);
+                }
             case Op.ALU1:
-                *rd |= 1u << ins.a;
-                *wr |= 1u << ins.a;
-            case Op.PRINT: *rd |= 1u << ins.a;
-            case Op.AWAIT: *wr |= 1u << ins.a;
-            case Op.BRZ:   *rd |= 1u << ins.a;
-            case Op.BRNZ:  *rd |= 1u << ins.a;
+                *rd = mark_value_read(ins.a, *rd);
+                *wr = mark_value_write(ins.a, *wr);
+            case Op.PRINT: *rd = mark_value_read(ins.a, *rd);
+            case Op.AWAIT: *wr = mark_value_write(ins.a, *wr);
+            case Op.BRZ:   *rd = mark_value_read(ins.a, *rd);
+            case Op.BRNZ:  *rd = mark_value_read(ins.a, *rd);
             default: break;
         }
     }
@@ -239,6 +244,7 @@ fn void emit_writeonly_silence(Output* out, int ind, uint rd, uint wr) {
             out.appendf("(void)r%d;\n", r);
         }
     }
+    emit_marked_value_writeonly(out, ind);
 }
 
 // Полные глобальные медиаторы инициализируются при создании res или OUT.
@@ -293,7 +299,7 @@ fn Cell* validated_access_cell(Instr* ins) {
 fn void append_access_offset(DString* out, Instr* ins) {
     Cell* cell = validated_access_cell(ins);
     if (cell.layout < 0) {
-        if (ins.c >= 0) { out.appendf("r%d", ins.c); }
+        if (ins.c >= 0) { out.appendf("%s", value_cname(ins.c)); }
         else { out.appendf("%d", ins.b); }
         return;
     }
@@ -301,7 +307,8 @@ fn void append_access_offset(DString* out, Instr* ins) {
     int field_offset = layout_fields[ins.y].offset_bytes;
     assert(stride > 0 && cell.element_count > 0);
     if (ins.c >= 0) {
-        out.appendf("(uint64_t)r%d * %d + %d", ins.c, stride, field_offset);
+        out.appendf("(uint64_t)%s * %d + %d",
+            value_cname(ins.c), stride, field_offset);
     } else {
         assert(ins.b >= 0 && ins.b < cell.element_count);
         long offset = (long)ins.b * stride + field_offset;
@@ -409,8 +416,8 @@ fn void emit_dynamic_bounds_guard(Output* out, int ind, Instr* ins) {
     pad(out, ind);
     if (cell.layout >= 0 && ins.c >= 0) {
         int stride = layouts[cell.layout].size_bytes;
-        out.appendf("if (r%d < 0 || (uint64_t)r%d >= %s.size / %d) {\n",
-                    ins.c, ins.c, meds[ins.x].cname, stride);
+        out.appendf("if (%s < 0 || (uint64_t)%s >= %s.size / %d) {\n",
+            value_cname(ins.c), value_cname(ins.c), meds[ins.x].cname, stride);
     } else {
         long offset = ins.b;
         if (cell.layout >= 0) {
@@ -418,8 +425,8 @@ fn void emit_dynamic_bounds_guard(Output* out, int ind, Instr* ins) {
             offset = offset * stride + layout_fields[ins.y].offset_bytes;
         }
         if (ins.c >= 0) {
-            out.appendf("if (!rez_cell_bounds(%s, (uint64_t)r%d, %d)) {\n",
-                        meds[ins.x].cname, ins.c, width);
+            out.appendf("if (!rez_cell_bounds(%s, (uint64_t)%s, %d)) {\n",
+                meds[ins.x].cname, value_cname(ins.c), width);
         } else {
             out.appendf("if (!rez_cell_bounds(%s, %d, %d)) {\n",
                         meds[ins.x].cname, offset, width);
@@ -440,14 +447,16 @@ fn void emit_bounds_guard(Output* out, int ind, Instr* ins) {
     Cell* cell = validated_access_cell(ins);
     pad(out, ind);
     if (cell.layout >= 0) {
-        out.appendf("if (r%d < 0 || (uint64_t)r%d >= %d) {\n", ins.c, ins.c, extent);
+        out.appendf("if (%s < 0 || (uint64_t)%s >= %d) {\n",
+            value_cname(ins.c), value_cname(ins.c), extent);
     } else {
         int width = scalar_width(ins.scalar_type);
         assert(width > 0);
         if (extent < width) {
             out.append_string("if (1) {\n");
         } else {
-            out.appendf("if ((uint64_t)r%d > %d) {\n", ins.c, extent - width);
+            out.appendf("if ((uint64_t)%s > %d) {\n",
+                value_cname(ins.c), extent - width);
         }
     }
     emit_fault(out, ind + 1, ins.line, "out of bounds", meds[ins.x].name);
@@ -507,11 +516,11 @@ fn void emit_load(Output* out, int ind, Instr* ins, bool in_casc) {
     if (scalar_type_is_float(ins.scalar_type)) {
         emit_float_load(out, ind, ins, ptr, oex.str_view());
     } else if (ins.scalar_type == ScalarType.U8) {
-        out.appendf("r%d = (int64_t)*(unsigned char*)((char*)%s + %s);",
-                    ins.a, ptr, oex.str_view());
+        out.appendf("%s = (int64_t)*(unsigned char*)((char*)%s + %s);",
+            value_cname(ins.a), ptr, oex.str_view());
     } else if (ins.scalar_type == ScalarType.I8) {
-        out.appendf("r%d = rez_i8_from_bits((uint64_t)*(unsigned char*)((char*)%s + %s));",
-                    ins.a, ptr, oex.str_view());
+        out.appendf("%s = rez_i8_from_bits((uint64_t)*(unsigned char*)((char*)%s + %s));",
+            value_cname(ins.a), ptr, oex.str_view());
     } else if (ins.scalar_type == ScalarType.I16 || ins.scalar_type == ScalarType.U16) {
         String helper = ins.scalar_type == ScalarType.I16
             ? "rez_i16_from_bits" : "rez_u16_from_bits";
@@ -519,7 +528,7 @@ fn void emit_load(Output* out, int ind, Instr* ins, bool in_casc) {
         pad(out, ind + 1);
         out.appendf("memcpy(&value, (char*)%s + %s, 2);\n", ptr, oex.str_view());
         pad(out, ind + 1);
-        out.appendf("r%d = %s(value); }\n", ins.a, helper);
+        out.appendf("%s = %s(value); }\n", value_cname(ins.a), helper);
     } else if (ins.scalar_type == ScalarType.I32 || ins.scalar_type == ScalarType.U32) {
         String helper = ins.scalar_type == ScalarType.I32
             ? "rez_i32_from_bits" : "rez_u32_from_bits";
@@ -527,16 +536,16 @@ fn void emit_load(Output* out, int ind, Instr* ins, bool in_casc) {
         pad(out, ind + 1);
         out.appendf("memcpy(&value, (char*)%s + %s, 4);\n", ptr, oex.str_view());
         pad(out, ind + 1);
-        out.appendf("r%d = %s(value); }\n", ins.a, helper);
+        out.appendf("%s = %s(value); }\n", value_cname(ins.a), helper);
     } else if (ins.scalar_type == ScalarType.U64) {
         out.append_string("{ uint64_t value;\n");
         pad(out, ind + 1);
         out.appendf("memcpy(&value, (char*)%s + %s, 8);\n", ptr, oex.str_view());
         pad(out, ind + 1);
-        out.appendf("r%d = rez_u64_from_bits(value); }\n", ins.a);
+        out.appendf("%s = rez_u64_from_bits(value); }\n", value_cname(ins.a));
     } else {
-        out.appendf("memcpy(&r%d, (char*)%s + %s, 8);",
-                    ins.a, ptr, oex.str_view());
+        out.appendf("memcpy(&%s, (char*)%s + %s, 8);",
+            value_cname(ins.a), ptr, oex.str_view());
     }
     out.append_string(in_casc || hoisted ? "\n" : " }\n");
 }
@@ -568,30 +577,31 @@ fn void emit_store(Output* out, int ind, Instr* ins, bool in_casc) {
     if (scalar_type_is_float(ins.scalar_type)) {
         emit_float_store(out, ind, ins, ptr, sex.str_view());
     } else if (ins.scalar_type == ScalarType.I16 || ins.scalar_type == ScalarType.U16) {
-        out.appendf("{ uint16_t value = (uint16_t)r%d;\n", ins.a);
+        out.appendf("{ uint16_t value = (uint16_t)%s;\n", value_cname(ins.a));
         pad(out, ind + 1);
         out.appendf("memcpy((char*)%s + %s, &value, 2);\n", ptr, sex.str_view());
         pad(out, ind);
         out.append_string("}\n");
     } else if (ins.scalar_type == ScalarType.I32 || ins.scalar_type == ScalarType.U32) {
-        out.appendf("{ uint32_t value = (uint32_t)r%d;\n", ins.a);
+        out.appendf("{ uint32_t value = (uint32_t)%s;\n", value_cname(ins.a));
         pad(out, ind + 1);
         out.appendf("memcpy((char*)%s + %s, &value, 4);\n", ptr, sex.str_view());
         pad(out, ind);
         out.append_string("}\n");
     } else if (ins.scalar_type != ScalarType.I64 && ins.scalar_type != ScalarType.U64) {
-        out.appendf("*(unsigned char*)((char*)%s + %s) = (unsigned char)r%d;",
-                    ptr, sex.str_view(), ins.a);
+        out.appendf("*(unsigned char*)((char*)%s + %s) = (unsigned char)%s;",
+            ptr, sex.str_view(), value_cname(ins.a));
     } else {
-        out.appendf("memcpy((char*)%s + %s, &r%d, 8);",
-                    ptr, sex.str_view(), ins.a);
+        out.appendf("memcpy((char*)%s + %s, &%s, 8);",
+            ptr, sex.str_view(), value_cname(ins.a));
     }
     out.append_string(in_casc || hoisted ? "\n" : " }\n");
 }
 
 fn void emit_checked_arith(Output* out, int ind, Instr* ins, String helper, String rhs) {
     pad(out, ind);
-    out.appendf("if (%s(r%d, %s, &r%d)) {\n", helper, ins.b, rhs, ins.a);
+    out.appendf("if (%s(%s, %s, &%s)) {\n",
+        helper, value_cname(ins.b), rhs, value_cname(ins.a));
     emit_fault(out, ind + 1, ins.line, "arithmetic overflow", "");
     pad(out, ind);
     out.append_string("}\n");
@@ -599,6 +609,8 @@ fn void emit_checked_arith(Output* out, int ind, Instr* ins, String helper, Stri
 
 fn String alu_emit_name(AluOp op) {
     switch (op) {
+        case AluOp.INC: return "rez_i64_add";
+        case AluOp.DEC: return "rez_i64_sub";
         case AluOp.ADD: return "rez_i64_add";
         case AluOp.SUB: return "rez_i64_sub";
         case AluOp.MUL: return "rez_i64_mul";
@@ -620,7 +632,7 @@ fn String numeric8_rhs(Instr* ins) {
     DString out = dstring::new(workmem);
     defer out.free();
     if (ins.operand_kind != OperandKind.IMMEDIATE) {
-        out.appendf("r%d", ins.c);
+        out.appendf("%s", value_cname(ins.c));
         return out.copy_str(workmem);
     }
     bool shift = ins.alu_op == AluOp.SHL || ins.alu_op == AluOp.SHR ||
@@ -717,7 +729,7 @@ fn void emit_numeric8_division(Output* out, int ind, Instr* ins, String rhs) {
         default: unreachable("unsupported narrow division");
     }
     pad(out, ind);
-    out.appendf("if (%s(r%d, %s)) {\n", guard, ins.b, rhs);
+    out.appendf("if (%s(%s, %s)) {\n", guard, value_cname(ins.b), rhs);
     emit_fault(out, ind + 1, ins.line, "division", "");
     pad(out, ind);
     out.append_string("}\n");
@@ -738,7 +750,8 @@ fn void emit_numeric8_division(Output* out, int ind, Instr* ins, String rhs) {
         if (ins.scalar_type == ScalarType.U64) helper = "rez_u64_mod";
     }
     pad(out, ind);
-    out.appendf("r%d = %s(r%d, %s);\n", ins.a, helper, ins.b, rhs);
+    out.appendf("%s = %s(%s, %s);\n",
+        value_cname(ins.a), helper, value_cname(ins.b), rhs);
 }
 
 fn void emit_numeric8_shift(Output* out, int ind, Instr* ins, String rhs) {
@@ -779,7 +792,8 @@ fn void emit_numeric8_shift(Output* out, int ind, Instr* ins, String rhs) {
         default: unreachable();
     }
     pad(out, ind);
-    out.appendf("r%d = %s(r%d, %s);\n", ins.a, helper, ins.b, rhs);
+    out.appendf("%s = %s(%s, %s);\n",
+        value_cname(ins.a), helper, value_cname(ins.b), rhs);
 }
 
 fn String numeric_canonical_helper(ScalarType type) {
@@ -814,26 +828,27 @@ fn void emit_numeric8_alu3(Output* out, int ind, Instr* ins) {
         ins.operand_kind == OperandKind.REGISTER && ins.b == ins.c;
     if (self_slt) {
         pad(out, ind);
-        out.appendf("r%d = 0;\n", ins.a);
+        out.appendf("%s = 0;\n", value_cname(ins.a));
         return;
     }
     if (ins.alu_op == AluOp.ADD || ins.alu_op == AluOp.SUB || ins.alu_op == AluOp.MUL) {
         String helper = numeric8_wrap_helper(ins.alu_op, ins.scalar_type);
         pad(out, ind);
-        out.appendf("r%d = %s(r%d, %s);\n", ins.a, helper, ins.b, rhs);
+        out.appendf("%s = %s(%s, %s);\n",
+        value_cname(ins.a), helper, value_cname(ins.b), rhs);
         return;
     }
     if (ins.alu_op == AluOp.ULT && ins.scalar_type == ScalarType.U64) {
         pad(out, ind);
-        out.appendf("r%d = rez_i64_bits(r%d) < rez_i64_bits(%s);\n",
-            ins.a, ins.b, rhs);
+        out.appendf("%s = rez_i64_bits(%s) < rez_i64_bits(%s);\n",
+            value_cname(ins.a), value_cname(ins.b), rhs);
         return;
     }
     if (ins.alu_op == AluOp.SLT || ins.alu_op == AluOp.ULT) {
         String canonical = numeric_canonical_helper(ins.scalar_type);
         pad(out, ind);
-        out.appendf("r%d = %s(rez_i64_bits(r%d)) < %s(%s);\n",
-                    ins.a, canonical, ins.b, canonical, rhs);
+        out.appendf("%s = %s(rez_i64_bits(%s)) < %s(%s);\n",
+            value_cname(ins.a), canonical, value_cname(ins.b), canonical, rhs);
         return;
     }
     String operator;
@@ -845,8 +860,8 @@ fn void emit_numeric8_alu3(Output* out, int ind, Instr* ins) {
     }
     String canonical = numeric_canonical_helper(ins.scalar_type);
     pad(out, ind);
-    out.appendf("r%d = %s(rez_i64_bits(r%d) %s rez_i64_bits(%s));\n",
-                ins.a, canonical, ins.b, operator, rhs);
+    out.appendf("%s = %s(rez_i64_bits(%s) %s rez_i64_bits(%s));\n",
+        value_cname(ins.a), canonical, value_cname(ins.b), operator, rhs);
 }
 
 fn void emit_numeric8_alu1(Output* out, int ind, Instr* ins) {
@@ -854,7 +869,8 @@ fn void emit_numeric8_alu1(Output* out, int ind, Instr* ins) {
     assert(ins.alu_op == AluOp.INC || ins.alu_op == AluOp.DEC);
     String helper = numeric8_wrap_helper(op, ins.scalar_type);
     pad(out, ind);
-    out.appendf("r%d = %s(r%d, 1);\n", ins.a, helper, ins.a);
+    out.appendf("%s = %s(%s, 1);\n",
+        value_cname(ins.a), helper, value_cname(ins.a));
 }
 
 fn void emit_alu3(Output* out, int ind, Instr* ins) {
@@ -874,13 +890,14 @@ fn void emit_alu3(Output* out, int ind, Instr* ins) {
     if (immediate && immediate_value == -9223372036854775807 - 1) {
         rhs.append("INT64_MIN");
     } else if (immediate) { rhs.appendf("%dLL", immediate_value); }
-    else { rhs.appendf("r%d", ins.c); }
+    else { rhs.appendf("%s", value_cname(ins.c)); }
     if (ins.alu_op == AluOp.SLT) {
         pad(out, ind);
         if (!immediate && ins.b == ins.c) {
-            out.appendf("r%d = 0;\n", ins.a);
+            out.appendf("%s = 0;\n", value_cname(ins.a));
         } else {
-            out.appendf("r%d = r%d < %s;\n", ins.a, ins.b, rhs.str_view());
+            out.appendf("%s = %s < %s;\n",
+                value_cname(ins.a), value_cname(ins.b), rhs.str_view());
         }
         return;
     }
@@ -888,7 +905,8 @@ fn void emit_alu3(Output* out, int ind, Instr* ins) {
     bool shift = ins.alu_op == AluOp.SHL || ins.alu_op == AluOp.SHR || ins.alu_op == AluOp.USHR;
     if (division) {
         pad(out, ind);
-        out.appendf("if (rez_i64_div_invalid(r%d, %s)) {\n", ins.b, rhs.str_view());
+        out.appendf("if (rez_i64_div_invalid(%s, %s)) {\n",
+            value_cname(ins.b), rhs.str_view());
         emit_fault(out, ind + 1, ins.line, "division", "");
         pad(out, ind);
         out.append_string("}\n");
@@ -915,9 +933,11 @@ fn void emit_alu3(Output* out, int ind, Instr* ins) {
     bool direct = ins.alu_op == AluOp.AND || ins.alu_op == AluOp.OR || ins.alu_op == AluOp.XOR;
     pad(out, ind);
     if (direct) {
-        out.appendf("r%d = r%d %s %s;\n", ins.a, ins.b, name, rhs.str_view());
+        out.appendf("%s = %s %s %s;\n",
+            value_cname(ins.a), value_cname(ins.b), name, rhs.str_view());
     } else {
-        out.appendf("r%d = %s(r%d, %s);\n", ins.a, name, ins.b, rhs.str_view());
+        out.appendf("%s = %s(%s, %s);\n",
+            value_cname(ins.a), name, value_cname(ins.b), rhs.str_view());
     }
 }
 
@@ -940,7 +960,7 @@ fn String view_operand_expr(ViewOperand operand) {
 	if (immediate) {
 		out.appendf("(uint64_t)%d", value);
 	} else {
-		out.appendf("(uint64_t)r%d", operand.reg);
+		out.appendf("(uint64_t)%s", value_cname(operand.reg));
 	}
 	return out.copy_str(workmem);
 }
@@ -1193,10 +1213,11 @@ fn void emit_mov(Output* out, int ind, Instr* ins) {
     if (ins.scalar_type == ScalarType.U64) {
         pad(out, ind);
         if (immediate) {
-            out.appendf("r%d = rez_u64_from_bits(0x%016xULL);\n",
-                ins.a, (ulong)ins.immediate.bits);
+            out.appendf("%s = rez_u64_from_bits(0x%016xULL);\n",
+                value_cname(ins.a), (ulong)ins.immediate.bits);
         } else {
-            out.appendf("r%d = rez_u64_from_bits((uint64_t)r%d);\n", ins.a, ins.b);
+            out.appendf("%s = rez_u64_from_bits((uint64_t)%s);\n",
+                value_cname(ins.a), value_cname(ins.b));
         }
         return;
     }
@@ -1213,10 +1234,11 @@ fn void emit_mov(Output* out, int ind, Instr* ins) {
         }
         pad(out, ind);
         if (immediate) {
-            out.appendf("r%d = %s(0x%02xULL);\n",
-                        ins.a, helper, (uint)ins.immediate.bits);
+            out.appendf("%s = %s(0x%02xULL);\n",
+                value_cname(ins.a), helper, (uint)ins.immediate.bits);
         } else {
-            out.appendf("r%d = %s((uint64_t)r%d);\n", ins.a, helper, ins.b);
+            out.appendf("%s = %s((uint64_t)%s);\n",
+                value_cname(ins.a), helper, value_cname(ins.b));
         }
         return;
     }
@@ -1224,12 +1246,12 @@ fn void emit_mov(Output* out, int ind, Instr* ins) {
     pad(out, ind);
     if (immediate) {
         if (value == -9223372036854775807 - 1) {
-            out.appendf("r%d = INT64_MIN;\n", ins.a);
+            out.appendf("%s = INT64_MIN;\n", value_cname(ins.a));
         } else {
-            out.appendf("r%d = %dLL;\n", ins.a, value);
+            out.appendf("%s = %dLL;\n", value_cname(ins.a), value);
         }
     } else {
-        out.appendf("r%d = r%d;\n", ins.a, ins.b);
+        out.appendf("%s = %s;\n", value_cname(ins.a), value_cname(ins.b));
     }
 }
 
@@ -1252,21 +1274,23 @@ fn void emit_casc_instructions(Output* out, int ind, Cascade* ca) {
                     emit_numeric8_alu1(out, ind, ins);
                 } else {
                     pad(out, ind);
-                    out.appendf("r%d = %s(r%d, 1);\n", ins.a,
-                                ins.alu_op == AluOp.INC ? "rez_i64_add" : "rez_i64_sub", ins.a);
+                    out.appendf("%s = %s(%s, 1);\n", value_cname(ins.a),
+                                alu_emit_name(ins.alu_op), value_cname(ins.a));
                 }
             case Op.PRINT:
                 pad(out, ind);
-                out.appendf("printf(\"%%lld\\n\", (long long)r%d);\n", ins.a);
+                out.appendf("printf(\"%%lld\\n\", (long long)%s);\n", value_cname(ins.a));
             case Op.JMP:
                 pad(out, ind);
                 out.appendf("goto %s;\n", label_cname(ins.block, ins.s1));
             case Op.BRZ:
                 pad(out, ind);
-                out.appendf("if (r%d == 0) goto %s;\n", ins.a, label_cname(ins.block, ins.s1));
+                out.appendf("if (%s == 0) goto %s;\n",
+                    value_cname(ins.a), label_cname(ins.block, ins.s1));
             case Op.BRNZ:
                 pad(out, ind);
-                out.appendf("if (r%d != 0) goto %s;\n", ins.a, label_cname(ins.block, ins.s1));
+                out.appendf("if (%s != 0) goto %s;\n",
+                    value_cname(ins.a), label_cname(ins.block, ins.s1));
             default: break;
         }
     }
@@ -1333,26 +1357,26 @@ fn uint scan_casc_regs(Cascade* ca) {
         if (ins.block != ca.block) continue;
         switch (ins.op) {
             case Op.LOAD:
-                mask |= 1u << ins.a;
-                if (ins.c >= 0) mask |= 1u << ins.c;
+                mask |= legacy_value_mask(ins.a);
+                if (ins.c >= 0) mask |= legacy_value_mask(ins.c);
             case Op.STORE:
-                mask |= 1u << ins.a;
-                if (ins.c >= 0) mask |= 1u << ins.c;
+                mask |= legacy_value_mask(ins.a);
+                if (ins.c >= 0) mask |= legacy_value_mask(ins.c);
             case Op.MOV:
                 if (ins.operand_kind == OperandKind.REGISTER && ins.a == ins.b) break;
-                mask |= 1u << ins.a;
-                if (ins.operand_kind == OperandKind.REGISTER) mask |= 1u << ins.b;
+                mask |= legacy_value_mask(ins.a);
+                if (ins.operand_kind == OperandKind.REGISTER) mask |= legacy_value_mask(ins.b);
             case Op.CVT: case Op.BITCAST:
-                mask |= 1u << ins.a;
-                mask |= 1u << ins.b;
+                mask |= legacy_value_mask(ins.a);
+                mask |= legacy_value_mask(ins.b);
             case Op.ALU3:
-                mask |= 1u << ins.a;
+                mask |= legacy_value_mask(ins.a);
                 if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.REGISTER
                         && ins.b == ins.c) break;
-                mask |= 1u << ins.b;
-                if (ins.operand_kind == OperandKind.REGISTER) mask |= 1u << ins.c;
+                mask |= legacy_value_mask(ins.b);
+                if (ins.operand_kind == OperandKind.REGISTER) mask |= legacy_value_mask(ins.c);
             case Op.ALU1: case Op.PRINT: case Op.BRZ: case Op.BRNZ:
-                mask |= 1u << ins.a;
+                mask |= legacy_value_mask(ins.a);
             default: break;
         }
     }
@@ -1527,7 +1551,7 @@ fn void emit_await(Output* out, int ind, Instr* ins) {
     pad(out, ind);
     out.appendf("RzaAwaitResult awaited_%d = %s;\n", ins.line, async_drain_expr());
     pad(out, ind);
-    out.appendf("r%d = (int64_t)awaited_%d.completed;\n", ins.a, ins.line);
+    out.appendf("%s = (int64_t)awaited_%d.completed;\n", value_cname(ins.a), ins.line);
     pad(out, ind);
     out.appendf("if (awaited_%d.result.code != RZA_OK) goto rza_fault;\n", ins.line);
 }
@@ -1616,25 +1640,25 @@ fn void emit_body(Output* out, int func) {
                     emit_numeric8_alu1(out, ind, ins);
                 } else {
                     pad(out, ind);
-                    out.appendf("r%d = %s(r%d, 1);\n", ins.a,
-                                ins.alu_op == AluOp.INC ? "rez_i64_add" : "rez_i64_sub", ins.a);
+                    out.appendf("%s = %s(%s, 1);\n", value_cname(ins.a),
+                                alu_emit_name(ins.alu_op), value_cname(ins.a));
                 }
             case Op.CVT: case Op.BITCAST:
                 emit_float_conversion(out, ind, ins);
             case Op.PRINT:
                 pad(out, ind);
-                out.appendf("printf(\"%%lld\\n\", (long long)r%d);\n", ins.a);
+                out.appendf("printf(\"%%lld\\n\", (long long)%s);\n", value_cname(ins.a));
             case Op.JMP:
                 pad(out, ind);
                 out.appendf("goto %s;\n", label_cname(ins.block, ins.s1));
             case Op.BRZ:
                 pad(out, ind);
-                out.appendf("if (r%d == 0) goto %s;\n",
-                            ins.a, label_cname(ins.block, ins.s1));
+                out.appendf("if (%s == 0) goto %s;\n",
+                            value_cname(ins.a), label_cname(ins.block, ins.s1));
             case Op.BRNZ:
                 pad(out, ind);
-                out.appendf("if (r%d != 0) goto %s;\n",
-                            ins.a, label_cname(ins.block, ins.s1));
+                out.appendf("if (%s != 0) goto %s;\n",
+                            value_cname(ins.a), label_cname(ins.block, ins.s1));
             case Op.CALL: emit_call(out, ind, ins);
             case Op.AWAIT: emit_await(out, ind, ins);
             case Op.RET: case Op.LAYOUT:
@@ -1705,6 +1729,7 @@ fn void emit_proc_body(Output* out, int pi, bool lifecycle) {
     uint rd, wr;
     scan_regs(pi + 1, &rd, &wr);
     emit_regs_decl(out, 1, rd | wr);
+    emit_marked_value_decls(out, 1);
     if (lifecycle) emit_proc_frame_reset(out, p);
     emit_body(out, pi + 1);
     emit_proc_drain(out, lifecycle);
@@ -1795,6 +1820,7 @@ fn void emit_top_core(Output* out, String name) {
     assert(frames[0].cap >= 64 && frames[0].cap <= ARENA_FRAME_MAX);
     assert(rd <= 0xFFFF && wr <= 0xFFFF);
     emit_regs_decl(out, 1, rd | wr);
+    emit_marked_value_decls(out, 1);
     out.appendf("    if (!rez_frame_reset(f_field, NULL, A_field, %d)) {\n",
                 frames[0].cap);
     emit_coded_fault(out, 2, "RZA_FAULT_FRAME", 0, "frame allocation", "field");

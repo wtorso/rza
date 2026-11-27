@@ -1,0 +1,14 @@
+cav main, field
+res number, main, 8
+med number_m, number, main
+
+mov base, 40
+store [number_m + 0], base
+load loaded, [number_m + 0]
+add sum, loaded, 1
+inc next, sum
+print next
+cinc checked, sum
+print checked
+decay main
+ret

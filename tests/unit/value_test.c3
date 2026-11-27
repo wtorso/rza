@@ -116,3 +116,57 @@ fn void value_capacity_failure_is_diagnostic_and_atomic() @test {
     check_capacity_diagnostic("too many values");
     free_checker();
 }
+
+fn void named_operands_define_once_and_resolve() @test {
+    prepare_checker("mov answer, 41\nprint answer\n");
+    ValueId answer = value_find("answer", 0);
+    assert(answer >= 0);
+    assert(instrs.len() == 2);
+    assert(instrs[0].a == answer);
+    assert(instrs[1].a == answer);
+    op_mov("answer, 42", 3, find_op_desc("mov"));
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "DUP");
+    assert(lsp_diags[0].msg == "duplicate value answer");
+    assert(instrs.len() == 2);
+    assert(value_find("answer", 0) == answer);
+    free_checker();
+}
+
+fn void strict_read_modify_write_forms_keep_alu_semantics() @test {
+    prepare_checker("mov current, 41\ninc next, current\ndec previous, next\n"
+        "cinc checked, current\ncdec final, checked\n");
+    assert(instrs.len() == 5);
+    assert(instrs[1].op == Op.ALU3 && instrs[1].alu_op == AluOp.ADD);
+    assert(instrs[2].op == Op.ALU3 && instrs[2].alu_op == AluOp.SUB);
+    assert(instrs[3].op == Op.ALU3 && instrs[3].alu_op == AluOp.CADD);
+    assert(instrs[4].op == Op.ALU3 && instrs[4].alu_op == AluOp.CSUB);
+    assert(instrs[1].a == value_find("next", 0));
+    assert(instrs[1].b == value_find("current", 0));
+    assert(instrs[2].a == value_find("previous", 0));
+    assert(instrs[2].b == value_find("next", 0));
+    assert(instrs[3].a == value_find("checked", 0));
+    assert(instrs[3].b == value_find("current", 0));
+    assert(instrs[4].a == value_find("final", 0));
+    assert(instrs[4].b == value_find("checked", 0));
+    for (int i = 1; i < 5; i++) {
+        assert(instrs[i].operand_kind == OperandKind.IMMEDIATE);
+        assert(instrs[i].immediate.bits == 1);
+    }
+    free_checker();
+}
+
+fn void strict_values_emit_distinct_zero_initialized_locals() @test {
+    prepare_checker("mov answer, 41\nprint answer\n");
+    ValueId answer = value_find("answer", 0);
+    assert(answer == 16);
+    assert(value_cname(0) == "r0");
+    assert(value_cname(15) == "r15");
+    assert(value_cname(answer) == "v16");
+    Output out;
+    out.init(64, 64);
+    emit_value_decl(&out, 1, answer);
+    assert(!out.overflow);
+    assert(out.str_view() == "    int64_t v16 = 0;\n");
+    free_checker();
+}

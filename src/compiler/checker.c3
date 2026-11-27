@@ -670,9 +670,10 @@ fn bool parse_view_operand(String text, int line, ViewOperand* operand) {
 		operand.operand_kind = OperandKind.IMMEDIATE;
 		return parse_i64(text, line, &operand.immediate);
 	}
-	if (text.len > 0 && text[0] == '%') {
+	bool named = text.len > 0 && is_name(text) && value_find(text, cur_block()) >= 0;
+	if (text.len > 0 && (text[0] == '%' || named)) {
 		operand.operand_kind = OperandKind.REGISTER;
-		operand.reg = parse_reg(text, line);
+		operand.reg = parse_value(text, line);
 		return operand.reg >= 0;
 	}
 	viol(line, "STRUCT", cat({ "bad view operand ", text, " (want i64 or register)" }));
@@ -909,8 +910,8 @@ fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, S
 					return false;
 				}
 				*off = value;
-			} else if (offset.len > 0 && offset[0] == '%') {
-				int reg = parse_reg(offset, line);
+			} else if (offset.len > 0 && (offset[0] == '%' || is_name(offset))) {
+				int reg = parse_value(offset, line);
 				if (reg < 0) {
 					bad = true;
 				} else {
@@ -1007,7 +1008,7 @@ fn int resolve_mem_med(
 fn void op_load2(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
-	int dst     = parse_reg(buf[0], line);
+	int dst     = parse_destination(buf[0], line, desc.scalar_type);
 	int off     = 0;
 	int off_reg = -1;
 	int field   = -1;
@@ -1034,7 +1035,7 @@ fn void op_store2(String rest, int line, OpDesc* desc) {
 	int off_reg = -1;
 	int field   = -1;
 	int mi      = resolve_mem_med(buf[0], line, desc, &off, &off_reg, &field);
-	int src     = parse_reg(buf[1], line);
+	int src     = parse_value(buf[1], line);
 	if (mi < 0 || src < 0) return;
 	add_instr(
 		{
@@ -1054,8 +1055,8 @@ fn void op_store2(String rest, int line, OpDesc* desc) {
 fn void op_conversion(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
-	int dst = parse_reg(buf[0], line);
-	int src = parse_reg(buf[1], line);
+	int dst = parse_destination(buf[0], line, desc.scalar_type);
+	int src = parse_value(buf[1], line);
 	if (dst < 0 || src < 0) return;
 	add_instr({
 		.op = desc.op,
@@ -1072,7 +1073,7 @@ fn void op_mov(String rest, int line, OpDesc* desc) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
-	int dst = parse_reg(buf[0], line);
+	int dst = parse_destination(buf[0], line, desc.scalar_type);
 	if (dst < 0) return;
 	if (is_int(buf[1])) {
 		Immediate value;
@@ -1090,7 +1091,7 @@ fn void op_mov(String rest, int line, OpDesc* desc) {
 		});
 		return;
 	}
-	int src = parse_reg(buf[1], line);
+	int src = parse_value(buf[1], line);
 	if (src < 0) return;
 	add_instr({
 		.op = Op.MOV,
@@ -1107,8 +1108,8 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[3] buf;
 	if (!split_ops_exact(rest, 3, line, desc.source_name, &buf)) return;
-	int d = parse_reg(buf[0], line);
-	int a = parse_reg(buf[1], line);
+	int d = parse_destination(buf[0], line, desc.scalar_type);
+	int a = parse_value(buf[1], line);
 	if (d < 0 || a < 0) return;
 	if (is_int(buf[2])) {
 		Immediate value;
@@ -1130,7 +1131,7 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 		});
 		return;
 	}
-	int b = parse_reg(buf[2], line);
+	int b = parse_value(buf[2], line);
 	if (b < 0) return;
 	add_instr({
 		.op = Op.ALU3,
@@ -1144,33 +1145,54 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 	});
 }
 
+fn void add_rmw3(int dst, int src, int line, OpDesc* desc) {
+	AluOp op;
+	switch (desc.alu_op) {
+		case AluOp.INC: op = AluOp.ADD;
+		case AluOp.DEC: op = AluOp.SUB;
+		case AluOp.CINC: op = AluOp.CADD;
+		case AluOp.CDEC: op = AluOp.CSUB;
+		default: unreachable("unexpected read-modify-write opcode");
+	}
+	add_instr({
+		.op = Op.ALU3,
+		.line = line,
+		.a = dst,
+		.b = src,
+		.immediate = immediate_from_i64(1),
+		.alu_op = op,
+		.operand_kind = OperandKind.IMMEDIATE,
+		.scalar_type = desc.scalar_type
+	});
+}
+
 fn void op_alu1(String rest, int line, OpDesc* desc) {
-	String[1] buf;
-	if (!split_ops_exact(rest, 1, line, desc.source_name, &buf)) return;
-	int r = parse_reg(buf[0], line);
+	String[2] buf;
+	int count = split_ops(rest, &buf);
+	if (count == 2 && buf[0].len > 0 && buf[1].len > 0) {
+		int dst = parse_destination(buf[0], line, desc.scalar_type);
+		int src = parse_value(buf[1], line);
+		if (dst < 0 || src < 0) return;
+		add_rmw3(dst, src, line, desc);
+		return;
+	}
+	if (count != 1 || buf[0].len == 0 || buf[0][0] != '%') {
+		viol(line, "STRUCT", cat({ "bad operands for ", desc.source_name }));
+		return;
+	}
+	int r = parse_value(buf[0], line);
 	if (r < 0) return;
-	bool is_inc = desc.alu_op == AluOp.INC || desc.alu_op == AluOp.CINC;
-	bool checked = desc.alu_op == AluOp.CINC || desc.alu_op == AluOp.CDEC;
-	if (checked) {
+	if (desc.alu_op == AluOp.INC || desc.alu_op == AluOp.DEC) {
 		add_instr({
-			.op = Op.ALU3,
+			.op = Op.ALU1,
 			.line = line,
 			.a = r,
-			.b = r,
-			.immediate = immediate_from_i64(1),
-			.alu_op = is_inc ? AluOp.CADD : AluOp.CSUB,
-			.operand_kind = OperandKind.IMMEDIATE,
+			.alu_op = desc.alu_op,
 			.scalar_type = desc.scalar_type
 		});
 		return;
 	}
-	add_instr({
-		.op = Op.ALU1,
-		.line = line,
-		.a = r,
-		.alu_op = desc.alu_op,
-		.scalar_type = desc.scalar_type
-	});
+	add_rmw3(r, r, line, desc);
 }
 
 fn void op_print(String rest, int line) {
@@ -1178,7 +1200,7 @@ fn void op_print(String rest, int line) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[1] buf;
 	if (!split_ops_exact(rest, 1, line, "print", &buf)) return;
-	int r = parse_reg(buf[0], line);
+	int r = parse_value(buf[0], line);
 	if (r < 0) return;
 	add_instr({ .op = Op.PRINT, .line = line, .a = r });
 }
@@ -1188,7 +1210,7 @@ fn void op_await(String rest, int line) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[1] buf;
 	if (!split_ops_exact(rest, 1, line, "await", &buf)) return;
-	int r = parse_reg(buf[0], line);
+	int r = parse_value(buf[0], line);
 	if (r < 0) return;
 	add_instr({ .op = Op.AWAIT, .line = line, .a = r });
 }
@@ -1204,7 +1226,7 @@ fn void op_jmp(String rest, int line) {
 fn void op_br(String rest, int line, bool is_brz) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, is_brz ? "brz" : "brnz", &buf)) return;
-	int r = parse_reg(buf[0], line);
+	int r = parse_value(buf[0], line);
 	if (r < 0) return;
 	if (!check_name(buf[1], line)) return;
 	add_instr({ .op = is_brz ? Op.BRZ : Op.BRNZ, .line = line, .a = r, .s1 = buf[1] });

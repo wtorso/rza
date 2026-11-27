@@ -1,5 +1,21 @@
 module rez3asm;
 
+fn int parse_value(String token, int line) {
+	if (token.len > 0 && token[0] == '%') return parse_reg(token, line);
+	if (!check_name(token, line)) return -1;
+	int id = value_find(token, cur_block());
+	if (id < 0) {
+		viol(line, "STRUCT", cat({ "unknown value ", token }));
+	}
+	return id;
+}
+
+fn int parse_destination(String token, int line, ScalarType scalar_type) {
+	if (token.len > 0 && token[0] == '%') return parse_reg(token, line);
+	if (!check_name(token, line)) return -1;
+	return value_define(token, cur_block(), scalar_type, line);
+}
+
 fn bool typed_immediate_error(String text, ScalarType type, int line) {
 	TypeDesc* desc = scalar_type_desc(type);
 	assert(desc != null);

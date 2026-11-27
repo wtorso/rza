@@ -1,0 +1,3 @@
+mov answer, 1
+mov answer, 2
+ret
