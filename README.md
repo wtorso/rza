@@ -65,12 +65,50 @@ with status 2.
 
 ## Language guide
 
-### Values and memory
+### Named values and memory
 
-Programs use named 64-bit values as bit containers. A value is assigned once; loops pass
-current values through explicit block arguments. Each instruction defines how those bits are
-interpreted. Memory is organized into cells and is never addressed through a raw pointer in RZA
-code.
+Programs use named runtime values as 64-bit bit containers, not programmer-visible physical
+registers or nominally typed variables. Each instruction defines how those bits are interpreted,
+so different instructions can read the same value with different integer interpretations. Memory
+is organized into cells and is never addressed through a raw pointer in RZA code.
+
+A destination name defines a value. Strict single assignment gives every source name one
+definition in its procedure, including block parameters and cascade-local values. Redefinition or
+shadowing in the same procedure is a static `VIOLATION`. Runtime values are procedure-local and
+start from a fresh value environment on every call. The strict read-modify-write forms have
+separate output and input names: `inc next, current`, `dec next, current`, `cinc next, current`,
+and `cdec next, current`; one-operand read-modify-write syntax does not exist.
+
+Control-flow joins declare their inputs as block parameters, and every edge supplies positional
+block arguments explicitly:
+
+```asm
+coptime LIMIT:i64 = 4
+mov acc, 0
+mov index, 0
+jmp loop(acc, index)
+
+loop(current, i):
+    add next, current, i
+    inc following, i
+    slt again, following, LIMIT
+    brnz again, loop(next, following)
+
+print next
+ret
+```
+
+Plain labels without parameters remain valid. Every jump, and the taken edge of `brz` or `brnz`,
+must supply exactly the declared number of arguments. Arguments are checked by their consumers,
+not by nominal type equality between edges. There is no name-based implicit mapping. Implicit
+fall-through, conditional or otherwise, cannot enter a parameterized label; write an explicit
+`jmp` with its arguments instead. Edge copies have parallel semantics: all arguments retain their
+pre-edge values, including swaps and cycles between parameters.
+
+Values defined inside a cascade are local to that cascade and cannot be referenced after `endc`.
+Results leave through the existing cells and mediators. Outer runtime values can be read where
+region rules permit; async callbacks capture the required live values at enqueue. Existing OUT,
+cancellation, and generation behavior is unchanged.
 
 The example compiled above reserves one eight-byte cell, reads and writes it through a
 checked reference, and prints a value:
@@ -115,10 +153,79 @@ logic and do not cover raw pointers, offsets, or lifetimes manipulated by a C ho
 The runtime uses fixed storage. After initialization it does not call `malloc`, `realloc`, or
 `free`.
 
+### Ordered integer coptime
+
+A `coptime` declaration folds a pure integer expression during checking. The spelling is
+`coptime NAME:TYPE = expression`, with no space before `:`:
+
+```asm
+coptime N:i64 = 40 + 2
+coptime WRAPPED:u8 = 255 + 1
+coptime FLAG:u8 = as<u8>(1 < 2)
+mov answer, N
+mov.u8 wrapped, WRAPPED
+```
+
+The supported declaration types are `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, and `u64`.
+Declarations are ordered and can refer only to earlier coptime values. Forward references,
+cycles, duplicate definitions, runtime-value references, memory access, procedure calls,
+cascades, I/O, floating-point evaluation, and `crc32c` are rejected.
+
+Literals use the declaration type and must be representable in it. Expressions support prior
+coptime names, parentheses, unary `+`, `-`, and `~`, arithmetic, bitwise operations, comparisons,
+shifts, and explicit `as<T>` integer conversions. In addition to wrapping `+`, `-`, and `*`, the
+checked spellings `c+`, `c-`, and `c*` produce a static `VIOLATION` on overflow. Division by zero,
+overflowing division or remainder, and invalid shifts are also static violations. Arithmetic and
+conversions retain the runtime wrapping, extension, and truncation rules. Comparisons produce
+`i64` `0` or `1`; shift counts must be `i64` and use the runtime range checks. Other type
+combinations require an explicit conversion rather than implicit coercion.
+
+A coptime value folds to an immediate and is accepted only where an immediate of the same
+semantic type is valid, including typed arithmetic, layout sizes, and view bounds. It is not a
+runtime value: runtime-only operands reject it, and it receives no C local, runtime storage, or
+async snapshot entry.
+
+### RZIR and C23 lowering
+
+RZIR is the compiler's shared semantic model for the parser, checker, C23 backend, execution
+oracles, and LSP. It is not a second source language or a stable textual serialization. A value
+has a program-unique `ValueId` and is `CONSTANT` or `RUNTIME`; blocks contain ordered parameters,
+instructions, and explicit successor edges. Label parameters are the block-input mechanism, with
+no hidden source-level phi insertion or physical-register namespace.
+
+The C23 backend emits a zero-initialized `int64_t` local for each live runtime `ValueId` and
+emits folded constants as immediates. Block arguments lower to parallel copies with bounded
+temporaries when needed. Generated async state captures only live outer runtime values in a
+compile-time-sized `values[N]` array. The C toolchain performs physical register allocation and
+spilling; RZA does not add a custom register allocator or native optimizing backend in this
+stage.
+
+These are generated-C implementation details, not public ABI changes. `REZ3EXT_ABI` remains 5,
+public runtime layouts are unchanged, and generated async-state layouts remain internal. Fixed
+storage, no post-initialization heap allocation, bounds and lifetime checks, generation checks,
+checked arithmetic, async cancellation, diagnostics, and CRC behavior are preserved.
+
+### One-time migration from physical registers
+
+`%rN` physical-register syntax is removed. The compiler reports a removed-physical-register
+diagnostic; there are no `%rN` aliases, compatibility lowering, hidden legacy mode, or parallel
+legacy compiler pipeline.
+
+Migrate old source once before compiling it: give values meaningful unique names, create a fresh
+name for every reassignment, split one-operand read-modify-write instructions into separate output
+and input operands, and make loop or join state explicit with label parameters and positional
+jump or taken-branch arguments. Replace implicit entry to a parameterized label with an explicit
+`jmp`. Pure integer constants can move to `coptime` declarations with explicit types.
+
+The repository's fixtures and examples underwent this migration once. A C3 codemod in the test
+infrastructure handled only transformations it could prove; ambiguous control flow was migrated
+and reviewed explicitly, and pre-migration expected outputs and fault behavior were retained.
+That test-only utility is not a production compatibility frontend.
+
 ### Procedures and access contracts
 
-Named values have procedure scope. Values are exchanged through cells, not parameter or return
-registers. Recursion is rejected.
+Named values have procedure scope. Procedure calls have no value parameters or return values;
+cells remain the exchange mechanism. Recursion is rejected.
 
 A parenthesized procedure header optionally declares mediator capabilities:
 
@@ -452,8 +559,9 @@ application state as appropriate.
 Each example has an adjacent `.expected` file where its output is applicable. The
 [VS Code extension](https://github.com/wtorso/rza-vscode) provides syntax highlighting,
 diagnostics, hover, definitions, references, and context-aware completion through the real
-language server. Rename supports layouts, fields, frames, cells, mediators, and procedures,
-uses versioned edits, and is returned only when the renamed program passes the checker. Since
+language server. Rename supports named values, coptime declarations, block parameters, layouts,
+fields, frames, cells, mediators, and procedures, uses versioned edits, and is returned only when
+the renamed program passes the checker. Since
 each `.rza` file is a self-contained program, navigation and rename stay within the current
 document; labels are not included. Lightweight support for
 [Emacs](editors/emacs) and [Vim](editors/vim) is included in this repository.
@@ -480,7 +588,7 @@ establish a universal advantage over C or Rust.
 - Flat integer and f32/f64 records and fixed-size arrays are supported. Nested and packed layouts,
   unions, bitfields, and a portable wire ABI are not implemented.
 - Floating point is limited to strict f32/f64. There are no f16/bf16 types, decimal floating
-  literals, floating remainder, FMA opcode, floating formatter, or separate FP value file.
+  literals, floating remainder, FMA opcode, floating formatter, or separate FP value storage.
 - There are no OS threads, garbage collection, recursion, physical memory moves, transactional
   rollback, or general-purpose networking primitives.
 - RZA has no general SIMD or intrinsic interface and no native optimizing backend. The fixed
@@ -498,7 +606,7 @@ bash build_compiler.sh
 bash run_tests.sh
 ```
 
-Expected results are `PASS=332 FAIL=0` on POSIX and Windows MSVC, and `PASS=331 FAIL=0` on
+Expected results are `PASS=346 FAIL=0` on POSIX and Windows MSVC, and `PASS=345 FAIL=0` on
 Windows Zig. Benchmark correctness checks require `rustc` and run on POSIX and Windows MSVC.
 Windows Zig does not run the benchmark correctness checks because Rust static-library linking
 conflicts with Zig compiler-rt weak symbols; do not mask it with `FORCE:MULTIPLE`.
