@@ -517,6 +517,7 @@ run_c3_unit() {
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
             tests/unit/coptime_test.c3 tests/unit/emitter_value_test.c3 \
+            tests/migration/legacy_values.c3 tests/migration/legacy_values_test.c3 \
             tests/unit/lsp_navigation_test.c3 \
             tests/support/harness.c3 tests/support/function_length.c3 \
             tests/support/source_style.c3 tests/unit/source_style_test.c3 \
