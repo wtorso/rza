@@ -1,0 +1,2 @@
+coptime X:u8 = LATER
+coptime LATER:u8 = 1

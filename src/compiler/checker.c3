@@ -234,6 +234,15 @@ fn bool parse_i64(String text, int line, Immediate* immediate) {
 	return true;
 }
 
+fn int parse_immediate_operand(String text, ScalarType type, bool typed, int line,
+		Immediate* immediate) {
+	if (!is_int(text)) return value_parse_immediate(text, type, line, immediate);
+	bool valid = typed
+		? parse_typed_immediate(text, type, line, immediate)
+		: parse_i64(text, line, immediate);
+	return valid ? 1 : -1;
+}
+
 fn bool check_name(String name, int line) {
 	if (!is_name(name)) {
 		viol(line, "STRUCT", cat({ "bad name ", name }));
@@ -559,6 +568,29 @@ fn void op_cav(String rest, int line) {
 	add_instr({ .op = Op.CAV, .line = line, .x = fi, .y = pf });
 }
 
+fn int parse_res_scalar_size(String text, int line, int* size) {
+	long value;
+	if (is_int(text)) {
+		int? parsed = text.to_int();
+		if (catch parsed) {
+			viol(line, "STRUCT", cat({ "bad size ", text, " (want positive int)" }));
+			return -1;
+		}
+		value = parsed;
+	} else {
+		Immediate immediate;
+		int constant = value_parse_immediate(text, ScalarType.I64, line, &immediate);
+		if (constant <= 0) return constant;
+		value = immediate_i64(immediate);
+	}
+	if (value <= 0 || value > 2147483647) {
+		viol(line, "STRUCT", cat({ "bad size ", text, " (want positive int)" }));
+		return -1;
+	}
+	*size = (int)value;
+	return 1;
+}
+
 fn void op_res(String rest, int line) {
 	assert(line > 0);
 	assert(rest.len <= SOURCE_BYTES_MAX);
@@ -571,18 +603,9 @@ fn void op_res(String rest, int line) {
 	int size          = -1;
 	int layout        = -1;
 	int element_count =  0;
-	if (is_int(ssize)) {
-		int? sv = ssize.to_int();
-		if (catch sv) {
-			viol(line, "STRUCT", cat({ "bad size ", ssize, " (want positive int)" }));
-			return;
-		}
-		size = sv;
-		if (size <= 0) {
-			viol(line, "STRUCT", cat({ "bad size ", ssize, " (want positive int)" }));
-			return;
-		}
-	} else if (!parse_layout_use(ssize, line, &layout, &element_count, &size)) {
+	int scalar_size = parse_res_scalar_size(ssize, line, &size);
+	if (scalar_size < 0) return;
+	if (scalar_size == 0 && !parse_layout_use(ssize, line, &layout, &element_count, &size)) {
 		return;
 	}
 	int f = find_frame(fname, cur_proc);
@@ -690,9 +713,11 @@ fn void op_med(String rest, int line) {
 
 fn bool parse_view_operand(String text, int line, ViewOperand* operand) {
 	*operand = { .reg = -1 };
-	if (is_int(text)) {
+	int immediate = parse_immediate_operand(text, ScalarType.I64, false, line, &operand.immediate);
+	if (immediate != 0) {
+		if (immediate < 0) return false;
 		operand.operand_kind = OperandKind.IMMEDIATE;
-		return parse_i64(text, line, &operand.immediate);
+		return true;
 	}
 	bool named = text.len > 0 && is_name(text) && value_find(text, cur_block()) >= 0;
 	if (text.len > 0 && (text[0] == '%' || named)) {
@@ -890,6 +915,35 @@ fn void op_probe(String rest, int line) {
 	add_instr({ .op = Op.PROBE, .line = line, .x = mi });
 }
 
+fn int parse_mem_offset(String offset, int line, int* off, int* off_reg) {
+	if (is_int(offset)) {
+		int? value = offset.to_int();
+		if (catch value) {
+			viol(line, "STRUCT", cat({ "mem offset out of i32 range: ", offset }));
+			return -1;
+		}
+		*off = value;
+		return 1;
+	}
+	Immediate immediate;
+	int constant = value_parse_immediate(offset, ScalarType.I64, line, &immediate);
+	if (constant < 0) return -1;
+	if (constant == 1) {
+		long value = immediate_i64(immediate);
+		if (value < 0 || value > 2147483647) {
+			viol(line, "STRUCT", cat({ "mem offset out of i32 range: ", offset }));
+			return -1;
+		}
+		*off = (int)value;
+		return 1;
+	}
+	if (offset.len == 0 || offset[0] != '%' && !is_name(offset)) return 0;
+	int reg = parse_value(offset, line);
+	if (reg < 0) return 0;
+	*off_reg = reg;
+	return 1;
+}
+
 // --- память через медиатор -------------------------------------------------------
 // разбор "[med + off]" или "[med + index].field"
 fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, String* field_name) {
@@ -927,22 +981,10 @@ fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, S
 			String offset = inner[plus + 1..].trim();
 			if (!is_name(*mname)) {
 				bad = true;
-			} else if (is_int(offset)) {
-				int? value = offset.to_int();
-				if (catch value) {
-					viol(line, "STRUCT", cat({ "mem offset out of i32 range: ", offset }));
-					return false;
-				}
-				*off = value;
-			} else if (offset.len > 0 && (offset[0] == '%' || is_name(offset))) {
-				int reg = parse_value(offset, line);
-				if (reg < 0) {
-					bad = true;
-				} else {
-					*off_reg = reg;
-				}
 			} else {
-				bad = true;
+				int parsed = parse_mem_offset(offset, line, off, off_reg);
+				if (parsed < 0) return false;
+				if (parsed == 0) bad = true;
 			}
 		}
 	}
@@ -1099,12 +1141,10 @@ fn void op_mov(String rest, int line, OpDesc* desc) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
-	if (is_int(buf[1])) {
-		Immediate value;
-		bool valid = desc.typed
-			? parse_typed_immediate(buf[1], desc.scalar_type, line, &value)
-			: parse_i64(buf[1], line, &value);
-		if (!valid) return;
+	Immediate value;
+	int immediate = parse_immediate_operand(buf[1], desc.scalar_type, desc.typed, line, &value);
+	if (immediate != 0) {
+		if (immediate < 0) return;
 		int dst = parse_destination(buf[0], line, desc.scalar_type);
 		if (dst < 0) return;
 		add_instr({
@@ -1138,14 +1178,14 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 	if (!split_ops_exact(rest, 3, line, desc.source_name, &buf)) return;
 	int a = parse_value(buf[1], line);
 	if (a < 0) return;
-	if (is_int(buf[2])) {
-		Immediate value;
-		bool shift_count = desc.alu_op == AluOp.SHL || desc.alu_op == AluOp.SHR ||
-			desc.alu_op == AluOp.USHR;
-		bool valid = desc.typed && !shift_count
-			? parse_typed_immediate(buf[2], desc.scalar_type, line, &value)
-			: parse_i64(buf[2], line, &value);
-		if (!valid) return;
+	Immediate value;
+	bool shift_count = desc.alu_op == AluOp.SHL || desc.alu_op == AluOp.SHR ||
+		desc.alu_op == AluOp.USHR;
+	ScalarType immediate_type = shift_count ? ScalarType.I64 : desc.scalar_type;
+	int immediate = parse_immediate_operand(buf[2], immediate_type,
+		desc.typed && !shift_count, line, &value);
+	if (immediate != 0) {
+		if (immediate < 0) return;
 		int d = parse_destination(buf[0], line, desc.scalar_type);
 		if (d < 0) return;
 		add_instr({
@@ -1759,6 +1799,13 @@ fn void run(String text) {
 		// код после верхнеуровневого ret — violation (каждая строка)
 		if (cur_proc == 0 && cur_casc < 0 && top_ret > 0) {
 			viol(n, "STRUCT", "code after top-level ret");
+		}
+		bool coptime = line.len >= 7 && line[:7] == "coptime" &&
+			(line.len == 7 || line[7] == ' ' || line[7] == '\t');
+		if (coptime) {
+			String declaration = line.len == 7 ? "" : line[8..].trim();
+			coptime_define(declaration, n);
+			continue;
 		}
 		if (cur_casc >= 0) {
 			if (line == "endc") {

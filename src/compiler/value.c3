@@ -98,6 +98,30 @@ fn int value_define(String name, int block, ScalarType scalar_type, int line) {
 	return id;
 }
 
+fn bool value_as_immediate(int value_id, ScalarType expected, Immediate* result) {
+	if (value_id < 0 || value_id >= (int)values.len()) return false;
+	if (values[value_id].kind != ValueKind.CONSTANT) return false;
+	if (values[value_id].scalar_type != expected) return false;
+	*result = values[value_id].immediate;
+	return true;
+}
+
+fn int value_parse_immediate(String token, ScalarType expected, int line, Immediate* result) {
+	if (token.len == 0) return 0;
+	int id = value_find(token, cur_block());
+	if (id < 0 || values[id].kind != ValueKind.CONSTANT) return 0;
+	if (!value_as_immediate(id, expected, result)) {
+		TypeDesc* wanted = scalar_type_desc(expected);
+		TypeDesc* actual = scalar_type_desc(values[id].scalar_type);
+		assert(wanted != null && actual != null);
+		viol(line, "STRUCT", cat({
+			"coptime type mismatch: want ", wanted.source_name, ", got ", actual.source_name
+		}));
+		return -1;
+	}
+	return 1;
+}
+
 fn void reset_values() {
 	values.clear();
 	value_names.clear();

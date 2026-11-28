@@ -505,7 +505,7 @@ run_c3_unit() {
     if ! "$c3c_bin" compile-test src/rez3asm.c3 src/compiler/model.c3 \
             src/compiler/value.c3 src/compiler/block.c3 \
             src/compiler/numeric.c3 src/compiler/numeric_parse.c3 \
-            src/compiler/layout.c3 \
+            src/compiler/layout.c3 src/compiler/coptime.c3 \
             src/compiler/checker.c3 src/compiler/value_emit.c3 \
             src/compiler/float_emit.c3 src/compiler/emitter.c3 src/lsp/server.c3 \
             src/lsp/navigation.c3 src/lsp/completion.c3 src/lsp/references.c3 \
@@ -516,7 +516,7 @@ run_c3_unit() {
             tests/unit/numeric64_test.c3 tests/unit/float_test.c3 \
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
-            tests/unit/lsp_navigation_test.c3 \
+            tests/unit/coptime_test.c3 tests/unit/lsp_navigation_test.c3 \
             tests/support/harness.c3 tests/support/function_length.c3 \
             tests/support/source_style.c3 tests/unit/source_style_test.c3 \
             tests/unit/function_length_test.c3 \
@@ -775,6 +775,7 @@ done
 DIR=tests/fixtures/values run_good named_basic
 DIR=tests/fixtures/values run_good named_float
 DIR=tests/fixtures/values run_good named_loop
+DIR=tests/fixtures/values run_good coptime_wrap
 DIR=tests/fixtures/cascades run_good back_button
 DIR=tests/fixtures/cascades run_good cascade
 DIR=tests/fixtures/ownership run_good decay_subtree
@@ -1134,6 +1135,9 @@ DIR=tests/fixtures/values run_viol viol_removed_register STRUCT
 DIR=tests/fixtures/values run_viol viol_block_arity STRUCT
 DIR=tests/fixtures/values run_viol viol_implicit_fallthrough STRUCT
 DIR=tests/fixtures/values run_viol viol_cascade_escape SCOPE
+DIR=tests/fixtures/values run_viol viol_coptime_checked STRUCT
+DIR=tests/fixtures/values run_viol viol_coptime_forward STRUCT
+DIR=tests/fixtures/values run_viol viol_coptime_type STRUCT
 run_viol viol_bad_size  STRUCT
 DIR=tests/fixtures/ownership run_viol viol_cav_parent I1
 run_viol viol_raise_dead I4
@@ -1222,7 +1226,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=340
+EXPECTED_PASS=344
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1232,7 +1236,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=339; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=343; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

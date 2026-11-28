@@ -162,6 +162,36 @@ fn void op_layout(String rest, int line) {
 	layout_map.set(name, (int)layouts.len() - 1);
 }
 
+fn bool parse_layout_count(String text, int line, int* count) {
+	if (is_int(text)) {
+		int? parsed = text.to_int();
+		if (catch parsed) {
+			viol(line, "STRUCT", cat({ "bad layout element count ", text }));
+			return false;
+		}
+		if (parsed <= 0) {
+			viol(line, "STRUCT", cat({ "bad layout element count ", text }));
+			return false;
+		}
+		*count = parsed;
+		return true;
+	}
+	Immediate immediate;
+	int constant = value_parse_immediate(text, ScalarType.I64, line, &immediate);
+	if (constant < 0) return false;
+	if (constant == 0) {
+		viol(line, "STRUCT", cat({ "bad layout element count ", text }));
+		return false;
+	}
+	long value = immediate_i64(immediate);
+	if (value <= 0 || value > 2147483647) {
+		viol(line, "STRUCT", cat({ "bad layout element count ", text }));
+		return false;
+	}
+	*count = (int)value;
+	return true;
+}
+
 fn bool parse_layout_use(
 	String text,
 	int line,
@@ -183,20 +213,7 @@ fn bool parse_layout_use(
 			viol(line, "STRUCT", "empty layout element count");
 			return false;
 		}
-		if (!is_int(count_text)) {
-			viol(line, "STRUCT", cat({ "bad layout element count ", count_text }));
-			return false;
-		}
-		int? parsed = count_text.to_int();
-		if (catch parsed) {
-			viol(line, "STRUCT", cat({ "bad layout element count ", count_text }));
-			return false;
-		}
-		if (parsed <= 0) {
-			viol(line, "STRUCT", cat({ "bad layout element count ", count_text }));
-			return false;
-		}
-		count = parsed;
+		if (!parse_layout_count(count_text, line, &count)) return false;
 	}
 	int found = find_layout(name);
 	if (found < 0) {
