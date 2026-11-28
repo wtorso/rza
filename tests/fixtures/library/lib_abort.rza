@@ -9,12 +9,12 @@ proc setup:
 med  t_m, t, tmp
 
 proc worker:
-    mov  %r1, 2
+    mov _mr1, 2
     casc  w: t_m -> o[field]
-        mov  %r0, 1
-        print %r0          ; только при живом t_m
+        mov _mr0, 1
+        print _mr0; только при живом t_m
     endc
-    print %r1              ; всегда
+    print _mr1; всегда
     ret
 
 proc killer:

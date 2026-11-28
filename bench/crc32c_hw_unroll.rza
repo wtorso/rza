@@ -6,40 +6,41 @@ med crc_m, crc, field
 
 proc checksum:
     casc crc_words: input_m,crc_m -> output[checksum]
-        mov %r0, 0xffffffff
-        mov %r1, 0
-        mov %r2, 512
-    crc_word:
-        brz %r2, crc_done
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        sub %r2, %r2, 8
-        jmp crc_word
-    crc_done:
-        xor %r0, %r0, 0xffffffff
-        store [crc_m + 0], %r0
+        mov _mr0, 0xffffffff
+        mov _mr1, 0
+        mov _mr2, 512
+    jmp crc_word(_mr0, _mr1, _mr2)
+    crc_word(_mr0_1, _mr1_1, _mr2_1):
+        brz _mr2_1, crc_done(_mr0_1)
+        load _mr3, [input_m + _mr1_1]
+        crc32c _mr0_2, _mr0_1, _mr3
+        add _mr1_2, _mr1_1, 8
+        load _mr3_1, [input_m + _mr1_2]
+        crc32c _mr0_3, _mr0_2, _mr3_1
+        add _mr1_3, _mr1_2, 8
+        load _mr3_2, [input_m + _mr1_3]
+        crc32c _mr0_4, _mr0_3, _mr3_2
+        add _mr1_4, _mr1_3, 8
+        load _mr3_3, [input_m + _mr1_4]
+        crc32c _mr0_5, _mr0_4, _mr3_3
+        add _mr1_5, _mr1_4, 8
+        load _mr3_4, [input_m + _mr1_5]
+        crc32c _mr0_6, _mr0_5, _mr3_4
+        add _mr1_6, _mr1_5, 8
+        load _mr3_5, [input_m + _mr1_6]
+        crc32c _mr0_7, _mr0_6, _mr3_5
+        add _mr1_7, _mr1_6, 8
+        load _mr3_6, [input_m + _mr1_7]
+        crc32c _mr0_8, _mr0_7, _mr3_6
+        add _mr1_8, _mr1_7, 8
+        load _mr3_7, [input_m + _mr1_8]
+        crc32c _mr0_9, _mr0_8, _mr3_7
+        add _mr1_9, _mr1_8, 8
+        sub _mr2_2, _mr2_1, 8
+        jmp crc_word(_mr0_9, _mr1_9, _mr2_2)
+    crc_done(_mr0_10):
+        xor _mr0_11, _mr0_10, 0xffffffff
+        store [crc_m + 0], _mr0_11
     endc
     ret
 ret

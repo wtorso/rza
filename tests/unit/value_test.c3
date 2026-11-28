@@ -54,21 +54,24 @@ fn void value_constants_keep_immediate_and_scalar_type() @test {
     free_checker();
 }
 
-fn void legacy_registers_keep_numeric_value_ids() @test {
-    prepare_checker("mov %r0, 1\nmov %r1, %r0\ninc %r0\n");
-    assert(value_find("%r0", 0) == 0);
-    assert(value_find("%r1", 0) == 1);
-    assert(values[0].source_name == "%r0");
+fn void value_ids_start_without_legacy_predefinitions() @test {
+    prepare_checker("mov first, 1\nmov second, first\ninc third, second\n");
+    assert(value_find("first", 0) == 0);
+    assert(value_find("second", 0) == 1);
+    assert(value_find("third", 0) == 2);
+    assert(values[0].source_name == "first");
     assert(instrs[0].a == 0);
     assert(instrs[1].a == 1 && instrs[1].b == 0);
-    assert(instrs[2].a == 0 && instrs[2].b == 0);
+    assert(instrs[2].a == 2 && instrs[2].b == 1);
     free_checker();
 }
 
-fn void legacy_register_aliases_keep_numeric_value_ids() @test {
-    prepare_checker("mov %r09, 1\nprint %r0009\n");
-    assert(instrs[0].a == 9);
-    assert(instrs[1].a == 9);
+fn void removed_register_diagnostic_is_fixed() @test {
+    prepare_checker("");
+    assert(parse_removed_register(7) == -1);
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 7 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == "physical register syntax was removed; use named values");
     free_checker();
 }
 
@@ -159,15 +162,13 @@ fn void strict_read_modify_write_forms_keep_alu_semantics() @test {
 fn void strict_values_emit_distinct_zero_initialized_locals() @test {
     prepare_checker("mov answer, 41\nprint answer\n");
     ValueId answer = value_find("answer", 0);
-    assert(answer == 16);
-    assert(value_cname(0) == "v0");
-    assert(value_cname(15) == "v15");
-    assert(value_cname(answer) == "v16");
+    assert(answer == 0);
+    assert(value_cname(answer) == "v0");
     Output out;
     out.init(64, 64);
     emit_value_decl(&out, 1, answer);
     assert(!out.overflow);
-    assert(out.str_view() == "    int64_t v16 = 0;\n");
+    assert(out.str_view() == "    int64_t v0 = 0;\n");
     free_checker();
 }
 
@@ -184,14 +185,12 @@ fn void check_failed_instruction_atomic(String source, String message) {
 fn void failed_named_destinations_are_atomic() @test {
     check_failed_instruction_atomic("mov x, x", "unknown value x");
     check_failed_instruction_atomic("add x, x, 1", "unknown value x");
-    check_failed_instruction_atomic("add x, %r0, missing", "unknown value missing");
+    check_failed_instruction_atomic("add x, missing, 1", "unknown value missing");
     check_failed_instruction_atomic("load x, [missing_m + 0]",
         "load via unknown mediator missing_m");
     check_failed_instruction_atomic("cvt.u64.f32 x, missing", "unknown value missing");
     check_failed_instruction_atomic("inc x, x", "unknown value x");
     check_failed_instruction_atomic("mov.i8 x, 300", "immediate out of i8 range: 300");
-    check_failed_instruction_atomic("add.i8 x, %r0, 300",
-        "immediate out of i8 range: 300");
     start_invalid_layout("mov x, x\nmov x, 1\n");
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].line == 1 && lsp_diags[0].msg == "unknown value x");

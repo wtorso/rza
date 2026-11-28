@@ -8,9 +8,9 @@ const int NUMERIC64_PROGRAM_OPS_MAX = 16;
 struct Numeric64Instruction {
     Numeric64Op op;
     Numeric64Type type;
-    int dst;
-    int left;
-    int right;
+    ValueId dst;
+    ValueId left;
+    ValueId right;
     long value;
     bool immediate_rhs;
     bool dynamic_offset;
@@ -82,7 +82,7 @@ fn Numeric64Program numeric64_make_program(Numeric64Op op, Numeric64Type type,
 
 fn int numeric64_fault_line(int index) {
     assert(index >= 0 && index < NUMERIC64_PROGRAM_OPS_MAX);
-    return index + 4;
+    return index + 20;
 }
 
 fn bool numeric64_memory_fault(Numeric64Instruction ins, long offset,
@@ -151,7 +151,7 @@ fn void numeric64_access_cell(Numeric64Instruction ins, long offset,
 }
 
 fn Numeric64Expected numeric64_reference(Numeric64Program* program) {
-    long[16] regs = {};
+    long[16] values = {};
     char[8] cell = {};
     bool alive = true;
     DString output = dstring::temp();
@@ -168,32 +168,32 @@ fn Numeric64Expected numeric64_reference(Numeric64Program* program) {
             continue;
         }
         if (ins.op == Numeric64Op.PRINT) {
-            output.appendf("%d\n", regs[ins.left]);
+            output.appendf("%d\n", values[ins.left]);
             continue;
         }
         if (ins.op == Numeric64Op.LEGACY_MOV) {
-            regs[ins.dst] = ins.value;
+            values[ins.dst] = ins.value;
             continue;
         }
         if (ins.op == Numeric64Op.SETUP_STORE) {
-            numeric64_setup_cell(ins.type, regs[ins.left], cell[..]);
+            numeric64_setup_cell(ins.type, values[ins.left], cell[..]);
             continue;
         }
-        long left = regs[ins.left];
-        long right = ins.immediate_rhs ? ins.value : regs[ins.right];
+        long left = values[ins.left];
+        long right = ins.immediate_rhs ? ins.value : values[ins.right];
         if (ins.op == Numeric64Op.LOAD || ins.op == Numeric64Op.STORE) {
-            long offset = ins.dynamic_offset ? regs[ins.right] : 0;
+            long offset = ins.dynamic_offset ? values[ins.right] : 0;
             if (numeric64_memory_fault(ins, offset, alive, &errors, line)) {
                 return { output, errors, 1 };
             }
-            numeric64_access_cell(ins, offset, left, &regs[ins.dst], cell[..]);
+            numeric64_access_cell(ins, offset, left, &values[ins.dst], cell[..]);
             numeric64_cover_execution(ins, left, right);
             continue;
         }
         if (ins.op == Numeric64Op.MOV_IMM) {
-            regs[ins.dst] = numeric64_normalize(ins.type, (ulong)ins.value);
+            values[ins.dst] = numeric64_normalize(ins.type, (ulong)ins.value);
         } else if (ins.op == Numeric64Op.MOV_REG) {
-            regs[ins.dst] = numeric64_normalize(ins.type, (ulong)left);
+            values[ins.dst] = numeric64_normalize(ins.type, (ulong)left);
         } else {
             bool shift = ins.op == Numeric64Op.SHL || ins.op == Numeric64Op.SHR ||
                 ins.op == Numeric64Op.USHR;
@@ -209,7 +209,7 @@ fn Numeric64Expected numeric64_reference(Numeric64Program* program) {
                 numeric64_cover_fault(ins.op, ins.type, failure);
                 return { output, errors, 1 };
             }
-            regs[ins.dst] = value;
+            values[ins.dst] = value;
         }
         numeric64_cover_execution(ins, left, right);
     }
@@ -249,42 +249,43 @@ fn String numeric64_op_name(Numeric64Op op) {
     }
 }
 
-fn void numeric64_emit_typed(DString* source, Numeric64Instruction ins) {
+fn void numeric64_emit_typed(DString* source, Numeric64Instruction ins,
+        ValueNames* names) {
     String op = numeric64_op_name(ins.op);
     String type = numeric64_type_name(ins.type);
     if (ins.op == Numeric64Op.MOV_IMM) {
-        source.appendf("mov.%s %%r%d, 0x%016x\n", type, ins.dst,
+        source.appendf("mov.%s %s, 0x%016x\n", type, value_write(names, ins.dst),
             (ulong)ins.value);
         return;
     }
     if (ins.op == Numeric64Op.MOV_REG) {
-        source.appendf("mov.%s %%r%d, %%r%d\n", type, ins.dst, ins.left);
+        String previous = value_read(names, ins.left);
+        source.appendf("mov.%s %s, %s\n", type, value_write(names, ins.dst), previous);
         return;
     }
     if (ins.op == Numeric64Op.LOAD || ins.op == Numeric64Op.STORE) {
-        DString offset = dstring::temp();
-        if (ins.dynamic_offset) {
-            offset.appendf("%%r%d", ins.right);
-        } else {
-            offset.append("0");
-        }
+        String offset = ins.dynamic_offset ? value_read(names, ins.right) : "0";
         if (ins.op == Numeric64Op.LOAD) {
-            source.appendf("load.%s %%r%d, [raw_m + %s]\n", type, ins.dst,
-                offset.str_view());
+            source.appendf("load.%s %s, [raw_m + %s]\n", type, value_write(names, ins.dst),
+                offset);
         } else {
-            source.appendf("store.%s [raw_m + %s], %%r%d\n", type,
-                offset.str_view(), ins.left);
+            source.appendf("store.%s [raw_m + %s], %s\n", type, offset,
+                value_read(names, ins.left));
         }
         return;
     }
     if (ins.op == Numeric64Op.INC || ins.op == Numeric64Op.DEC ||
             ins.op == Numeric64Op.CINC || ins.op == Numeric64Op.CDEC) {
-        source.appendf("%s.%s %%r%d\n", op, type, ins.dst);
+        String previous = value_read(names, ins.dst);
+        source.appendf("%s.%s %s, %s\n", op, type, value_write(names, ins.dst), previous);
         return;
     }
-    source.appendf("%s.%s %%r%d, %%r%d, ", op, type, ins.dst, ins.left);
+    String left = value_read(names, ins.left);
+    String right = ins.immediate_rhs ? "" : value_read(names, ins.right);
+    String destination = value_write(names, ins.dst);
+    source.appendf("%s.%s %s, %s, ", op, type, destination, left);
     if (!ins.immediate_rhs) {
-        source.appendf("%%r%d\n", ins.right);
+        source.appendf("%s\n", right);
         return;
     }
     bool shift = ins.op == Numeric64Op.SHL || ins.op == Numeric64Op.SHR ||
@@ -301,22 +302,24 @@ fn void numeric64_emit_typed(DString* source, Numeric64Instruction ins) {
 fn String numeric64_source(Numeric64Program* program) {
     DString source = dstring::temp("cav main, field\nres raw, main, 8\n"
         "med raw_m, raw, main\n");
+    ValueNames names;
+    value_names_reset(&names, &source, "");
     for (int index = 0; index < program.len; index++) {
         Numeric64Instruction ins = program.ops[index];
         switch (ins.op) {
             case Numeric64Op.LEGACY_MOV:
-                source.appendf("mov %%r%d, %d\n", ins.dst, ins.value);
+                source.appendf("mov %s, %d\n", value_write(&names, ins.dst), ins.value);
             case Numeric64Op.SETUP_STORE:
-                source.appendf("store.%s [raw_m + 0], %%r%d\n",
-                    numeric64_type_name(ins.type), ins.left);
+                source.appendf("store.%s [raw_m + 0], %s\n",
+                    numeric64_type_name(ins.type), value_read(&names, ins.left));
             case Numeric64Op.PRINT:
-                source.appendf("print %%r%d\n", ins.left);
+                source.appendf("print %s\n", value_read(&names, ins.left));
             case Numeric64Op.DECAY:
                 source.append("decay main\n");
             case Numeric64Op.RET:
                 source.append("ret\n");
             default:
-                numeric64_emit_typed(&source, ins);
+                numeric64_emit_typed(&source, ins, &names);
         }
     }
     return source.str_view();
@@ -573,7 +576,7 @@ fn void numeric64_mutate_generated(String path) {
     String from = numeric64_mutation == 1
         ? "rez_u64_from_bits" : "if (rez_i64_cadd(";
     String to = numeric64_mutation == 1
-        ? "rez_i32_from_bits" : "if (false && rez_i64_cadd(";
+        ? "rez_i32_from_bits" : "if (v0 && rez_i64_cadd(";
     bool changed;
     String mutated = numeric64_replace((String)data, from, to, &changed);
     if (!changed) return;
@@ -696,8 +699,8 @@ fn int numeric64_mutation_selftest() {
     Numeric64Program unsigned_program = numeric64_fault_shift(2);
     String signed_shift = numeric64_source(&signed_program);
     String unsigned_shift = numeric64_source(&unsigned_program);
-    if (!expect(signed_shift.contains("shl.i64 %r2, %r0, -0x1") &&
-            unsigned_shift.contains("shl.u64 %r2, %r0, -0x1"),
+    if (!expect(signed_shift.contains("shl.i64 v18, v16, -0x1") &&
+            unsigned_shift.contains("shl.u64 v18, v16, -0x1"),
             "negative hex shift source forms")) return 1;
     Numeric64Program load = numeric64_make_program(Numeric64Op.LOAD,
         Numeric64Type.U64, -9223372036854775808, 0, false, 0);

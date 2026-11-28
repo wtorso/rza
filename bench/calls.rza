@@ -2,25 +2,26 @@ res state, field, 8
 med state_m, state, field
 
 proc reset(state_m: rw):
-    mov %r0, 0
-    store [state_m + 0], %r0
+    mov _mr0, 0
+    store [state_m + 0], _mr0
     ret
 
 proc work(state_m: rw):
-    load %r0, [state_m + 0]
-    add %r0, %r0, 3
-    store [state_m + 0], %r0
+    load _mr0, [state_m + 0]
+    add _mr0_1, _mr0, 3
+    store [state_m + 0], _mr0_1
     ret
 
 proc workload(state_m: rw):
     call reset
-    mov %r1, 0
-call_loop:
-    slt %r2, %r1, 1024
-    brz %r2, call_done
+    mov _mr1, 0
+jmp call_loop(_mr1)
+call_loop(_mr1_1):
+    slt _mr2, _mr1_1, 1024
+    brz _mr2, call_done()
     call work
-    inc %r1
-    jmp call_loop
-call_done:
+    inc _mr1_2, _mr1_1
+    jmp call_loop(_mr1_2)
+call_done():
     ret
 ret

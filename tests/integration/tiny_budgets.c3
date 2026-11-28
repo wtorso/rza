@@ -31,7 +31,8 @@ fn String node_source(String kind, int count) {
         if (kind == "frames") out.appendf("cav f%d, field\n", i);
         if (kind == "cells") out.appendf("res x%d, field, 8\n", i);
         if (kind == "labels") out.appendf("l%d:\n", i);
-        if (kind == "instructions") out.append("mov %r0, 1\n");
+        if (kind == "instructions" && i == 0) out.append("mov value, 1\n");
+        if (kind == "instructions" && i > 0) out.append("print value\n");
     }
     return out.str_view();
 }

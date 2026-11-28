@@ -1,99 +1,99 @@
-mov.f32 %r0, 0x3f800000
-mov.f32 %r1, 0x40000000
-mov.f32 %r2, 0x7fc00000
-mov.f32 %r3, 0x80000000
-mov.f32 %r4, 0x00000000
-feq.f32 %r5, %r0, %r0
-print %r5
-fne.f32 %r5, %r0, %r1
-print %r5
-flt.f32 %r5, %r0, %r1
-print %r5
-fle.f32 %r5, %r0, %r0
-print %r5
-fgt.f32 %r5, %r1, %r0
-print %r5
-fge.f32 %r5, %r1, %r1
-print %r5
-feq.f32 %r5, %r2, %r0
-print %r5
-feq.f32 %r5, %r0, %r2
-print %r5
-fne.f32 %r5, %r2, %r0
-print %r5
-fne.f32 %r5, %r0, %r2
-print %r5
-flt.f32 %r5, %r2, %r0
-print %r5
-flt.f32 %r5, %r0, %r2
-print %r5
-fle.f32 %r5, %r2, %r0
-print %r5
-fle.f32 %r5, %r0, %r2
-print %r5
-fgt.f32 %r5, %r2, %r0
-print %r5
-fgt.f32 %r5, %r0, %r2
-print %r5
-fge.f32 %r5, %r2, %r0
-print %r5
-fge.f32 %r5, %r0, %r2
-print %r5
-feq.f32 %r5, %r3, %r4
-print %r5
-fne.f32 %r5, %r3, %r4
-print %r5
-flt.f32 %r5, %r3, %r4
-print %r5
-fgt.f32 %r5, %r4, %r3
-print %r5
-mov.f64 %r0, 0x3ff0000000000000
-mov.f64 %r1, 0x4000000000000000
-mov.f64 %r2, 0x7ff8000000000000
-mov.f64 %r3, 0x8000000000000000
-mov.f64 %r4, 0x0000000000000000
-feq.f64 %r5, %r0, %r0
-print %r5
-fne.f64 %r5, %r0, %r1
-print %r5
-flt.f64 %r5, %r0, %r1
-print %r5
-fle.f64 %r5, %r0, %r0
-print %r5
-fgt.f64 %r5, %r1, %r0
-print %r5
-fge.f64 %r5, %r1, %r1
-print %r5
-feq.f64 %r5, %r2, %r0
-print %r5
-feq.f64 %r5, %r0, %r2
-print %r5
-fne.f64 %r5, %r2, %r0
-print %r5
-fne.f64 %r5, %r0, %r2
-print %r5
-flt.f64 %r5, %r2, %r0
-print %r5
-flt.f64 %r5, %r0, %r2
-print %r5
-fle.f64 %r5, %r2, %r0
-print %r5
-fle.f64 %r5, %r0, %r2
-print %r5
-fgt.f64 %r5, %r2, %r0
-print %r5
-fgt.f64 %r5, %r0, %r2
-print %r5
-fge.f64 %r5, %r2, %r0
-print %r5
-fge.f64 %r5, %r0, %r2
-print %r5
-feq.f64 %r5, %r3, %r4
-print %r5
-fne.f64 %r5, %r3, %r4
-print %r5
-flt.f64 %r5, %r3, %r4
-print %r5
-fgt.f64 %r5, %r4, %r3
-print %r5
+mov.f32 _mr0, 0x3f800000
+mov.f32 _mr1, 0x40000000
+mov.f32 _mr2, 0x7fc00000
+mov.f32 _mr3, 0x80000000
+mov.f32 _mr4, 0x00000000
+feq.f32 _mr5, _mr0, _mr0
+print _mr5
+fne.f32 _mr5_1, _mr0, _mr1
+print _mr5_1
+flt.f32 _mr5_2, _mr0, _mr1
+print _mr5_2
+fle.f32 _mr5_3, _mr0, _mr0
+print _mr5_3
+fgt.f32 _mr5_4, _mr1, _mr0
+print _mr5_4
+fge.f32 _mr5_5, _mr1, _mr1
+print _mr5_5
+feq.f32 _mr5_6, _mr2, _mr0
+print _mr5_6
+feq.f32 _mr5_7, _mr0, _mr2
+print _mr5_7
+fne.f32 _mr5_8, _mr2, _mr0
+print _mr5_8
+fne.f32 _mr5_9, _mr0, _mr2
+print _mr5_9
+flt.f32 _mr5_10, _mr2, _mr0
+print _mr5_10
+flt.f32 _mr5_11, _mr0, _mr2
+print _mr5_11
+fle.f32 _mr5_12, _mr2, _mr0
+print _mr5_12
+fle.f32 _mr5_13, _mr0, _mr2
+print _mr5_13
+fgt.f32 _mr5_14, _mr2, _mr0
+print _mr5_14
+fgt.f32 _mr5_15, _mr0, _mr2
+print _mr5_15
+fge.f32 _mr5_16, _mr2, _mr0
+print _mr5_16
+fge.f32 _mr5_17, _mr0, _mr2
+print _mr5_17
+feq.f32 _mr5_18, _mr3, _mr4
+print _mr5_18
+fne.f32 _mr5_19, _mr3, _mr4
+print _mr5_19
+flt.f32 _mr5_20, _mr3, _mr4
+print _mr5_20
+fgt.f32 _mr5_21, _mr4, _mr3
+print _mr5_21
+mov.f64 _mr0_1, 0x3ff0000000000000
+mov.f64 _mr1_1, 0x4000000000000000
+mov.f64 _mr2_1, 0x7ff8000000000000
+mov.f64 _mr3_1, 0x8000000000000000
+mov.f64 _mr4_1, 0x0000000000000000
+feq.f64 _mr5_22, _mr0_1, _mr0_1
+print _mr5_22
+fne.f64 _mr5_23, _mr0_1, _mr1_1
+print _mr5_23
+flt.f64 _mr5_24, _mr0_1, _mr1_1
+print _mr5_24
+fle.f64 _mr5_25, _mr0_1, _mr0_1
+print _mr5_25
+fgt.f64 _mr5_26, _mr1_1, _mr0_1
+print _mr5_26
+fge.f64 _mr5_27, _mr1_1, _mr1_1
+print _mr5_27
+feq.f64 _mr5_28, _mr2_1, _mr0_1
+print _mr5_28
+feq.f64 _mr5_29, _mr0_1, _mr2_1
+print _mr5_29
+fne.f64 _mr5_30, _mr2_1, _mr0_1
+print _mr5_30
+fne.f64 _mr5_31, _mr0_1, _mr2_1
+print _mr5_31
+flt.f64 _mr5_32, _mr2_1, _mr0_1
+print _mr5_32
+flt.f64 _mr5_33, _mr0_1, _mr2_1
+print _mr5_33
+fle.f64 _mr5_34, _mr2_1, _mr0_1
+print _mr5_34
+fle.f64 _mr5_35, _mr0_1, _mr2_1
+print _mr5_35
+fgt.f64 _mr5_36, _mr2_1, _mr0_1
+print _mr5_36
+fgt.f64 _mr5_37, _mr0_1, _mr2_1
+print _mr5_37
+fge.f64 _mr5_38, _mr2_1, _mr0_1
+print _mr5_38
+fge.f64 _mr5_39, _mr0_1, _mr2_1
+print _mr5_39
+feq.f64 _mr5_40, _mr3_1, _mr4_1
+print _mr5_40
+fne.f64 _mr5_41, _mr3_1, _mr4_1
+print _mr5_41
+flt.f64 _mr5_42, _mr3_1, _mr4_1
+print _mr5_42
+fgt.f64 _mr5_43, _mr4_1, _mr3_1
+print _mr5_43
 ret

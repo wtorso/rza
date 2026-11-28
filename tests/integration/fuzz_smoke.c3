@@ -7,17 +7,17 @@ import std::io::file;
 const String FUZZ_SEED = "cav main, field\n"
     "res x, main, 16\n"
     "med x_m, x, main\n"
-    "mov %r0, 42\n"
-    "store [x_m + 0], %r0\n"
-    "load %r1, [x_m + 0]\n"
-    "print %r1\n"
+    "mov input, 42\n"
+    "store [x_m + 0], input\n"
+    "load result, [x_m + 0]\n"
+    "print result\n"
     "decay main\n"
     "ret\n";
 
 const String LAYOUT_FUZZ_SEED = "layout Entry: key:i64, value:i64\n"
     "res x, field, Entry[2]\nmed x_m, x, field\n"
-    "mov %r0, 42\nmov %r1, 1\nstore [x_m + %r1].value, %r0\n"
-    "load %r2, [x_m + 0].key\nprint %r2\nret\n";
+    "mov input, 42\nmov index, 1\nstore [x_m + index].value, input\n"
+    "load result, [x_m + 0].key\nprint result\nret\n";
 
 struct Rng {
     ulong state;
@@ -94,14 +94,14 @@ fn int? run_mutations(Rng* rng) {
 fn int? run_token_cases(Rng* rng) {
     String[] tokens = {
         "cav main, field", "res x, main, 16", "med x_m, x, main",
-        "load %r0, [x_m + 0]", "store [x_m + 0], %r0", "print %r0",
+        "load first, [x_m + 0]", "store [x_m + 0], first", "print first",
         "proc worker:", "casc c: x_m -> out[field]", "acasc c: x_m -> out",
-        "endc", "ret", "decay main", "jmp nowhere", "label:", "mov %r0, 1",
-        "add %r1, %r0, 2", "crc32c %r2, %r0, %r1", "loadb %r0, [x_m + 1]",
+        "endc", "ret", "decay main", "jmp nowhere", "label:", "mov first, 1",
+        "add second, first, 2", "crc32c third, first, second", "loadb first, [x_m + 1]",
         "raise x, field",
-        "cav", "", "; comment", "out[field]junk", "%r99", "2147483648",
+        "cav", "", "; comment", "out[field]junk", "%rx", "2147483648",
         "layout Entry: key:i64, value:i64", "res entries, field, Entry[2]",
-        "load %r0, [entries_m + 0].key", "store [entries_m + %r1].value, %r0",
+        "load first, [entries_m + 0].key", "store [entries_m + second].value, first",
         "layout Entry: key:u32", "Entry[0]",
     };
     for (int case_index = 0; case_index < 80; case_index++) {
@@ -136,12 +136,14 @@ fn int? run_capacity_cases() {
     if (check_fuzz(huge.str_view(), false, "source exceeds 1048576 bytes",
             false, 0)! != 0) return 1;
     DString instructions = dstring::temp();
-    for (int i = 0; i < 16385; i++) instructions.append("mov %r0, 1\n");
+    instructions.append("mov value, 1\n");
+    for (int i = 1; i < 16385; i++) instructions.append("print value\n");
     if (check_fuzz(instructions.str_view(), false, "too many instructions",
             false, 0)! != 0) return 1;
     DString cascade = dstring::temp("cav m, field\nres x, m, 8\n"
         "med x_m, x, m\ncasc c: x_m -> out[m]\n");
-    for (int i = 0; i < 16380; i++) cascade.append("mov %r0, 1\n");
+    cascade.append("mov value, 1\n");
+    for (int i = 1; i < 16380; i++) cascade.append("print value\n");
     cascade.append("endc\n");
     if (check_fuzz(cascade.str_view(), false, "too many instructions",
             false, 0)! != 0) return 1;

@@ -25,17 +25,17 @@ const String COMPLETION_TEXT = "layout Ring: read_pos:i64, count:i64, "
 	"med other_m, sl\n"
 	"med second_m, slots, f\n"
 	"probe ring\n"
-	"store [ring_m + 0].c, %r0\n"
-	"load %r0, [ring\n"
+	"store [ring_m + 0].c, stored\n"
+	"load loaded, [ring\n"
 	"decay f\n"
 	"call p\n"
 	"store [ring\n"
 	"storeb [ring\n"
-	"store %r0, ring\n"
-	"loadb %r0, [ring\n"
-	"load.u32 %r0, [ring\n"
+	"store stored, ring\n"
+	"loadb byte, [ring\n"
+	"load.u32 word, [ring\n"
 	"store.i64 [ring\n"
-	"load.f32 %r0, [ring\n"
+	"load.f32 single, [ring\n"
 	"store.f64 [ring\n"
 	"ret\n";
 
@@ -44,15 +44,15 @@ const String COMPLETION_TYPE_TEXT = "layout Pair: tag:u8, value:i64, signed:i8, 
 	"single:f32, double:f64\n"
 	"res pair, field, Pair\n"
 	"med pair_m, pair, field\n"
-	"load %r0, [pair_m + 0].\n"
-	"load.i8 %r0, [pair\n"
-	"load.u32 %r0, [pair\n"
+	"load vv0, [pair_m + 0].\n"
+	"load.i8 vv1, [pair\n"
+	"load.u32 vv2, [pair\n"
 	"store.i8 [pair\n"
 	"store.i64 [pair\n"
-	"load.u16 %r0, [pair\n"
+	"load.u16 vv3, [pair\n"
 	"store.u16 [pair\n"
-	"load.i64 %r0, [pair\n"
-	"load.f32 %r0, [pair\n"
+	"load.i64 vv4, [pair\n"
+	"load.f32 vv5, [pair\n"
 	"store.f64 [pair\n"
 	"ret\n";
 
@@ -157,8 +157,8 @@ fn int? completion_view_checks(Process* child) {
 
 fn int? completion_float_conversion_checks(Process* child) {
 	DString text = dstring::temp("res raw, field, 16\nmed raw_m, raw, field\n"
-		"mov.f64 %r0, 0x3ff0000000000000\ncvt.f32.f64 %r0, %r0\n"
-		"bitcast.u32.f32 %r1, %r0\nload.f32 %r0, [raw\nret\n");
+		"mov.f64 vv0, 0x3ff0000000000000\ncvt.f32.f64 vv1, vv0\n"
+		"bitcast.u32.f32 vv2, vv1\nload.f32 vv3, [raw\nret\n");
 	Object* response = lsp_call_json(child, change_message(text.str_view(), 60))!;
 	if (!expect(json_diagnostics(response)!.len() > 0,
 			"incomplete float conversion mediator")) return 1;
@@ -198,13 +198,13 @@ const String FIELD_SCOPE_TEXT = "layout Entry: value:i64\n"
 	"    med entries_m, entries, local\n"
 	"    ret\n"
 	"proc second:\n"
-	"    load %r0, [entries_m + 0].v\n"
+	"    load vv0, [entries_m + 0].v\n"
 	"    ret\n"
 	"call first\n";
 
 const String FORWARD_FIELD_TEXT = "layout Entry: value:i64\n"
 	"res entries, field, Entry[2]\n"
-	"load %r0, [entries_m + 0].v\n"
+	"load vv0, [entries_m + 0].v\n"
 	"med entries_m, entries, field\n"
 	"ret\n";
 

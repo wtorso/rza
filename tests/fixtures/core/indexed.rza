@@ -1,45 +1,47 @@
-; Индексная адресация: load/loadb/store с регистровым смещением.
-; [med + %rN]. Таблицы в ячейках — единственный способ адресации данных.
+; Индексная адресация: load/loadb/store с динамическим смещением.
+; [med + value]. Таблицы в ячейках — единственный способ адресации данных.
 cav  main, field
 res  tab, main, 64
 med  tab_m, tab, main
 
-; --- store/load с регистровым смещением: tab[i] = (i+1)*10, i=0..3
-mov  %r0, 0                  ; i
-mov  %r1, 10                 ; value
-mov  %r6, 4                  ; countdown
-mov  %r7, 8                  ; 8 байт на элемент i64
-mov  %r8, 10                 ; шаг значения
-fill:
-    mov  %r2, %r0
-    mul  %r2, %r2, %r7       ; смещение = i*8
-    store [tab_m + %r2], %r1
-    add  %r1, %r1, %r8
-    inc  %r0
-    dec  %r6
-    brnz %r6, fill
+; --- store/load с динамическим смещением: tab[i] = (i+1)*10, i=0..3
+mov  initial_index, 0          ; i
+mov  initial_value, 10         ; value
+mov  initial_countdown, 4      ; countdown
+mov  stride, 8                 ; 8 байт на элемент i64
+mov  value_step, 10            ; шаг значения
+jmp fill(initial_index, initial_value, initial_countdown, stride, value_step)
+fill(index, value, countdown, fill_stride, fill_step):
+    mov  fill_offset, index
+    mul  fill_byte_offset, fill_offset, fill_stride ; смещение = i*8
+    store [tab_m + fill_byte_offset], value
+    add  next_value, value, fill_step
+    inc  next_index, index
+    dec  next_countdown, countdown
+    brnz next_countdown, fill(next_index, next_value, next_countdown, fill_stride, fill_step)
 
 ; --- сумма: 10+20+30+40 = 100
-mov  %r0, 0
-mov  %r4, 0
-mov  %r6, 4
-sum:
-    mov  %r2, %r0
-    mul  %r2, %r2, %r7
-    load %r3, [tab_m + %r2]
-    add  %r4, %r4, %r3
-    inc  %r0
-    dec  %r6
-    brnz %r6, sum
-print %r4                    ; 100 = 10+20+30+40
+mov  initial_sum_index, 0
+mov  initial_sum, 0
+mov  initial_sum_countdown, 4
+jmp sum(initial_sum_index, initial_sum, initial_sum_countdown, stride)
+sum(sum_index, total, sum_countdown, sum_stride):
+    mov  sum_offset, sum_index
+    mul  sum_byte_offset, sum_offset, sum_stride
+    load sum_item, [tab_m + sum_byte_offset]
+    add  next_total, total, sum_item
+    inc  next_sum_index, sum_index
+    dec  next_sum_countdown, sum_countdown
+    brnz next_sum_countdown, sum(next_sum_index, next_total, next_sum_countdown, sum_stride)
+print next_total               ; 100 = 10+20+30+40
 
 ; --- loadb: байты из i32-слова 0x44434241 (LE: 41 42 43 44)
-mov  %r0, 1145258561
-store [tab_m + 0], %r0
-loadb %r5, [tab_m + 0]       ; 0x41 = 65 (младший байт)
-loadb %r6, [tab_m + 3]       ; 0x44 = 68 (старший байт слова)
-add  %r7, %r5, %r6
-print %r7                    ; 133 = 65 + 68
+mov  bits, 1145258561
+store [tab_m + 0], bits
+loadb low, [tab_m + 0]          ; 0x41 = 65 (младший байт)
+loadb high, [tab_m + 3]         ; 0x44 = 68 (старший байт слова)
+add  combined, low, high
+print combined                 ; 133 = 65 + 68
 
 decay main
 ret

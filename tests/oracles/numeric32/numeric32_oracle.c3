@@ -8,9 +8,9 @@ const int NUMERIC32_PROGRAM_OPS_MAX = 16;
 struct Numeric32Instruction {
     Numeric32Op op;
     Numeric32Type type;
-    int dst;
-    int left;
-    int right;
+    ValueId dst;
+    ValueId left;
+    ValueId right;
     long value;
     bool immediate_rhs;
     bool dynamic_offset;
@@ -81,7 +81,7 @@ fn Numeric32Program numeric32_make_program(Numeric32Op op, Numeric32Type type,
 
 fn int numeric32_fault_line(int index) {
     assert(index >= 0 && index < NUMERIC32_PROGRAM_OPS_MAX);
-    return index + 4;
+    return index + 20;
 }
 
 fn bool numeric32_memory_fault(Numeric32Instruction ins, long offset,
@@ -150,7 +150,7 @@ fn void numeric32_access_cell(Numeric32Instruction ins, long offset,
 }
 
 fn Numeric32Expected numeric32_reference(Numeric32Program* program) {
-    long[16] regs = {};
+    long[16] values = {};
     char[8] cell = {};
     bool alive = true;
     DString output = dstring::temp();
@@ -167,32 +167,32 @@ fn Numeric32Expected numeric32_reference(Numeric32Program* program) {
             continue;
         }
         if (ins.op == Numeric32Op.PRINT) {
-            output.appendf("%d\n", regs[ins.left]);
+            output.appendf("%d\n", values[ins.left]);
             continue;
         }
         if (ins.op == Numeric32Op.LEGACY_MOV) {
-            regs[ins.dst] = ins.value;
+            values[ins.dst] = ins.value;
             continue;
         }
         if (ins.op == Numeric32Op.SETUP_STORE) {
-            numeric32_setup_cell(ins.type, regs[ins.left], cell[..]);
+            numeric32_setup_cell(ins.type, values[ins.left], cell[..]);
             continue;
         }
-        long left = regs[ins.left];
-        long right = ins.immediate_rhs ? ins.value : regs[ins.right];
+        long left = values[ins.left];
+        long right = ins.immediate_rhs ? ins.value : values[ins.right];
         if (ins.op == Numeric32Op.LOAD || ins.op == Numeric32Op.STORE) {
-            long offset = ins.dynamic_offset ? regs[ins.right] : 0;
+            long offset = ins.dynamic_offset ? values[ins.right] : 0;
             if (numeric32_memory_fault(ins, offset, alive, &errors, line)) {
                 return { output, errors, 1 };
             }
-            numeric32_access_cell(ins, offset, left, &regs[ins.dst], cell[..]);
+            numeric32_access_cell(ins, offset, left, &values[ins.dst], cell[..]);
             numeric32_cover_execution(ins, left, right);
             continue;
         }
         if (ins.op == Numeric32Op.MOV_IMM) {
-            regs[ins.dst] = numeric32_normalize(ins.type, (ulong)ins.value);
+            values[ins.dst] = numeric32_normalize(ins.type, (ulong)ins.value);
         } else if (ins.op == Numeric32Op.MOV_REG) {
-            regs[ins.dst] = numeric32_normalize(ins.type, (ulong)left);
+            values[ins.dst] = numeric32_normalize(ins.type, (ulong)left);
         } else {
             bool shift = ins.op == Numeric32Op.SHL || ins.op == Numeric32Op.SHR ||
                 ins.op == Numeric32Op.USHR;
@@ -208,7 +208,7 @@ fn Numeric32Expected numeric32_reference(Numeric32Program* program) {
                 numeric32_cover_fault(ins.op, ins.type, failure);
                 return { output, errors, 1 };
             }
-            regs[ins.dst] = value;
+            values[ins.dst] = value;
         }
         numeric32_cover_execution(ins, left, right);
     }
@@ -248,42 +248,43 @@ fn String numeric32_op_name(Numeric32Op op) {
     }
 }
 
-fn void numeric32_emit_typed(DString* source, Numeric32Instruction ins) {
+fn void numeric32_emit_typed(DString* source, Numeric32Instruction ins,
+        ValueNames* names) {
     String op = numeric32_op_name(ins.op);
     String type = numeric32_type_name(ins.type);
     if (ins.op == Numeric32Op.MOV_IMM) {
-        source.appendf("mov.%s %%r%d, 0x%08x\n", type, ins.dst,
+        source.appendf("mov.%s %s, 0x%08x\n", type, value_write(names, ins.dst),
             (uint)ins.value & 0xffffffff);
         return;
     }
     if (ins.op == Numeric32Op.MOV_REG) {
-        source.appendf("mov.%s %%r%d, %%r%d\n", type, ins.dst, ins.left);
+        String previous = value_read(names, ins.left);
+        source.appendf("mov.%s %s, %s\n", type, value_write(names, ins.dst), previous);
         return;
     }
     if (ins.op == Numeric32Op.LOAD || ins.op == Numeric32Op.STORE) {
-        DString offset = dstring::temp();
-        if (ins.dynamic_offset) {
-            offset.appendf("%%r%d", ins.right);
-        } else {
-            offset.append("0");
-        }
+        String offset = ins.dynamic_offset ? value_read(names, ins.right) : "0";
         if (ins.op == Numeric32Op.LOAD) {
-            source.appendf("load.%s %%r%d, [raw_m + %s]\n", type, ins.dst,
-                offset.str_view());
+            source.appendf("load.%s %s, [raw_m + %s]\n", type, value_write(names, ins.dst),
+                offset);
         } else {
-            source.appendf("store.%s [raw_m + %s], %%r%d\n", type,
-                offset.str_view(), ins.left);
+            source.appendf("store.%s [raw_m + %s], %s\n", type, offset,
+                value_read(names, ins.left));
         }
         return;
     }
     if (ins.op == Numeric32Op.INC || ins.op == Numeric32Op.DEC ||
             ins.op == Numeric32Op.CINC || ins.op == Numeric32Op.CDEC) {
-        source.appendf("%s.%s %%r%d\n", op, type, ins.dst);
+        String previous = value_read(names, ins.dst);
+        source.appendf("%s.%s %s, %s\n", op, type, value_write(names, ins.dst), previous);
         return;
     }
-    source.appendf("%s.%s %%r%d, %%r%d, ", op, type, ins.dst, ins.left);
+    String left = value_read(names, ins.left);
+    String right = ins.immediate_rhs ? "" : value_read(names, ins.right);
+    String destination = value_write(names, ins.dst);
+    source.appendf("%s.%s %s, %s, ", op, type, destination, left);
     if (!ins.immediate_rhs) {
-        source.appendf("%%r%d\n", ins.right);
+        source.appendf("%s\n", right);
         return;
     }
     bool shift = ins.op == Numeric32Op.SHL || ins.op == Numeric32Op.SHR ||
@@ -298,22 +299,24 @@ fn void numeric32_emit_typed(DString* source, Numeric32Instruction ins) {
 fn String numeric32_source(Numeric32Program* program) {
     DString source = dstring::temp("cav main, field\nres raw, main, 8\n"
         "med raw_m, raw, main\n");
+    ValueNames names;
+    value_names_reset(&names, &source, "");
     for (int index = 0; index < program.len; index++) {
         Numeric32Instruction ins = program.ops[index];
         switch (ins.op) {
             case Numeric32Op.LEGACY_MOV:
-                source.appendf("mov %%r%d, %d\n", ins.dst, ins.value);
+                source.appendf("mov %s, %d\n", value_write(&names, ins.dst), ins.value);
             case Numeric32Op.SETUP_STORE:
-                source.appendf("store.%s [raw_m + 0], %%r%d\n",
-                    numeric32_type_name(ins.type), ins.left);
+                source.appendf("store.%s [raw_m + 0], %s\n",
+                    numeric32_type_name(ins.type), value_read(&names, ins.left));
             case Numeric32Op.PRINT:
-                source.appendf("print %%r%d\n", ins.left);
+                source.appendf("print %s\n", value_read(&names, ins.left));
             case Numeric32Op.DECAY:
                 source.append("decay main\n");
             case Numeric32Op.RET:
                 source.append("ret\n");
             default:
-                numeric32_emit_typed(&source, ins);
+                numeric32_emit_typed(&source, ins, &names);
         }
     }
     return source.str_view();
@@ -567,7 +570,7 @@ fn void numeric32_mutate_generated(String path) {
     String from = numeric32_mutation == 1
         ? "rez_i32_from_bits" : "if (rez_i32_cadd(";
     String to = numeric32_mutation == 1
-        ? "rez_u32_from_bits" : "if (false && rez_i32_cadd(";
+        ? "rez_u32_from_bits" : "if (v0 && rez_i32_cadd(";
     bool changed;
     String mutated = numeric32_replace((String)data, from, to, &changed);
     if (!changed) return;

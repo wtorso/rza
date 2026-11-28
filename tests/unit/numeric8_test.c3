@@ -72,7 +72,7 @@ fn void numeric8_literal_diagnostics() @test {
 fn void numeric8_unsigned_negative_zero_is_rejected() @test {
     numeric8_literal_error("-0", ScalarType.U8, "immediate out of u8 range: -0");
     numeric8_literal_error("-00", ScalarType.U8, "immediate out of u8 range: -00");
-    start_invalid_layout("mov.u8 %r0, -0\n");
+    start_invalid_layout("mov.u8 value, -0\n");
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].msg == "immediate out of u8 range: -0");
     assert(instrs.len() == 0);
@@ -81,8 +81,8 @@ fn void numeric8_unsigned_negative_zero_is_rejected() @test {
 
 fn void numeric8_instruction_types_reach_checker() @test {
     prepare_checker("layout Pair: left:i8, right:u8\nres pair, field, Pair\n"
-        "med pair_m, pair, field\nmov.i8 %r0, 0xff\n"
-        "load.i8 %r1, [pair_m + 0].left\nstore.u8 [pair_m + 0].right, %r1\n");
+        "med pair_m, pair, field\nmov.i8 input, 0xff\n"
+        "load.i8 loaded, [pair_m + 0].left\nstore.u8 [pair_m + 0].right, loaded\n");
     assert(instrs.len() == 5);
     assert(instrs[2].scalar_type == ScalarType.I8);
     assert(instrs[2].immediate.bits == 0xff);
@@ -143,12 +143,12 @@ fn void numeric8_fault_operations_complete_the_surface() @test {
     assert(resolve_op_desc("div.f32", &desc));
     assert(desc.alu_op == AluOp.DIV && desc.scalar_type == ScalarType.F32);
     assert(!resolve_op_desc("mod.f32", &desc));
-    prepare_checker("shl.i8 %r2, %r0, -1\nushr.u8 %r3, %r0, 8\n");
-    assert(instrs.len() == 2);
-    assert(instrs[0].immediate.bits == ulong::max);
-    assert(instrs[0].immediate.literal_kind == LiteralKind.DECIMAL);
-    assert(instrs[0].immediate.has_negative_sign);
-    assert(instrs[1].immediate.bits == 8);
+    prepare_checker("mov input, 0\nshl.i8 shifted, input, -1\nushr.u8 logical, input, 8\n");
+    assert(instrs.len() == 3);
+    assert(instrs[1].immediate.bits == ulong::max);
+    assert(instrs[1].immediate.literal_kind == LiteralKind.DECIMAL);
+    assert(instrs[1].immediate.has_negative_sign);
+    assert(instrs[2].immediate.bits == 8);
     free_checker();
 }
 
@@ -171,7 +171,7 @@ fn void numeric8_reject_in_context(String token, int context) {
             line = 4;
         case 3:
             source = cat({ "res raw, field, 8\nmed raw_m, raw, field\n",
-                "acasc c: raw_m -> out\n", token, "\nendc\nawait %r0\nret\n" });
+                "acasc c: raw_m -> out\n", token, "\nendc\nawait completed\nret\n" });
             line = 4;
         default:
             unreachable();

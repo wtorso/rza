@@ -4,7 +4,7 @@ med x_m, x, main
 raise x, field
 med raised_m, x, field
 acasc bad: raised_m -> out
-    load %r0, [raised_m + 0]
+    load _mr0, [raised_m + 0]
 endc
 decay main
 ret

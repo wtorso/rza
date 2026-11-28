@@ -1,95 +1,95 @@
-mov.f64 %r0, 0x3ff0000000000000
-cvt.f32.f64 %r1, %r0
-print %r1
-mov.f32 %r0, 0x3f800000
-cvt.f64.f32 %r1, %r0
-print %r1
-mov.i8 %r0, -128
-cvt.f32.i8 %r1, %r0
-print %r1
-cvt.f64.i8 %r1, %r0
-print %r1
-mov.f32 %r0, 0xc3008000
-cvt.i8.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0xc060008000000000
-cvt.i8.f64 %r1, %r0
-print %r1
-mov.u8 %r0, 255
-cvt.f32.u8 %r1, %r0
-print %r1
-cvt.f64.u8 %r1, %r0
-print %r1
-mov.f32 %r0, 0x437f0000
-cvt.u8.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0x406fe00000000000
-cvt.u8.f64 %r1, %r0
-print %r1
-mov.i16 %r0, -32768
-cvt.f32.i16 %r1, %r0
-print %r1
-cvt.f64.i16 %r1, %r0
-print %r1
-mov.f32 %r0, 0xc7000000
-cvt.i16.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0xc0e0000000000000
-cvt.i16.f64 %r1, %r0
-print %r1
-mov.u16 %r0, 65535
-cvt.f32.u16 %r1, %r0
-print %r1
-cvt.f64.u16 %r1, %r0
-print %r1
-mov.f32 %r0, 0x477fff00
-cvt.u16.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0x40efffe000000000
-cvt.u16.f64 %r1, %r0
-print %r1
-mov.i32 %r0, -2147483648
-cvt.f32.i32 %r1, %r0
-print %r1
-cvt.f64.i32 %r1, %r0
-print %r1
-mov.f32 %r0, 0xcf000000
-cvt.i32.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0xc1e0000000000000
-cvt.i32.f64 %r1, %r0
-print %r1
-mov.u32 %r0, 0x80000000
-cvt.f32.u32 %r1, %r0
-print %r1
-cvt.f64.u32 %r1, %r0
-print %r1
-mov.f32 %r0, 0x4f000000
-cvt.u32.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0x41e0000000000000
-cvt.u32.f64 %r1, %r0
-print %r1
-mov.i64 %r0, -9007199254740992
-cvt.f32.i64 %r1, %r0
-print %r1
-cvt.f64.i64 %r1, %r0
-print %r1
-mov.f32 %r0, 0xdf000000
-cvt.i64.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0xc3e0000000000000
-cvt.i64.f64 %r1, %r0
-print %r1
-mov.u64 %r0, 0x8000000000000000
-cvt.f32.u64 %r1, %r0
-print %r1
-cvt.f64.u64 %r1, %r0
-print %r1
-mov.f32 %r0, 0x5f000000
-cvt.u64.f32 %r1, %r0
-print %r1
-mov.f64 %r0, 0x43e0000000000000
-cvt.u64.f64 %r1, %r0
-print %r1
+mov.f64 _mr0, 0x3ff0000000000000
+cvt.f32.f64 _mr1, _mr0
+print _mr1
+mov.f32 _mr0_1, 0x3f800000
+cvt.f64.f32 _mr1_1, _mr0_1
+print _mr1_1
+mov.i8 _mr0_2, -128
+cvt.f32.i8 _mr1_2, _mr0_2
+print _mr1_2
+cvt.f64.i8 _mr1_3, _mr0_2
+print _mr1_3
+mov.f32 _mr0_3, 0xc3008000
+cvt.i8.f32 _mr1_4, _mr0_3
+print _mr1_4
+mov.f64 _mr0_4, 0xc060008000000000
+cvt.i8.f64 _mr1_5, _mr0_4
+print _mr1_5
+mov.u8 _mr0_5, 255
+cvt.f32.u8 _mr1_6, _mr0_5
+print _mr1_6
+cvt.f64.u8 _mr1_7, _mr0_5
+print _mr1_7
+mov.f32 _mr0_6, 0x437f0000
+cvt.u8.f32 _mr1_8, _mr0_6
+print _mr1_8
+mov.f64 _mr0_7, 0x406fe00000000000
+cvt.u8.f64 _mr1_9, _mr0_7
+print _mr1_9
+mov.i16 _mr0_8, -32768
+cvt.f32.i16 _mr1_10, _mr0_8
+print _mr1_10
+cvt.f64.i16 _mr1_11, _mr0_8
+print _mr1_11
+mov.f32 _mr0_9, 0xc7000000
+cvt.i16.f32 _mr1_12, _mr0_9
+print _mr1_12
+mov.f64 _mr0_10, 0xc0e0000000000000
+cvt.i16.f64 _mr1_13, _mr0_10
+print _mr1_13
+mov.u16 _mr0_11, 65535
+cvt.f32.u16 _mr1_14, _mr0_11
+print _mr1_14
+cvt.f64.u16 _mr1_15, _mr0_11
+print _mr1_15
+mov.f32 _mr0_12, 0x477fff00
+cvt.u16.f32 _mr1_16, _mr0_12
+print _mr1_16
+mov.f64 _mr0_13, 0x40efffe000000000
+cvt.u16.f64 _mr1_17, _mr0_13
+print _mr1_17
+mov.i32 _mr0_14, -2147483648
+cvt.f32.i32 _mr1_18, _mr0_14
+print _mr1_18
+cvt.f64.i32 _mr1_19, _mr0_14
+print _mr1_19
+mov.f32 _mr0_15, 0xcf000000
+cvt.i32.f32 _mr1_20, _mr0_15
+print _mr1_20
+mov.f64 _mr0_16, 0xc1e0000000000000
+cvt.i32.f64 _mr1_21, _mr0_16
+print _mr1_21
+mov.u32 _mr0_17, 0x80000000
+cvt.f32.u32 _mr1_22, _mr0_17
+print _mr1_22
+cvt.f64.u32 _mr1_23, _mr0_17
+print _mr1_23
+mov.f32 _mr0_18, 0x4f000000
+cvt.u32.f32 _mr1_24, _mr0_18
+print _mr1_24
+mov.f64 _mr0_19, 0x41e0000000000000
+cvt.u32.f64 _mr1_25, _mr0_19
+print _mr1_25
+mov.i64 _mr0_20, -9007199254740992
+cvt.f32.i64 _mr1_26, _mr0_20
+print _mr1_26
+cvt.f64.i64 _mr1_27, _mr0_20
+print _mr1_27
+mov.f32 _mr0_21, 0xdf000000
+cvt.i64.f32 _mr1_28, _mr0_21
+print _mr1_28
+mov.f64 _mr0_22, 0xc3e0000000000000
+cvt.i64.f64 _mr1_29, _mr0_22
+print _mr1_29
+mov.u64 _mr0_23, 0x8000000000000000
+cvt.f32.u64 _mr1_30, _mr0_23
+print _mr1_30
+cvt.f64.u64 _mr1_31, _mr0_23
+print _mr1_31
+mov.f32 _mr0_24, 0x5f000000
+cvt.u64.f32 _mr1_32, _mr0_24
+print _mr1_32
+mov.f64 _mr0_25, 0x43e0000000000000
+cvt.u64.f64 _mr1_33, _mr0_25
+print _mr1_33
 ret

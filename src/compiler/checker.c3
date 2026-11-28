@@ -251,17 +251,8 @@ fn bool check_name(String name, int line) {
 	return true;
 }
 
-// разбор регистра %r0..%r15; -1 = ошибка (violation записано)
-fn int parse_reg(String tok, int line) {
-	if (tok.len >= 3 && tok[0] == '%' && tok[1] == 'r' && is_int(tok[2..])) {
-		int r = tok[2..].to_int() ?? -1;
-		if (r >= 0 && r <= 15) {
-			int id = value_find(LEGACY_VALUE_NAMES[r], 0);
-			assert(id == r);
-			return id;
-		}
-	}
-	viol(line, "STRUCT", cat({ "bad register ", tok, " (want %r0..%r15)" }));
+fn int parse_removed_register(int line) {
+	viol(line, "STRUCT", "physical register syntax was removed; use named values");
 	return -1;
 }
 
@@ -1248,23 +1239,7 @@ fn void op_alu1(String rest, int line, OpDesc* desc) {
 		add_rmw3(dst, src, line, desc);
 		return;
 	}
-	if (count != 1 || buf[0].len == 0 || buf[0][0] != '%') {
-		viol(line, "STRUCT", cat({ "bad operands for ", desc.source_name }));
-		return;
-	}
-	int r = parse_value(buf[0], line);
-	if (r < 0) return;
-	if (desc.alu_op == AluOp.INC || desc.alu_op == AluOp.DEC) {
-		add_instr({
-			.op = Op.ALU1,
-			.line = line,
-			.a = r,
-			.alu_op = desc.alu_op,
-			.scalar_type = desc.scalar_type
-		});
-		return;
-	}
-	add_rmw3(r, r, line, desc);
+	viol(line, "STRUCT", cat({ "bad operands for ", desc.source_name }));
 }
 
 fn void op_print(String rest, int line) {

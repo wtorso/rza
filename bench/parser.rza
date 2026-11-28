@@ -7,86 +7,78 @@ med result_m, result, field
 
 proc parse(input_m: ro, result_m: rw):
     casc parse_bytes: input_m,result_m -> parsed[parse]
-        mov %r9, 0
-        mov %r0, 0
-        mov %r5, 0
-        mov %r6, 0
-        mov %r7, 0
-        mov %r8, 0
-    parse_byte:
-        slt %r10, %r9, 4096
-        brz %r10, parse_done
-        loadb %r1, [input_m + %r9].value
-        and %r10, %r1, 223
-        slt %r11, %r10, 65
-        brnz %r11, not_alpha
-        slt %r11, %r10, 91
-        brz %r11, not_alpha
-        mov %r2, 1
-        jmp alpha_done
-    not_alpha:
-        mov %r2, 0
-    alpha_done:
-        slt %r10, %r1, 48
-        brnz %r10, not_digit
-        slt %r10, %r1, 58
-        brz %r10, not_digit
-        mov %r3, 1
-        jmp class_done
-    not_digit:
-        mov %r3, 0
-    class_done:
-        brz %r0, state_start
-        sub %r10, %r0, 1
-        brz %r10, state_key
-        jmp state_value
-    state_start:
-        brnz %r2, start_alpha
-        cinc %r7
-        jmp parse_next
-    start_alpha:
-        mov %r0, 1
-        jmp parse_next
-    state_key:
-        brnz %r2, parse_next
-        brnz %r3, parse_next
-        sub %r10, %r1, 61
-        brz %r10, key_value
-        cinc %r7
-        mov %r0, 0
-        mov %r5, 0
-        jmp parse_next
-    key_value:
-        mov %r0, 2
-        mov %r5, 0
-        jmp parse_next
-    state_value:
-        brz %r3, value_not_digit
-        cmul %r5, %r5, 10
-        sub %r10, %r1, 48
-        cadd %r5, %r5, %r10
-        jmp parse_next
-    value_not_digit:
-        sub %r10, %r1, 59
-        brz %r10, value_end
-        cinc %r7
-        mov %r0, 0
-        mov %r5, 0
-        jmp parse_next
-    value_end:
-        cinc %r6
-        cadd %r8, %r8, %r5
-        mov %r5, 0
-        mov %r0, 0
-    parse_next:
-        inc %r9
-        jmp parse_byte
-    parse_done:
-        cmul %r10, %r6, 1000000
-        cmul %r11, %r7, 1000
-        cadd %r10, %r10, %r11
-        cadd %r10, %r10, %r8
-        store [result_m + 0], %r10
+        mov zero, 0
+        jmp parse_byte(zero, zero, zero, zero, zero, zero)
+    parse_byte(p_offset, p_state, p_number, p_values, p_errors, p_total):
+        slt parse_more, p_offset, 4096
+        brz parse_more, parse_done()
+        loadb current_byte, [input_m + p_offset].value
+        and upper_byte, current_byte, 223
+        slt alpha_low, upper_byte, 65
+        brnz alpha_low, not_alpha()
+        slt alpha_high, upper_byte, 91
+        brz alpha_high, not_alpha()
+        mov alpha_yes, 1
+        jmp alpha_done(alpha_yes)
+    not_alpha():
+        mov alpha_no, 0
+        jmp alpha_done(alpha_no)
+    alpha_done(alpha_value):
+        slt digit_low, current_byte, 48
+        brnz digit_low, not_digit()
+        slt digit_high, current_byte, 58
+        brz digit_high, not_digit()
+        mov digit_yes, 1
+        jmp class_done(digit_yes)
+    not_digit():
+        mov digit_no, 0
+        jmp class_done(digit_no)
+    class_done(digit_value):
+        brz p_state, state_start()
+        sub key_state, p_state, 1
+        brz key_state, state_key()
+        jmp state_value()
+    state_start():
+        brnz alpha_value, start_alpha()
+        cinc start_errors, p_errors
+        jmp parse_next(p_offset, p_state, p_number, p_values, start_errors, p_total)
+    start_alpha():
+        mov start_state, 1
+        jmp parse_next(p_offset, start_state, p_number, p_values, p_errors, p_total)
+    state_key():
+        brnz alpha_value, parse_next(p_offset, p_state, p_number, p_values, p_errors, p_total)
+        brnz digit_value, parse_next(p_offset, p_state, p_number, p_values, p_errors, p_total)
+        sub equals_sign, current_byte, 61
+        brz equals_sign, key_value()
+        cinc key_errors, p_errors
+        jmp parse_next(p_offset, zero, zero, p_values, key_errors, p_total)
+    key_value():
+        mov value_state, 2
+        jmp parse_next(p_offset, value_state, zero, p_values, p_errors, p_total)
+    state_value():
+        brz digit_value, value_not_digit()
+        cmul value_scaled, p_number, 10
+        sub value_digit_value, current_byte, 48
+        cadd value_next_number, value_scaled, value_digit_value
+        jmp parse_next(p_offset, p_state, value_next_number, p_values, p_errors, p_total)
+    value_not_digit():
+        sub semicolon, current_byte, 59
+        brz semicolon, value_end()
+        cinc value_errors, p_errors
+        jmp parse_next(p_offset, zero, zero, p_values, value_errors, p_total)
+    value_end():
+        cinc next_values, p_values
+        cadd next_total, p_total, p_number
+        jmp parse_next(p_offset, zero, zero, next_values, p_errors, next_total)
+    parse_next(n_offset, n_state, n_number, n_values, n_errors, n_total):
+        inc next_offset, n_offset
+        jmp parse_byte(next_offset, n_state, n_number, n_values, n_errors, n_total)
+    parse_done():
+        cmul done_values, p_values, 1000000
+        cmul done_errors, p_errors, 1000
+        cadd done_combined, done_values, done_errors
+        cadd done_result, done_combined, p_total
+        store [result_m + 0], done_result
     endc
     ret
 ret

@@ -1,2 +1,2 @@
-shr.u8 %r0, %r0, 1
+shr.u8 value, value, 1
 ret

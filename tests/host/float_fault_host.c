@@ -17,7 +17,8 @@ int main(void) {
     RzaResult result = rza_boot();
 #ifdef FLOAT_DATA_CELL
     CHECK(FLOAT_DATA_CELL != NULL);
-    CHECK(FLOAT_DATA_SIZE >= 8 && FLOAT_DATA_SIZE <= 16);
+    uint32_t data_size = FLOAT_DATA_SIZE;
+    CHECK(data_size >= 8 && data_size <= 16);
     unsigned char data[16];
     memcpy(data, FLOAT_DATA_CELL, FLOAT_DATA_SIZE);
     uint64_t value;

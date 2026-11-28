@@ -1,18 +1,18 @@
 res x, field, 8
 med x_m, x, field
-mov %r0, 0
-store [x_m + 0], %r0
+mov _mr0, 0
+store [x_m + 0], _mr0
 proc worker:
     acasc bump: x_m -> out
-        load %r0, [x_m + 0]
-        inc %r0
-        store [x_m + 0], %r0
+        load _mr0, [x_m + 0]
+        inc _mr0_1, _mr0
+        store [x_m + 0], _mr0_1
     endc
     med out_m, out, field
     ret
 call worker
-load %r0, [x_m + 0]
-print %r0                  ; 1: ret процедуры уже сделал drain
-await %r1
-print %r1                  ; 0: очередь после drain пуста
+load _mr0_1, [x_m + 0]
+print _mr0_1; 1: ret процедуры уже сделал drain
+await _mr1
+print _mr1; 0: очередь после drain пуста
 ret

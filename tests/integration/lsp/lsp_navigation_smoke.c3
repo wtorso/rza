@@ -177,8 +177,8 @@ const String NAMESPACE_TEXT = "layout Entry: value:i64\n"
 const String KEYWORD_TEXT = "layout Entry: layout:i64\n"
 	"res res, field, Entry[2]\n"
 	"med res_m, res, field\n"
-	"load %r0, [res_m + 0].layout\n"
-	"print %r0\n"
+	"load vv0, [res_m + 0].layout\n"
+	"print vv0\n"
 	"ret\n";
 
 const String SYNC_OUT_TEXT = "cav m, field\n"
@@ -196,7 +196,7 @@ const String ASYNC_OUT_TEXT = "cav m, field\n"
 	"med x_m, x, m\n"
 	"acasc c: x_m -> out\n"
 	"endc\n"
-	"await %r0\n"
+	"await completed\n"
 	"decay m\n"
 	"ret\n";
 
@@ -253,7 +253,7 @@ fn int? navigation_cascade_out_checks(Process* child) {
 const String CONTRACT_NAV_TEXT = "res input, field, 8\n"
 	"med input_m, input, field\n"
 	"proc convert(input_m: ro):\n"
-	"    load %r0, [input_m + 0]\n    ret\nret\n";
+	"    load vv0, [input_m + 0]\n    ret\nret\n";
 
 fn int? navigation_contract_checks(Process* child) {
 	Object* response = lsp_call_json(child, change_message(CONTRACT_NAV_TEXT, 6))!;
@@ -276,29 +276,29 @@ const String FIELD_HOVER_TEXT = "layout Pair: tag:u8, value:i64, signed:i8, "
 	"single:f32, double:f64\n"
 	"res pair, field, Pair\n"
 	"med pair_m, pair, field\n"
-	"loadb %r0, [pair_m + 0].tag\n"
-	"load %r1, [pair_m + 0].value\n"
-	"load.i8 %r2, [pair_m + 0].signed\n"
-	"load.u16 %r3, [pair_m + 0].half\n"
-	"load.i16 %r4, [pair_m + 0].signed_half\n"
-	"load.i32 %r5, [pair_m + 0].word\n"
-	"load.u32 %r6, [pair_m + 0].tail\n"
-	"load.i64 %r7, [pair_m + 0].wide\n"
-	"load.u64 %r8, [pair_m + 0].bits\n"
-	"load.f32 %r9, [pair_m + 0].single\n"
-	"load.f64 %r10, [pair_m + 0].double\n"
+	"loadb vv0, [pair_m + 0].tag\n"
+	"load vv1, [pair_m + 0].value\n"
+	"load.i8 vv2, [pair_m + 0].signed\n"
+	"load.u16 vv3, [pair_m + 0].half\n"
+	"load.i16 vv4, [pair_m + 0].signed_half\n"
+	"load.i32 vv5, [pair_m + 0].word\n"
+	"load.u32 vv6, [pair_m + 0].tail\n"
+	"load.i64 vv7, [pair_m + 0].wide\n"
+	"load.u64 vv8, [pair_m + 0].bits\n"
+	"load.f32 vv9, [pair_m + 0].single\n"
+	"load.f64 vva, [pair_m + 0].double\n"
 	"ret\n";
 
 const String PARTIAL_FIELD_HOVER_TEXT = "layout Pair: tag:u8, value:i64, signed:i8, "
 	"half:u16, signed_half:i16\n"
 	"res pair, field, Pair\n"
 	"med pair_m, pair, field\n"
-	"loadb %r0, [pair_m + 0].tag\n"
-	"load %r1, [pair_m + 0].value\n"
-	"load.i8 %r2, [pair_m + 0].signed\n"
-	"load.u16 %r3, [pair_m + 0].half\n"
-	"load.i16 %r4, [pair_m + 0].signed_half\n"
-	"load %r5, [pair_m + 0].\n"
+	"loadb vv0, [pair_m + 0].tag\n"
+	"load vv1, [pair_m + 0].value\n"
+	"load.i8 vv2, [pair_m + 0].signed\n"
+	"load.u16 vv3, [pair_m + 0].half\n"
+	"load.i16 vv4, [pair_m + 0].signed_half\n"
+	"load vv5, [pair_m + 0].\n"
 	"ret\n";
 
 fn int? navigation_field_hover(Process* child, int id, int line, int character,
@@ -370,7 +370,7 @@ fn int? navigation_field_type_checks(Process* child) {
 		"mod.f32", "mod.f64",
 	};
 	foreach (token : invalid) {
-		String source = string::tformat("%s %%r0, %%r0, 1\nret\n", token);
+		String source = string::tformat("%s output, input, 1\nret\n", token);
 		response = lsp_call_json(child, change_message(source, version))!;
 		version++;
 		Object* diagnostic = json_diagnostics(response)!.get_at(0);

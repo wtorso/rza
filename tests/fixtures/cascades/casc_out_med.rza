@@ -2,17 +2,17 @@
 cav  main, field
 res  a, main, 8
 med  a_m, a, main
-mov  %r0, 41
-store [a_m + 0], %r0
+mov _mr0, 41
+store [a_m + 0], _mr0
 casc bump: a_m -> o[main]
-    load  %r1, [a_m + 0]
-    inc   %r1
-    store [a_m + 0], %r1
+    load _mr1, [a_m + 0]
+    inc   _mr1_1, _mr1
+    store [a_m + 0], _mr1_1
 endc
 med  o_m, o, main
-load %r2, [o_m + 0]
-print %r2          ; 0: OUT-ячейка нуле-инициализирована (rez_cell_z),
+load _mr2, [o_m + 0]
+print _mr2; 0: OUT-ячейка нуле-инициализирована (rez_cell_z),
                    ; каскад в неё не пишет (тело адресует только входы)
-load %r3, [a_m + 0]
-print %r3          ; 42 = 41 + 1 (каскад bump инкрементировал a)
+load _mr3, [a_m + 0]
+print _mr3; 42 = 41 + 1 (каскад bump инкрементировал a)
 ret

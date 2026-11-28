@@ -19,11 +19,6 @@ struct Value {
 List{Value} values;
 NameMap value_names;
 
-const String[16] LEGACY_VALUE_NAMES = {
-	"%r0", "%r1", "%r2", "%r3", "%r4", "%r5", "%r6", "%r7",
-	"%r8", "%r9", "%r10", "%r11", "%r12", "%r13", "%r14", "%r15"
-};
-
 fn int value_scope(int block) {
 	assert(block >= 0 && block < (int)blocks.len());
 	Block current = blocks[block];
@@ -125,8 +120,4 @@ fn int value_parse_immediate(String token, ScalarType expected, int line, Immedi
 fn void reset_values() {
 	values.clear();
 	value_names.clear();
-	for (int i = 0; i < 16; i++) {
-		int id = value_define(LEGACY_VALUE_NAMES[i], 0, ScalarType.NONE, 0);
-		assert(id == i);
-	}
 }

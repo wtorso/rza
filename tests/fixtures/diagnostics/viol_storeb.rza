@@ -1,4 +1,5 @@
 res x, field, 1
 med x_m, x, field
-storeb [x_m + 1], %r0
+mov value, 0
+storeb [x_m + 1], value
 ret

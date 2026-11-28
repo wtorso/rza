@@ -6,19 +6,20 @@ med crc_m, crc, field
 
 proc checksum:
     casc crc_words: input_m,crc_m -> output[checksum]
-        mov %r0, 0xffffffff
-        mov %r1, 0
-        mov %r2, 512
-    crc_word:
-        brz %r2, crc_done
-        load %r3, [input_m + %r1]
-        crc32c %r0, %r0, %r3
-        add %r1, %r1, 8
-        dec %r2
-        jmp crc_word
-    crc_done:
-        xor %r0, %r0, 0xffffffff
-        store [crc_m + 0], %r0
+        mov _mr0, 0xffffffff
+        mov _mr1, 0
+        mov _mr2, 512
+    jmp crc_word(_mr0, _mr1, _mr2)
+    crc_word(_mr0_1, _mr1_1, _mr2_1):
+        brz _mr2_1, crc_done(_mr0_1)
+        load _mr3, [input_m + _mr1_1]
+        crc32c _mr0_2, _mr0_1, _mr3
+        add _mr1_2, _mr1_1, 8
+        dec _mr2_2, _mr2_1
+        jmp crc_word(_mr0_2, _mr1_2, _mr2_2)
+    crc_done(_mr0_3):
+        xor _mr0_4, _mr0_3, 0xffffffff
+        store [crc_m + 0], _mr0_4
     endc
     ret
 ret

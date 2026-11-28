@@ -8,9 +8,9 @@ const int NUMERIC16_PROGRAM_OPS_MAX = 16;
 struct Numeric16Instruction {
     Numeric16Op op;
     Numeric16Type type;
-    int dst;
-    int left;
-    int right;
+    ValueId dst;
+    ValueId left;
+    ValueId right;
     long value;
     bool immediate_rhs;
     bool dynamic_offset;
@@ -81,7 +81,7 @@ fn Numeric16Program numeric16_make_program(Numeric16Op op, Numeric16Type type,
 
 fn int numeric16_fault_line(int index) {
     assert(index >= 0 && index < NUMERIC16_PROGRAM_OPS_MAX);
-    return index + 4;
+    return index + 20;
 }
 
 fn bool numeric16_memory_fault(Numeric16Instruction ins, long offset,
@@ -153,7 +153,7 @@ fn void numeric16_access_cell(Numeric16Instruction ins, long offset,
 }
 
 fn Numeric16Expected numeric16_reference(Numeric16Program* program) {
-    long[16] regs = {};
+    long[16] values = {};
     char[4] cell = {};
     bool alive = true;
     DString output = dstring::temp();
@@ -170,32 +170,32 @@ fn Numeric16Expected numeric16_reference(Numeric16Program* program) {
             continue;
         }
         if (ins.op == Numeric16Op.PRINT) {
-            output.appendf("%d\n", regs[ins.left]);
+            output.appendf("%d\n", values[ins.left]);
             continue;
         }
         if (ins.op == Numeric16Op.LEGACY_MOV) {
-            regs[ins.dst] = ins.value;
+            values[ins.dst] = ins.value;
             continue;
         }
         if (ins.op == Numeric16Op.SETUP_STORE) {
-            numeric16_setup_cell(ins.type, regs[ins.left], cell[..]);
+            numeric16_setup_cell(ins.type, values[ins.left], cell[..]);
             continue;
         }
-        long left = regs[ins.left];
-        long right = ins.immediate_rhs ? ins.value : regs[ins.right];
+        long left = values[ins.left];
+        long right = ins.immediate_rhs ? ins.value : values[ins.right];
         if (ins.op == Numeric16Op.LOAD || ins.op == Numeric16Op.STORE) {
-            long offset = ins.dynamic_offset ? regs[ins.right] : 0;
+            long offset = ins.dynamic_offset ? values[ins.right] : 0;
             if (numeric16_memory_fault(ins, offset, alive, &errors, line)) {
                 return { output, errors, 1 };
             }
-            numeric16_access_cell(ins, offset, left, &regs[ins.dst], cell[..]);
+            numeric16_access_cell(ins, offset, left, &values[ins.dst], cell[..]);
             numeric16_cover_execution(ins, left, right);
             continue;
         }
         if (ins.op == Numeric16Op.MOV_IMM) {
-            regs[ins.dst] = numeric16_normalize(ins.type, (ulong)ins.value);
+            values[ins.dst] = numeric16_normalize(ins.type, (ulong)ins.value);
         } else if (ins.op == Numeric16Op.MOV_REG) {
-            regs[ins.dst] = numeric16_normalize(ins.type, (ulong)left);
+            values[ins.dst] = numeric16_normalize(ins.type, (ulong)left);
         } else {
             Numeric16Fault failure;
             long value = numeric16_evaluate(ins.op, ins.type, left, right, &failure);
@@ -206,7 +206,7 @@ fn Numeric16Expected numeric16_reference(Numeric16Program* program) {
                 numeric16_cover_fault(ins.op, ins.type, failure);
                 return { output, errors, 1 };
             }
-            regs[ins.dst] = value;
+            values[ins.dst] = value;
         }
         numeric16_cover_execution(ins, left, right);
     }
@@ -246,42 +246,43 @@ fn String numeric16_op_name(Numeric16Op op) {
     }
 }
 
-fn void numeric16_emit_typed(DString* source, Numeric16Instruction ins) {
+fn void numeric16_emit_typed(DString* source, Numeric16Instruction ins,
+        ValueNames* names) {
     String op = numeric16_op_name(ins.op);
     String type = numeric16_type_name(ins.type);
     if (ins.op == Numeric16Op.MOV_IMM) {
-        source.appendf("mov.%s %%r%d, 0x%04x\n", type, ins.dst,
+        source.appendf("mov.%s %s, 0x%04x\n", type, value_write(names, ins.dst),
             (uint)ins.value & 0xffff);
         return;
     }
     if (ins.op == Numeric16Op.MOV_REG) {
-        source.appendf("mov.%s %%r%d, %%r%d\n", type, ins.dst, ins.left);
+        String previous = value_read(names, ins.left);
+        source.appendf("mov.%s %s, %s\n", type, value_write(names, ins.dst), previous);
         return;
     }
     if (ins.op == Numeric16Op.LOAD || ins.op == Numeric16Op.STORE) {
-        DString offset = dstring::temp();
-        if (ins.dynamic_offset) {
-            offset.appendf("%%r%d", ins.right);
-        } else {
-            offset.append("0");
-        }
+        String offset = ins.dynamic_offset ? value_read(names, ins.right) : "0";
         if (ins.op == Numeric16Op.LOAD) {
-            source.appendf("load.%s %%r%d, [raw_m + %s]\n", type, ins.dst,
-                offset.str_view());
+            source.appendf("load.%s %s, [raw_m + %s]\n", type, value_write(names, ins.dst),
+                offset);
         } else {
-            source.appendf("store.%s [raw_m + %s], %%r%d\n", type,
-                offset.str_view(), ins.left);
+            source.appendf("store.%s [raw_m + %s], %s\n", type, offset,
+                value_read(names, ins.left));
         }
         return;
     }
     if (ins.op == Numeric16Op.INC || ins.op == Numeric16Op.DEC ||
             ins.op == Numeric16Op.CINC || ins.op == Numeric16Op.CDEC) {
-        source.appendf("%s.%s %%r%d\n", op, type, ins.dst);
+        String previous = value_read(names, ins.dst);
+        source.appendf("%s.%s %s, %s\n", op, type, value_write(names, ins.dst), previous);
         return;
     }
-    source.appendf("%s.%s %%r%d, %%r%d, ", op, type, ins.dst, ins.left);
+    String left = value_read(names, ins.left);
+    String right = ins.immediate_rhs ? "" : value_read(names, ins.right);
+    String destination = value_write(names, ins.dst);
+    source.appendf("%s.%s %s, %s, ", op, type, destination, left);
     if (!ins.immediate_rhs) {
-        source.appendf("%%r%d\n", ins.right);
+        source.appendf("%s\n", right);
         return;
     }
     bool shift = ins.op == Numeric16Op.SHL || ins.op == Numeric16Op.SHR ||
@@ -296,22 +297,24 @@ fn void numeric16_emit_typed(DString* source, Numeric16Instruction ins) {
 fn String numeric16_source(Numeric16Program* program) {
     DString source = dstring::temp("cav main, field\nres raw, main, 4\n"
         "med raw_m, raw, main\n");
+    ValueNames names;
+    value_names_reset(&names, &source, "");
     for (int index = 0; index < program.len; index++) {
         Numeric16Instruction ins = program.ops[index];
         switch (ins.op) {
             case Numeric16Op.LEGACY_MOV:
-                source.appendf("mov %%r%d, %d\n", ins.dst, ins.value);
+                source.appendf("mov %s, %d\n", value_write(&names, ins.dst), ins.value);
             case Numeric16Op.SETUP_STORE:
-                source.appendf("store.%s [raw_m + 0], %%r%d\n",
-                    numeric16_type_name(ins.type), ins.left);
+                source.appendf("store.%s [raw_m + 0], %s\n",
+                    numeric16_type_name(ins.type), value_read(&names, ins.left));
             case Numeric16Op.PRINT:
-                source.appendf("print %%r%d\n", ins.left);
+                source.appendf("print %s\n", value_read(&names, ins.left));
             case Numeric16Op.DECAY:
                 source.append("decay main\n");
             case Numeric16Op.RET:
                 source.append("ret\n");
             default:
-                numeric16_emit_typed(&source, ins);
+                numeric16_emit_typed(&source, ins, &names);
         }
     }
     return source.str_view();
@@ -556,7 +559,7 @@ fn void numeric16_mutate_generated(String path) {
     String from = numeric16_mutation == 1
         ? "rez_i16_from_bits" : "if (rez_i16_cadd(";
     String to = numeric16_mutation == 1
-        ? "rez_u16_from_bits" : "if (false && rez_i16_cadd(";
+        ? "rez_u16_from_bits" : "if (v0 && rez_i16_cadd(";
     bool changed;
     String mutated = numeric16_replace((String)data, from, to, &changed);
     if (!changed) return;

@@ -1,5 +1,5 @@
 ; The quota total must not wrap into a negative value.
-mov %r0, 9223372036854775807
-mov %r1, 1
-cadd %r2, %r0, %r1
+mov _mr0, 9223372036854775807
+mov _mr1, 1
+cadd _mr2, _mr0, _mr1
 ret

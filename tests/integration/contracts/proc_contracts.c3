@@ -5,13 +5,13 @@ import std::io;
 const String CONTRACT_VALID = "res input, field, 8\nres result, field, 8\n"
     "med input_m, input, field\nmed result_m, result, field\n"
     "proc convert(input_m: ro, result_m: rw):\n"
-    "    load %r0, [input_m + 0]\n    cinc %r0\n"
-    "    store [result_m + 0], %r0\n    ret\n"
-    "mov %r0, 41\nstore [input_m + 0], %r0\n"
-    "call convert\nload %r1, [result_m + 0]\nprint %r1\nret\n";
+    "    load value, [input_m + 0]\n    cinc next, value\n"
+    "    store [result_m + 0], next\n    ret\n"
+    "mov value, 41\nstore [input_m + 0], value\n"
+    "call convert\nload result, [result_m + 0]\nprint result\nret\n";
 
 const String CONTRACT_EMPTY = "proc pure():\n    ret\n"
-    "call pure\nmov %r0, 42\nprint %r0\nret\n";
+    "call pure\nmov value, 42\nprint value\nret\n";
 
 const String CONTRACT_PREFIX = "res input, field, 8\nres result, field, 8\n"
     "med input_m, input, field\nmed result_m, result, field\n";
@@ -100,13 +100,13 @@ fn int? proc_contracts_direct() {
             "proc bad((input_m: ro):\n    ret\nret\n", "[STRUCT]")! != 0) return 1;
     if (contract_capacity_case()! != 0) return 1;
     if (contract_invalid_case("readonly.rza",
-            "proc bad(input_m: ro):\n    store [input_m + 0], %r0\n    ret\nret\n",
+            "proc bad(input_m: ro):\n    store [input_m + 0], value\n    ret\nret\n",
             "proc bad: store via read-only mediator input_m")! != 0) return 1;
     if (contract_invalid_case("readonly-byte.rza",
-            "proc bad(input_m: ro):\n    storeb [input_m + 0], %r0\n    ret\nret\n",
+            "proc bad(input_m: ro):\n    storeb [input_m + 0], value\n    ret\nret\n",
             "proc bad: storeb via read-only mediator input_m")! != 0) return 1;
     if (contract_invalid_case("unlisted.rza",
-            "proc bad(input_m: ro):\n    load %r0, [result_m + 0]\n    ret\nret\n",
+            "proc bad(input_m: ro):\n    load value, [result_m + 0]\n    ret\nret\n",
             "proc bad: load via unlisted mediator result_m")! != 0) return 1;
     if (contract_invalid_case("unknown.rza",
             "proc bad(unknown_m: ro):\n    ret\nret\n",
@@ -128,60 +128,60 @@ fn int? proc_contracts_direct() {
 fn int? proc_contracts_direct_valid() {
     if (contract_valid_body_expected("direct-read.rza",
             "proc read_all(input_m: ro):\n"
-            "    load %r0, [input_m + 0]\n    loadb %r1, [input_m + 0]\n"
+            "    load value, [input_m + 0]\n    loadb result, [input_m + 0]\n"
             "    probe input_m\n    ret\n"
-            "mov %r0, 42\nstore [input_m + 0], %r0\n"
-            "call read_all\nload %r1, [input_m + 0]\nprint %r1\nret\n",
+            "mov value, 42\nstore [input_m + 0], value\n"
+            "call read_all\nload result, [input_m + 0]\nprint result\nret\n",
             "ALIVE\n42")! != 0) return 1;
     if (contract_valid_body_expected("direct-write.rza",
-            "proc write_all(result_m: rw):\n    mov %r0, 42\n"
-            "    store [result_m + 0], %r0\n    storeb [result_m + 0], %r0\n"
+            "proc write_all(result_m: rw):\n    mov value, 42\n"
+            "    store [result_m + 0], value\n    storeb [result_m + 0], value\n"
             "    probe result_m\n    ret\n"
-            "call write_all\nload %r1, [result_m + 0]\nprint %r1\nret\n",
+            "call write_all\nload result, [result_m + 0]\nprint result\nret\n",
             "ALIVE\n42")! != 0) return 1;
     if (contract_valid_body("legacy.rza",
-            "proc legacy:\n    load %r0, [input_m + 0]\n"
-            "    store [result_m + 0], %r0\n    ret\n"
-            "mov %r0, 42\nstore [input_m + 0], %r0\n"
-            "call legacy\nload %r1, [result_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "proc legacy:\n    load value, [input_m + 0]\n"
+            "    store [result_m + 0], value\n    ret\n"
+            "mov value, 42\nstore [input_m + 0], value\n"
+            "call legacy\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     return 0;
 }
 
 fn int? proc_contracts_views_valid() {
     if (contract_valid_body("view-write.rza",
             "proc write_view(input_m: rw):\n"
-            "    view part_m, input_m, 0, 8\n    mov %r0, 42\n"
-            "    store [part_m + 0], %r0\n    ret\n"
-            "call write_view\nload %r1, [input_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "    view part_m, input_m, 0, 8\n    mov value, 42\n"
+            "    store [part_m + 0], value\n    ret\n"
+            "call write_view\nload result, [input_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_valid_body("view-read.rza",
             "proc read_view(input_m: ro, result_m: rw):\n    view part_m, input_m, 0, 8\n"
-            "    load %r0, [part_m + 0]\n    store [result_m + 0], %r0\n    ret\n"
-            "mov %r0, 42\nstore [input_m + 0], %r0\n"
-            "call read_view\nload %r1, [result_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "    load value, [part_m + 0]\n    store [result_m + 0], value\n    ret\n"
+            "mov value, 42\nstore [input_m + 0], value\n"
+            "call read_view\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_valid_body("global-view-read.rza",
             "view global_m, input_m, 0, 8\nproc read_global(global_m: ro, result_m: rw):\n"
-            "    load %r0, [global_m + 0]\n    store [result_m + 0], %r0\n    ret\n"
-            "mov %r0, 42\nstore [input_m + 0], %r0\n"
-            "call read_global\nload %r1, [result_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "    load value, [global_m + 0]\n    store [result_m + 0], value\n    ret\n"
+            "mov value, 42\nstore [input_m + 0], value\n"
+            "call read_global\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     return 0;
 }
 
 fn int? proc_contracts_views_invalid() {
     if (contract_invalid_case("view-readonly.rza",
             "proc bad(input_m: ro):\n    view part_m, input_m, 0, 1\n"
-            "    storeb [part_m + 0], %r0\n    ret\nret\n",
+            "    storeb [part_m + 0], value\n    ret\nret\n",
             "proc bad: storeb via read-only mediator part_m")! != 0) return 1;
     if (contract_invalid_case("global-view.rza",
             "view global_m, input_m, 0, 1\nproc bad(input_m: ro):\n"
-            "    storeb [global_m + 0], %r0\n    ret\nret\n",
+            "    storeb [global_m + 0], value\n    ret\nret\n",
             "proc bad: storeb via unlisted mediator global_m")! != 0) return 1;
     if (contract_invalid_case("global-view-read-unlisted.rza",
             "view global_m, input_m, 0, 8\nproc bad(input_m: rw):\n"
-            "    load %r0, [global_m + 0]\n    ret\nret\n",
+            "    load value, [global_m + 0]\n    ret\nret\n",
             "proc bad: load via unlisted mediator global_m")! != 0) return 1;
     if (contract_invalid_case("global-view-readonly.rza",
             "view global_m, input_m, 0, 8\nproc bad(global_m: ro, input_m: rw):\n"
-            "    store [global_m + 0], %r0\n    ret\nret\n",
+            "    store [global_m + 0], value\n    ret\nret\n",
             "proc bad: store via read-only mediator global_m")! != 0) return 1;
     if (contract_invalid_case("probe-unlisted.rza",
             "proc bad(input_m: ro):\n    probe result_m\n    ret\nret\n",
@@ -196,46 +196,46 @@ fn int? proc_contracts_cascades() {
     if (contract_valid_body("cascade-valid.rza",
             "proc sync(input_m: ro, result_m: rw):\n"
             "    casc work: input_m,result_m -> out[sync]\n"
-            "        load %r0, [input_m + 0]\n    store [result_m + 0], %r0\n"
-            "    endc\n    ret\nmov %r0, 42\nstore [input_m + 0], %r0\n"
-            "call sync\nload %r1, [result_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "        load value, [input_m + 0]\n    store [result_m + 0], value\n"
+            "    endc\n    ret\nmov value, 42\nstore [input_m + 0], value\n"
+            "call sync\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_valid_body("async-valid.rza",
             "proc async(input_m: ro, result_m: rw):\n"
             "    acasc work: input_m,result_m -> out\n"
-            "        load %r0, [input_m + 0]\n    store [result_m + 0], %r0\n"
-            "    endc\n    ret\nmov %r0, 42\nstore [input_m + 0], %r0\n"
-            "call async\nload %r1, [result_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "        load value, [input_m + 0]\n    store [result_m + 0], value\n"
+            "    endc\n    ret\nmov value, 42\nstore [input_m + 0], value\n"
+            "call async\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_invalid_case("cascade-unlisted.rza",
             "proc bad(input_m: ro):\n    casc work: result_m -> output[field]\n"
             "    endc\n    ret\nret\n",
             "cascade via unlisted mediator result_m")! != 0) return 1;
     if (contract_invalid_case("cascade-readonly.rza",
             "proc bad(input_m: ro):\n    casc work: input_m -> output[field]\n"
-            "    store [input_m + 0], %r0\n    endc\n    ret\nret\n",
+            "    store [input_m + 0], value\n    endc\n    ret\nret\n",
             "proc bad: store via read-only mediator input_m")! != 0) return 1;
     if (contract_invalid_case("async-readonly.rza",
             "proc bad(input_m: ro):\n    acasc work: input_m -> output\n"
-            "    store [input_m + 0], %r0\n    endc\n    ret\nret\n",
+            "    store [input_m + 0], value\n    endc\n    ret\nret\n",
             "proc bad: store via read-only mediator input_m")! != 0) return 1;
     return 0;
 }
 
 fn int? proc_contracts_calls() {
     if (contract_valid_body("call-readonly.rza",
-            "proc callee(input_m: ro):\n    load %r0, [input_m + 0]\n    ret\n"
+            "proc callee(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
             "proc caller(input_m: rw):\n    call callee\n    ret\n"
-            "call caller\nmov %r0, 42\nprint %r0\nret\n")! != 0) return 1;
+            "call caller\nmov value, 42\nprint value\nret\n")! != 0) return 1;
     if (contract_valid_body("legacy-caller.rza",
-            "proc callee(input_m: ro):\n    load %r0, [input_m + 0]\n    ret\n"
+            "proc callee(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
             "proc legacy:\n    call callee\n    ret\n"
-            "mov %r0, 42\nstore [input_m + 0], %r0\ncall legacy\n"
-            "load %r1, [input_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "mov value, 42\nstore [input_m + 0], value\ncall legacy\n"
+            "load result, [input_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_invalid_case("call-escalation.rza",
-            "proc callee(result_m: rw):\n    store [result_m + 0], %r0\n    ret\n"
+            "proc callee(result_m: rw):\n    store [result_m + 0], value\n    ret\n"
             "proc caller(result_m: ro):\n    call callee\n    ret\nret\n",
             "proc caller: call requires rw access to result_m (callee callee)")! != 0) return 1;
     if (contract_invalid_case("call-unlisted.rza",
-            "proc callee(input_m: ro):\n    load %r0, [input_m + 0]\n    ret\n"
+            "proc callee(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
             "proc caller():\n    call callee\n    ret\nret\n",
             "proc caller: call uses unlisted mediator input_m (callee callee)")! != 0) return 1;
     if (contract_invalid_case("call-legacy.rza",
@@ -246,23 +246,23 @@ fn int? proc_contracts_calls() {
 
 fn int? proc_contracts_transitive() {
     if (contract_valid_body("call-chain.rza",
-            "proc leaf(result_m: rw):\n    mov %r0, 42\n"
-            "    store [result_m + 0], %r0\n    ret\n"
+            "proc leaf(result_m: rw):\n    mov value, 42\n"
+            "    store [result_m + 0], value\n    ret\n"
             "proc middle(result_m: rw):\n    call leaf\n    ret\n"
             "proc caller(result_m: rw):\n    call middle\n    ret\n"
-            "call caller\nload %r1, [result_m + 0]\nprint %r1\nret\n")! != 0) return 1;
+            "call caller\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_invalid_case("call-chain-deep.rza",
-            "proc leaf(result_m: rw):\n    store [result_m + 0], %r0\n    ret\n"
+            "proc leaf(result_m: rw):\n    store [result_m + 0], value\n    ret\n"
             "proc middle(result_m: ro):\n    call leaf\n    ret\n"
             "proc caller(result_m: ro):\n    call middle\n    ret\nret\n",
             "proc middle: call requires rw access to result_m (callee leaf)")! != 0) return 1;
     if (contract_invalid_case("call-chain-outer.rza",
-            "proc leaf(input_m: ro):\n    load %r0, [input_m + 0]\n    ret\n"
+            "proc leaf(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
             "proc middle(input_m: rw):\n    call leaf\n    ret\n"
             "proc caller(input_m: ro):\n    call middle\n    ret\nret\n",
             "proc caller: call requires rw access to input_m (callee middle)")! != 0) return 1;
     if (contract_invalid_case("call-chain-unlisted.rza",
-            "proc leaf(input_m: ro):\n    load %r0, [input_m + 0]\n    ret\n"
+            "proc leaf(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
             "proc middle():\n    call leaf\n    ret\n"
             "proc caller(input_m: ro):\n    call middle\n    ret\nret\n",
             "proc middle: call uses unlisted mediator input_m (callee leaf)")! != 0) return 1;
@@ -294,16 +294,16 @@ char[1048576] contract_modern_c;
 
 fn int? contract_erasure_case() {
     DString legacy = dstring::temp(CONTRACT_PREFIX);
-    legacy.append("proc convert:\n    load %r0, [input_m + 0]\n    cinc %r0\n"
-        "    store [result_m + 0], %r0\n    ret\nmov %r0, 41\n"
-        "store [input_m + 0], %r0\ncall convert\nload %r1, [result_m + 0]\n"
-        "print %r1\nret\n");
+    legacy.append("proc convert:\n    load value, [input_m + 0]\n    cinc next, value\n"
+        "    store [result_m + 0], next\n    ret\nmov value, 41\n"
+        "store [input_m + 0], value\ncall convert\nload result, [result_m + 0]\n"
+        "print result\nret\n");
     DString modern = dstring::temp(CONTRACT_PREFIX);
     modern.append("proc convert(input_m: ro, result_m: rw):\n"
-        "    load %r0, [input_m + 0]\n    cinc %r0\n"
-        "    store [result_m + 0], %r0\n    ret\nmov %r0, 41\n"
-        "store [input_m + 0], %r0\ncall convert\nload %r1, [result_m + 0]\n"
-        "print %r1\nret\n");
+        "    load value, [input_m + 0]\n    cinc next, value\n"
+        "    store [result_m + 0], next\n    ret\nmov value, 41\n"
+        "store [input_m + 0], value\ncall convert\nload result, [result_m + 0]\n"
+        "print result\nret\n");
     String path = temp_path("erasure.rza");
     String generated = temp_path("erasure.c");
     if (contract_emit(legacy.str_view(), path, generated)! != 0) return 1;

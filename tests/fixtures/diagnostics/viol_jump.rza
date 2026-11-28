@@ -1,9 +1,10 @@
 ; STRUCT: jmp на метку другого лексического блока (тела proc).
 proc p:
-    mov %r0, 1
-inner:
-    print %r0
+    mov value, 1
+    jmp inner(value)
+inner(current):
+    print current
     ret
 
-jmp inner               ; inner принадлежит блоку proc p
+jmp inner()             ; inner принадлежит блоку proc p
 ret

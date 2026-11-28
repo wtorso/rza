@@ -66,11 +66,12 @@ fn void layout_offset_expression_capacity() @test {
     prepare_checker("layout Entry: key:i64, value:i64\n"
         "res entries, field, Entry\nmed entries_m, entries, field\n");
     layouts[0].size_bytes = CELL_SIZE_BYTES_MAX;
-    Instr ins = { .x = 0, .y = 1, .c = 15, .scalar_type = ScalarType.I64 };
+    ValueId offset = value_new(ValueKind.RUNTIME, ScalarType.I64, 0, "offset");
+    Instr ins = { .x = 0, .y = 1, .c = offset, .scalar_type = ScalarType.I64 };
     DString out = dstring::new(workmem);
     defer out.free();
     append_access_offset(&out, &ins);
-    assert(out.str_view() == "(uint64_t)v15 * 2147483632 + 8");
+    assert(out.str_view() == "(uint64_t)v0 * 2147483632 + 8");
     assert(out.len() < OFFSET_STRING_BYTES);
     free_checker();
 }
@@ -120,28 +121,28 @@ fn void layout_access_diagnostics() @test {
     String prefix = "layout Entry: key:i64, value:i64\n"
         "res entries, field, Entry[2]\nmed entries_m, entries, field\n";
     DString source = dstring::temp(prefix);
-    source.append("load %r0, [entries_m + 0]\n");
+    source.append("load result, [entries_m + 0]\n");
     expect_layout_error(source.str_view(), 4, "STRUCT",
         "typed cell requires field selector in load");
     source = dstring::temp(prefix);
-    source.append("load %r0, [entries_m + 0].missing\n");
+    source.append("load result, [entries_m + 0].missing\n");
     expect_layout_error(source.str_view(), 4, "STRUCT",
         "unknown layout field missing");
     source = dstring::temp(prefix);
-    source.append("loadb %r0, [entries_m + 0].key\n");
+    source.append("loadb result, [entries_m + 0].key\n");
     expect_layout_error(source.str_view(), 4, "STRUCT",
         "opcode does not match layout field key");
     source = dstring::temp(prefix);
-    source.append("load %r0, [entries_m + 2].key\n");
+    source.append("load result, [entries_m + 2].key\n");
     expect_layout_error(source.str_view(), 4, "STRUCT",
         "load element index out of bounds");
     source = dstring::temp(prefix);
-    source.append("load %r0, [entries_m + 0].key.extra\n");
+    source.append("load result, [entries_m + 0].key.extra\n");
     expect_layout_error(source.str_view(), 4, "STRUCT",
         "bad memory operand [entries_m + 0].key.extra "
         "(want [med + off] or [med + index].field)");
     expect_layout_error("res raw, field, 8\nmed raw_m, raw, field\n"
-        "load %r0, [raw_m + 0].key\n", 3, "STRUCT",
+        "load result, [raw_m + 0].key\n", 3, "STRUCT",
         "field access requires typed cell");
 }
 

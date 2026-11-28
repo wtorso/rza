@@ -9,76 +9,80 @@ med slots_m, slots, field
 med result_m, result, field
 
 proc push(ring_m: rw, slots_m: rw):
-    load %r0, [ring_m + 0].count
-    slt %r1, %r0, 4
-    brz %r1, push_full
-    load %r1, [ring_m + 0].read_pos
-    add %r1, %r1, %r0
-    and %r1, %r1, 3
-    load %r2, [ring_m + 0].input
-    store [slots_m + %r1].value, %r2
-    cinc %r0
-    store [ring_m + 0].count, %r0
-    jmp push_done
-push_full:
-    load %r0, [ring_m + 0].full
-    cinc %r0
-    store [ring_m + 0].full, %r0
-push_done:
+    load count, [ring_m + 0].count
+    slt has_room, count, 4
+    brz has_room, push_full()
+    load read_pos, [ring_m + 0].read_pos
+    add slot, read_pos, count
+    and wrapped, slot, 3
+    load input, [ring_m + 0].input
+    store [slots_m + wrapped].value, input
+    cinc next_count, count
+    store [ring_m + 0].count, next_count
+    jmp push_done()
+push_full():
+    load full, [ring_m + 0].full
+    cinc next_full, full
+    store [ring_m + 0].full, next_full
+    jmp push_done()
+push_done():
     ret
 
 proc pop(ring_m: rw, slots_m: ro, result_m: rw):
-    load %r0, [ring_m + 0].count
-    brnz %r0, pop_nonempty
-    load %r1, [ring_m + 0].empty
-    cinc %r1
-    store [ring_m + 0].empty, %r1
-    jmp pop_done
-pop_nonempty:
-    load %r1, [ring_m + 0].read_pos
-    load %r2, [slots_m + %r1].value
-    store [ring_m + 0].output, %r2
-    cinc %r1
-    and %r1, %r1, 3
-    store [ring_m + 0].read_pos, %r1
-    cdec %r0
-    store [ring_m + 0].count, %r0
-    load %r3, [result_m + 0]
-    cadd %r3, %r3, %r2
-    store [result_m + 0], %r3
-pop_done:
+    load count, [ring_m + 0].count
+    brnz count, pop_nonempty()
+    load empty, [ring_m + 0].empty
+    cinc next_empty, empty
+    store [ring_m + 0].empty, next_empty
+    jmp pop_done()
+pop_nonempty():
+    load read_pos, [ring_m + 0].read_pos
+    load output, [slots_m + read_pos].value
+    store [ring_m + 0].output, output
+    cinc next_pos, read_pos
+    and wrapped, next_pos, 3
+    store [ring_m + 0].read_pos, wrapped
+    cdec next_count, count
+    store [ring_m + 0].count, next_count
+    load total, [result_m + 0]
+    cadd next_total, total, output
+    store [result_m + 0], next_total
+    jmp pop_done()
+pop_done():
     ret
 
 proc ring(ring_m: rw, slots_m: rw, result_m: rw):
-    mov %r0, 0
-    store [ring_m + 0].read_pos, %r0
-    store [ring_m + 0].count, %r0
-    store [ring_m + 0].full, %r0
-    store [ring_m + 0].empty, %r0
-    store [result_m + 0], %r0
+    mov zero, 0
+    store [ring_m + 0].read_pos, zero
+    store [ring_m + 0].count, zero
+    store [ring_m + 0].full, zero
+    store [ring_m + 0].empty, zero
+    store [result_m + 0], zero
     call pop
-    mov %r0, 0
-request:
-    slt %r1, %r0, 1024
-    brz %r1, requests_done
-    and %r2, %r0, 7
-    slt %r3, %r2, 5
-    brz %r3, request_pop
-    add %r4, %r0, 1
-    store [ring_m + 0].input, %r4
+    mov initial, 0
+    jmp request(initial)
+request(index):
+    slt more, index, 1024
+    brz more, requests_done()
+    and kind, index, 7
+    slt is_push, kind, 5
+    brz is_push, request_pop(index)
+    add input, index, 1
+    store [ring_m + 0].input, input
     call push
-    jmp request_next
-request_pop:
+    jmp request_next(index)
+request_pop(pop_index):
     call pop
-request_next:
-    inc %r0
-    jmp request
-requests_done:
-    load %r0, [result_m + 0]
-    load %r1, [ring_m + 0].full
-    load %r2, [ring_m + 0].empty
-    cadd %r0, %r0, %r1
-    cadd %r0, %r0, %r2
-    store [result_m + 0], %r0
+    jmp request_next(pop_index)
+request_next(next_index):
+    inc following, next_index
+    jmp request(following)
+requests_done():
+    load total, [result_m + 0]
+    load full, [ring_m + 0].full
+    load empty, [ring_m + 0].empty
+    cadd with_full, total, full
+    cadd with_empty, with_full, empty
+    store [result_m + 0], with_empty
     ret
 ret

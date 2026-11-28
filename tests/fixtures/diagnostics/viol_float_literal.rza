@@ -1,2 +1,2 @@
-mov.f32 %r0, 0x3f80000
+mov.f32 _mr0, 0x3f80000
 ret

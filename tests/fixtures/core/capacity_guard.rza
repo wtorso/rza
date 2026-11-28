@@ -5,43 +5,44 @@ med count_m, count, field
 med result_m, result, field
 
 proc validate:
-    load %r0, [count_m + 0]
-    slt %r1, %r0, 1
-    brnz %r1, invalid
-    slt %r1, %r0, 257
-    brz %r1, invalid
-    mul %r2, %r0, 16
-    store [result_m + 0], %r2
-    jmp done
-invalid:
-    mov %r2, 22
-    store [result_m + 0], %r2
-done:
+    load count_value, [count_m + 0]
+    slt too_small, count_value, 1
+    brnz too_small, invalid()
+    slt within_limit, count_value, 257
+    brz within_limit, invalid()
+    mul size, count_value, 16
+    store [result_m + 0], size
+    jmp done()
+invalid():
+    mov error, 22
+    store [result_m + 0], error
+    jmp done()
+done():
     ret
 
-mov %r0, -1
-store [count_m + 0], %r0
+mov negative_count, -1
+store [count_m + 0], negative_count
 call validate
-load %r3, [result_m + 0]
-print %r3                  ; 22: negative count is rejected before multiplication.
-mov %r0, 1073741824
-store [count_m + 0], %r0
+load negative_result, [result_m + 0]
+print negative_result      ; 22: negative count is rejected before multiplication.
+mov huge_count, 1073741824
+store [count_m + 0], huge_count
 call validate
-load %r3, [result_m + 0]
-print %r3                  ; 22: 2^30 frames exceeds the 256-frame protocol limit.
-mov %r0, 256
-store [count_m + 0], %r0
+load huge_result, [result_m + 0]
+print huge_result          ; 22: 2^30 frames exceeds the 256-frame protocol limit.
+mov limit_count, 256
+store [count_m + 0], limit_count
 call validate
-load %r3, [result_m + 0]
-print %r3                  ; 4096: accepted limit 256 * 16-byte CAN frame.
-mov %r0, 1
-store [count_m + 0], %r0
+load limit_result, [result_m + 0]
+print limit_result         ; 4096: accepted limit 256 * 16-byte CAN frame.
+mov one_count, 1
+store [count_m + 0], one_count
 call validate
-load %r3, [result_m + 0]
-print %r3                  ; 16: one accepted frame has size 16.
-mov %r0, 0
-store [count_m + 0], %r0
+load one_result, [result_m + 0]
+print one_result           ; 16: one accepted frame has size 16.
+mov zero_count, 0
+store [count_m + 0], zero_count
 call validate
-load %r3, [result_m + 0]
-print %r3                  ; 22: zero frames is rejected as in the TX_SETUP guard.
+load zero_result, [result_m + 0]
+print zero_result          ; 22: zero frames is rejected as in the TX_SETUP guard.
 ret

@@ -895,15 +895,15 @@ fn String float_case_expected_output(FloatCase item) {
 }
 
 
-fn void float_literal(DString* body, FloatWidth width, int reg, ulong bits) {
+fn void float_literal(DString* body, FloatWidth width, ValueId slot, ulong bits) {
     if (width == FloatWidth.F32) {
-        body.appendf("mov.f32 %%r%d, 0x%08x\n", reg, (uint)bits);
+        body.appendf("mov.f32 v%d, 0x%08x\n", slot, (uint)bits);
     } else {
-        body.appendf("mov.f64 %%r%d, 0x%016x\n", reg, bits);
+        body.appendf("mov.f64 v%d, 0x%016x\n", slot, bits);
     }
 }
 
-fn void float_integer_literal(DString* body, FloatInteger type, int reg, ulong bits) {
+fn void float_integer_literal(DString* body, FloatInteger type, ValueId slot, ulong bits) {
     String name = float_integer_name(type);
     if (float_integer_signed(type)) {
         int width = float_integer_bits(type);
@@ -911,16 +911,16 @@ fn void float_integer_literal(DString* body, FloatInteger type, int reg, ulong b
         ulong raw = bits & mask;
         if ((raw & (ulong)1 << (width - 1)) != 0) raw |= ~mask;
         long value = raw <= (ulong)long::max ? (long)raw : -1 - (long)(ulong::max - raw);
-        body.appendf("mov.%s %%r%d, %d\n", name, reg, value);
+        body.appendf("mov.%s v%d, %d\n", name, slot, value);
     } else {
-        body.appendf("mov.%s %%r%d, 0x%x\n", name, reg, bits);
+        body.appendf("mov.%s v%d, 0x%x\n", name, slot, bits);
     }
 }
 
 fn void float_body_operands(DString* body, FloatCase item) {
     if (item.form == 0) {
         if (item.dirty) {
-            body.append_string("mov %r0, -1\n");
+            body.append_string("mov v0, -1\n");
         } else {
             float_literal(body, item.width, 0, item.left);
         }
@@ -954,19 +954,26 @@ fn void float_body_operands(DString* body, FloatCase item) {
     }
 }
 
+fn String float_result_name(FloatCase item) {
+    if (float_case_result(item).class == FloatClass.NAN &&
+            (item.form <= 6 || item.form == 29)) return "unordered";
+    if (item.fma_probe) return "fused";
+    return "result";
+}
+
 fn void float_body_target(DString* body, FloatCase item) {
     String spelling = float_owned_name(item.width, item.form);
     if (item.form == 0) {
-        body.appendf("%s %%r2, %%r0\n", spelling);
+        body.appendf("%s result, v0\n", spelling);
         return;
     }
     if (item.form <= 2) {
-        body.appendf("store.%s [raw_m + 0], %%r0\n", float_width_name(item.width));
-        body.appendf("%s %%r2, [raw_m + 0]\n", float_owned_name(item.width, 1));
+        body.appendf("store.%s [raw_m + 0], v0\n", float_width_name(item.width));
+        body.appendf("%s result, [raw_m + 0]\n", float_owned_name(item.width, 1));
         return;
     }
     if (item.form <= 12) {
-        body.appendf("%s %%r2, %%r0, ", spelling);
+        body.appendf("%s result, v0, ", spelling);
         if (item.immediate) {
             if (item.width == FloatWidth.F32) {
                 body.appendf("0x%08x", (uint)item.right);
@@ -974,25 +981,27 @@ fn void float_body_target(DString* body, FloatCase item) {
                 body.appendf("0x%016x", item.right);
             }
         } else {
-            body.append_string("%r1");
+            body.append_string("v1");
         }
         body.append_string("\n");
         if (item.fma_probe) {
             if (item.width == FloatWidth.F32) {
-                body.append_string("add.f32 %r2, %r2, 0xbf800000\n");
+                body.append_string("add.f32 fused, result, 0xbf800000\n");
             } else {
-                body.append_string("add.f64 %r2, %r2, 0xbff0000000000000\n");
+                body.append_string("add.f64 fused, result, 0xbff0000000000000\n");
             }
         }
         if (float_case_result(item).class == FloatClass.NAN && item.form <= 6) {
-            body.appendf("fne.%s %%r2, %%r2, %%r2\n", float_width_name(item.width));
+            String previous = item.fma_probe ? "fused" : "result";
+            body.appendf("fne.%s unordered, %s, %s\n", float_width_name(item.width),
+                previous, previous);
         }
         return;
     }
-    body.appendf("%s %%r2, %%r0\n", spelling);
+    body.appendf("%s result, v0\n", spelling);
     if (item.form == 29 && float_case_result(item).class == FloatClass.NAN) {
         FloatWidth destination = item.width == FloatWidth.F32 ? FloatWidth.F64 : FloatWidth.F32;
-        body.appendf("fne.%s %%r2, %%r2, %%r2\n", float_width_name(destination));
+        body.appendf("fne.%s unordered, result, result\n", float_width_name(destination));
     }
 }
 
@@ -1011,12 +1020,12 @@ fn void float_append_indented(DString* output, String body) {
 }
 
 fn void float_append_padding(DString* source, int count) {
-    for (int i = 0; i < count; i++) source.append_string("mov %r15, 0\n");
+    for (int i = 0; i < count; i++) source.appendf("mov pad%d, 0\n", i);
 }
 
 fn String float_valid_source(FloatCase item) {
     DString source = dstring::temp();
-    for (int i = 0; i < item.prefix; i++) source.append_string("mov %r14, 0\n");
+    for (int i = 0; i < item.prefix; i++) source.appendf("mov prefix%d, 0\n", i);
     bool memory = item.form == 1 || item.form == 2 || item.context == 0 ||
         item.context >= 2 && item.context <= 5;
     if (memory) source.append_string("res raw, field, 16\nmed raw_m, raw, field\n");
@@ -1030,27 +1039,27 @@ fn String float_valid_source(FloatCase item) {
     String body = float_case_body(item);
     if (item.context >= 2 && item.context <= 4) {
         float_append_indented(&source, body);
-        source.append_string("store [raw_m + 0], %r2\n");
+        source.appendf("store [raw_m + 0], %s\n", float_result_name(item));
     } else {
         source.append_string(body);
     }
     if (item.context == 2) source.append_string("ret\ncall work\n");
     if (item.context == 3) source.append_string("endc\n");
-    if (item.context == 4) source.append_string("endc\nawait %r4\nprint %r4\n");
+    if (item.context == 4) source.append_string("endc\nawait completed\nprint completed\n");
     if (item.context >= 2 && item.context <= 4) {
-        source.append_string("load %r3, [raw_m + 0]\nprint %r3\n");
+        source.append_string("load loaded, [raw_m + 0]\nprint loaded\n");
     } else if (memory || item.context == 1) {
         String med = item.context == 1 ? "box_m" : "raw_m";
         if (item.context == 1) {
-            source.append_string("store [box_m + 0].result, %r2\n");
+            source.appendf("store [box_m + 0].result, %s\n", float_result_name(item));
         } else {
-            source.appendf("store [%s + 0], %%r2\n", med);
+            source.appendf("store [%s + 0], %s\n", med, float_result_name(item));
         }
-        source.appendf("load %%r3, [%s + 0]", med);
+        source.appendf("load loaded, [%s + 0]", med);
         if (item.context == 1) source.append_string(".result");
-        source.append_string("\nprint %r3\n");
+        source.append_string("\nprint loaded\n");
     } else {
-        source.append_string("print %r2\n");
+        source.appendf("print %s\n", float_result_name(item));
     }
     float_append_padding(&source, item.padding);
     source.append_string("ret\n");
@@ -1059,35 +1068,36 @@ fn String float_valid_source(FloatCase item) {
 
 fn String float_fault_source(FloatCase item) {
     DString source = dstring::temp();
-    for (int i = 0; i < item.prefix; i++) source.append_string("mov %r14, 0\n");
+    for (int i = 0; i < item.prefix; i++) source.appendf("mov prefix%d, 0\n", i);
     if (item.failure == 1) {
         if (item.divide_for_fault) {
             float_literal(&source, item.width, 0,
                 item.width == FloatWidth.F32 ? 0x3f800000 : 0x3ff0000000000000);
             if (item.immediate) {
                 String zero = item.width == FloatWidth.F32 ? "0x00000000" : "0x0000000000000000";
-                source.appendf("div.%s %%r0, %%r0, %s\n", float_width_name(item.width), zero);
+                source.appendf("div.%s quotient, v0, %s\n", float_width_name(item.width), zero);
             } else {
                 float_literal(&source, item.width, 1, 0);
-                source.appendf("div.%s %%r0, %%r0, %%r1\n", float_width_name(item.width));
+                source.appendf("div.%s quotient, v0, v1\n", float_width_name(item.width));
             }
         } else {
             float_literal(&source, item.width, 0, item.left);
         }
-        source.appendf("%s %%r2, %%r0\n", float_owned_name(item.width, item.form));
+        source.appendf("%s result, %s\n", float_owned_name(item.width, item.form),
+            item.divide_for_fault ? "quotient" : "v0");
     } else {
         source.append_string("cav tmp, field\nres raw, tmp, 16\nmed raw_m, raw, tmp\n"
-            "mov %r0, 16\n");
+            "mov offset, 16\n");
         if (item.failure == 3) source.append_string("decay tmp\n");
         String width = float_width_name(item.width);
         if (item.form == 1) {
-            source.appendf("load.%s %%r2, [raw_m + %%r0]\n", width);
+            source.appendf("load.%s result, [raw_m + offset]\n", width);
         } else {
             float_literal(&source, item.width, 1, 0x3f800000);
-            source.appendf("store.%s [raw_m + %%r0], %%r1\n", width);
+            source.appendf("store.%s [raw_m + offset], v1\n", width);
         }
     }
-    source.append_string("print %r2\n");
+    source.appendf("print %s\n", item.failure == 1 || item.form == 1 ? "result" : "v1");
     float_append_padding(&source, item.padding);
     source.append_string("ret\n");
     return source.str_view();
@@ -1192,12 +1202,12 @@ fn void float_mutate_fma(String* text, FloatCase item) {
     float_replace_required(text, "static bool rez3asm_main(void) {",
         float_concat(helper, "static bool rez3asm_main(void) {"));
     String before_mul = single ? "v2 = rez_f32_mul(v0, v1);" : "v2 = rez_f64_mul(v0, v1);";
-    String after_mul = single ? "v2 = rez_f32_fma_probe(v0, v1, rez_f32_from_bits(0xbf800000ULL));"
-        : "v2 = rez_f64_fma_probe(v0, v1, rez_f64_from_bits(0xbff0000000000000ULL));";
-    float_replace_required(text, before_mul, "");
+    String after_mul = single ? "v3 = rez_f32_fma_probe(v0, v1, rez_f32_from_bits(0xbf800000ULL));"
+        : "v3 = rez_f64_fma_probe(v0, v1, rez_f64_from_bits(0xbff0000000000000ULL));";
+    float_replace_required(text, before_mul, "(void)v2;");
     String before_add = single
-        ? "v2 = rez_f32_add(v2, rez_f32_from_bits(0xbf800000ULL));"
-        : "v2 = rez_f64_add(v2, rez_f64_from_bits(0xbff0000000000000ULL));";
+        ? "v3 = rez_f32_add(v2, rez_f32_from_bits(0xbf800000ULL));"
+        : "v3 = rez_f64_add(v2, rez_f64_from_bits(0xbff0000000000000ULL));";
     float_replace_required(text, before_add, after_mul);
 }
 
@@ -1230,7 +1240,7 @@ fn void float_mutate_generated(String path, int mutation, FloatCase item) {
             case 4:
                 before = string::tformat("if (rez_%s_to_%s(", float_width_name(item.width),
                     float_integer_name(float_integer_at((item.form - 13) / 2)));
-                after = float_concat("if (false && ", before[4..]);
+                after = float_concat("if (v1 && ", before[4..]);
                 break;
             default: unreachable();
         }

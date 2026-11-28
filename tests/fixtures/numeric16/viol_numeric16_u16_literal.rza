@@ -1,2 +1,2 @@
-mov.u16 %r0, -0
+mov.u16 _mr0, -0
 ret

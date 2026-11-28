@@ -540,14 +540,11 @@ static bool operands_valid(char **tokens, uint32_t count, uint32_t expected) {
     return true;
 }
 
-static bool await_register_valid(char *token) {
-    int32_t value = 0;
+static bool await_value_valid(char *token) {
     assert(token != NULL);
-    if (token[0] != '%' || token[1] != 'r' || token[2] == '\0') return false;
-    for (uint32_t i = 2; token[i] != '\0'; i++) {
-        if (!isdigit((unsigned char)token[i])) return false;
-        value = value * 10 + (token[i] - '0');
-        if (value > 15) return false;
+    if (!isalpha((unsigned char)token[0]) && token[0] != '_') return false;
+    for (uint32_t i = 1; token[i] != '\0'; i++) {
+        if (!isalnum((unsigned char)token[i]) && token[i] != '_') return false;
     }
     return true;
 }
@@ -603,7 +600,7 @@ static void check_line(char *line) {
         return;
     }
     if (strcmp(command, "await") == 0) {
-        if (!operands_valid(tokens, count, 1) || !await_register_valid(tokens[1])) {
+        if (!operands_valid(tokens, count, 1) || !await_value_valid(tokens[1])) {
             malformed();
         }
         return;

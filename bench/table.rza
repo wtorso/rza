@@ -7,82 +7,88 @@ med result_m, result, field
 
 proc table:
     casc batch: slots_m,result_m -> completion[table]
-        mov %r0, 0
-        mov %r1, 512
-    clear_slot:
-        brz %r1, requests_start
-        mul %r2, %r0, 16
-        mov %r3, 0
-        store [slots_m + %r2], %r3
-        add %r2, %r2, 8
-        store [slots_m + %r2], %r3
-        inc %r0
-        dec %r1
-        jmp clear_slot
-    requests_start:
-        mov %r0, 0
-    request:
-        slt %r7, %r0, 1024
-        brz %r7, digest_start
-        mul %r1, %r0, 37
-        add %r1, %r1, 11
-        and %r1, %r1, 255
-        inc %r1
-        mul %r2, %r1, 2654435761
-        and %r2, %r2, 511
-        mov %r4, 0
-    probe:
-        mul %r3, %r2, 16
-        load %r5, [slots_m + %r3]
-        brz %r5, insert
-        sub %r6, %r5, %r1
-        brz %r6, update
-        inc %r2
-        and %r2, %r2, 511
-        inc %r4
-        slt %r7, %r4, 512
-        brnz %r7, probe
-        jmp table_full
-    update:
-        add %r3, %r3, 8
-        load %r6, [slots_m + %r3]
-        and %r7, %r0, 7
-        add %r6, %r6, %r7
-        store [slots_m + %r3], %r6
-        jmp next_request
-    insert:
-        store [slots_m + %r3], %r1
-        add %r3, %r3, 8
-        and %r6, %r0, 7
-        store [slots_m + %r3], %r6
-    next_request:
-        inc %r0
-        jmp request
-    digest_start:
-        mov %r0, 0
-        mov %r1, 512
-        mov %r6, 0
-    digest_slot:
-        brz %r1, digest_done
-        mul %r2, %r0, 16
-        load %r3, [slots_m + %r2]
-        brz %r3, digest_next
-        add %r2, %r2, 8
-        load %r4, [slots_m + %r2]
-        mul %r4, %r4, %r3
-        add %r6, %r6, %r4
-        jmp digest_next
-    digest_next:
-        inc %r0
-        dec %r1
-        jmp digest_slot
-    table_full:
-        mov %r6, 0
-        store [result_m + 0], %r6
-        jmp batch_done
-    digest_done:
-        store [result_m + 0], %r6
-    batch_done:
+        mov clear_index, 0
+        mov clear_remaining, 512
+        jmp clear_slot(clear_index, clear_remaining)
+    clear_slot(clear_i, clear_left):
+        brz clear_left, requests_start()
+        mul clear_offset, clear_i, 16
+        mov clear_zero, 0
+        store [slots_m + clear_offset], clear_zero
+        add clear_value_offset, clear_offset, 8
+        store [slots_m + clear_value_offset], clear_zero
+        inc clear_next_i, clear_i
+        dec clear_next_left, clear_left
+        jmp clear_slot(clear_next_i, clear_next_left)
+    requests_start():
+        mov request_index, 0
+        jmp request(request_index)
+    request(request_i):
+        slt request_more, request_i, 1024
+        brz request_more, digest_start()
+        mul key_scaled, request_i, 37
+        add key_offset, key_scaled, 11
+        and key_base, key_offset, 255
+        inc key, key_base
+        mul slot_scaled, key, 2654435761
+        and slot, slot_scaled, 511
+        mov probes, 0
+        jmp probe(request_i, key, slot, probes)
+    probe(probe_request, probe_key, probe_slot, probe_count):
+        mul probe_offset, probe_slot, 16
+        load existing, [slots_m + probe_offset]
+        brz existing, insert(probe_request, probe_key, probe_offset)
+        sub key_diff, existing, probe_key
+        brz key_diff, update(probe_request, probe_offset)
+        inc next_slot, probe_slot
+        and wrapped_slot, next_slot, 511
+        inc next_probe_count, probe_count
+        slt probe_more, next_probe_count, 512
+        brnz probe_more, probe(probe_request, probe_key, wrapped_slot, next_probe_count)
+        jmp table_full()
+    update(update_request, update_offset):
+        add update_value_offset, update_offset, 8
+        load old_value, [slots_m + update_value_offset]
+        and increment, update_request, 7
+        add new_value, old_value, increment
+        store [slots_m + update_value_offset], new_value
+        jmp next_request(update_request)
+    insert(insert_request, insert_key, insert_offset):
+        store [slots_m + insert_offset], insert_key
+        add insert_value_offset, insert_offset, 8
+        and insert_value, insert_request, 7
+        store [slots_m + insert_value_offset], insert_value
+        jmp next_request(insert_request)
+    next_request(next_request_index):
+        inc following_request, next_request_index
+        jmp request(following_request)
+    digest_start():
+        mov digest_index, 0
+        mov digest_remaining, 512
+        mov digest_total, 0
+        jmp digest_slot(digest_index, digest_remaining, digest_total)
+    digest_slot(digest_i, digest_left, digest_acc):
+        brz digest_left, digest_done(digest_acc)
+        mul digest_offset, digest_i, 16
+        load digest_key, [slots_m + digest_offset]
+        brz digest_key, digest_next(digest_i, digest_left, digest_acc)
+        add digest_value_offset, digest_offset, 8
+        load digest_value, [slots_m + digest_value_offset]
+        mul digest_product, digest_value, digest_key
+        add digest_next_acc, digest_acc, digest_product
+        jmp digest_next(digest_i, digest_left, digest_next_acc)
+    digest_next(next_digest_i, next_digest_left, next_digest_acc):
+        inc following_digest_i, next_digest_i
+        dec following_digest_left, next_digest_left
+        jmp digest_slot(following_digest_i, following_digest_left, next_digest_acc)
+    table_full():
+        mov failure, 0
+        store [result_m + 0], failure
+        jmp batch_done()
+    digest_done(final_digest):
+        store [result_m + 0], final_digest
+        jmp batch_done()
+    batch_done():
     endc
     ret
 ret

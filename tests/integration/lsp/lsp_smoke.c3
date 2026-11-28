@@ -11,17 +11,17 @@ const String BAD_URI          = "file:///smoke-bad.rza";
 const String GOOD_URI         = "file:///smoke-good.rza";
 const String BAD_TEXT         = "cav a\n";
 const String GOOD_TEXT        = "cav m, field\ndecay m\nret\n";
-const String FLOAT_TEXT       = "mov.f32 %r0, 0x3f800000\n"
-    "add.f32 %r1, %r0, 0x40000000\nfeq.f32 %r2, %r1, %r1\n"
-    "mov.f64 %r0, 0x3ff0000000000000\ndiv.f64 %r1, %r0, %r0\nret\n";
+const String FLOAT_TEXT       = "mov.f32 single, 0x3f800000\n"
+    "add.f32 sum, single, 0x40000000\nfeq.f32 equal, sum, sum\n"
+    "mov.f64 double, 0x3ff0000000000000\ndiv.f64 quotient, double, double\nret\n";
 const String CASCADE_TEXT     = "cav m, field\nres x, m, 8\nmed x_m, x, m\n"
-	"casc c: x_m -> out[m]\n load %r0, [x_m + 0]\nendc\ndecay m\nret\n";
+	"casc c: x_m -> out[m]\n load result, [x_m + 0]\nendc\ndecay m\nret\n";
 const String LAYOUT_TEXT      = "layout Value: value:i64\nres x, field, Value[2]\n"
-	"med x_m, x, field\nmov %r0, 7\nmov %r1, 1\n"
-	"store [x_m + %r1].value, %r0\nload %r0, [x_m + 0].value\nprint %r0\nret\n";
+	"med x_m, x, field\nmov seven, 7\nmov one, 1\n"
+	"store [x_m + one].value, seven\nload result, [x_m + 0].value\nprint result\nret\n";
 const String LAYOUT_BAD_TEXT  = "layout Value: value:i64\nres x, field, Value[2]\n"
-	"med x_m, x, field\nmov %r0, 7\nmov %r1, 1\n"
-	"store [x_m + %r1].value, %r0\nload %r0, [x_m + 0].missing\nprint %r0\nret\n";
+	"med x_m, x, field\nmov seven, 7\nmov one, 1\n"
+	"store [x_m + one].value, seven\nload result, [x_m + 0].missing\nprint seven\nret\n";
 const ulong MEMORY_GROWTH_MAX = 512 * 1024;
 
 fn void json_string(DString* out, String text) {

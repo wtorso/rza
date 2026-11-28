@@ -3,7 +3,7 @@ module rez3asm;
 fn void view_declarations_and_extents() @test {
     prepare_checker("res raw, field, 32\nmed raw_m, raw, field\n"
         "layout Entry: key:i64, value:i64\nres entries, field, Entry[4]\n"
-        "med entries_m, entries, field\nview raw_v_m, raw_m, %r0, 8\n"
+        "med entries_m, entries, field\nmov index, 0\nview raw_v_m, raw_m, index, 8\n"
         "view nested_m, raw_v_m, 2, 3\nview entries_v_m, entries_m, 1, 2\n");
     assert(meds.len() == 5);
     assert(meds[0].view_source == -1 && meds[0].extent == 32);
@@ -21,8 +21,8 @@ fn void view_declarations_and_extents() @test {
 }
 
 fn void view_dynamic_parent_and_source_decay() @test {
-    prepare_checker("res raw, field, 32\nmed raw_m, raw, field\n"
-        "view parent_m, raw_m, 0, %r0\nview child_m, parent_m, 1, 4\n"
+    prepare_checker("res raw, field, 32\nmed raw_m, raw, field\nmov index, 0\n"
+        "view parent_m, raw_m, 0, index\nview child_m, parent_m, 1, 4\n"
         "cav tmp, field\nres gone, tmp, 8\nmed gone_m, gone, tmp\n"
         "decay tmp\nview dead_view_m, gone_m, 0, 1\n");
     assert(meds[1].extent == -1 && meds[2].extent == 4);
@@ -32,18 +32,19 @@ fn void view_dynamic_parent_and_source_decay() @test {
 
 fn void view_access_uses_destination_extent() @test {
     expect_layout_error("res raw, field, 32\nmed raw_m, raw, field\n"
-        "view raw_v_m, raw_m, %r0, 4\nload %r1, [raw_v_m + 7]\n", 4,
+        "view raw_v_m, raw_m, 0, 4\nload result, [raw_v_m + 7]\n", 4,
         "STRUCT", "load out of bounds via raw_v_m");
     expect_layout_error("layout Entry: key:i64\nres entries, field, Entry[4]\n"
-        "med entries_m, entries, field\nview entries_v_m, entries_m, %r0, 2\n"
-        "load %r1, [entries_v_m + 2].key\n", 5,
+        "med entries_m, entries, field\nview entries_v_m, entries_m, 0, 2\n"
+        "load result, [entries_v_m + 2].key\n", 5,
         "STRUCT", "load element index out of bounds");
 }
 
 fn void view_dynamic_length_still_rejects_index_beyond_cell() @test {
     expect_layout_error("layout Entry: key:i64\nres entries, field, Entry[2]\n"
-        "med entries_m, entries, field\nview entries_v_m, entries_m, 0, %r0\n"
-        "load %r1, [entries_v_m + 2].key\n", 5,
+        "med entries_m, entries, field\nmov index, 0\n"
+        "view entries_v_m, entries_m, 0, index\n"
+        "load result, [entries_v_m + 2].key\n", 6,
         "STRUCT", "load element index out of bounds");
 }
 
@@ -70,7 +71,7 @@ fn void view_declaration_diagnostics() @test {
 fn void view_cascade_and_capacity_diagnostics() @test {
     prepare_checker("res raw, field, 32\nmed raw_m, raw, field\n"
         "casc c: raw_m -> out[field]\nview raw_v_m, raw_m, 8, 8\n"
-        "view nested_m, raw_v_m, 4, 4\nloadb %r0, [nested_m + 0]\nendc\n");
+        "view nested_m, raw_v_m, 4, 4\nloadb result, [nested_m + 0]\nendc\n");
     assert(meds[1].cascade == 0 && meds[2].cascade == 0);
     free_checker();
     expect_layout_error("res raw, field, 8\nmed raw_m, raw, field\n"
@@ -78,7 +79,7 @@ fn void view_cascade_and_capacity_diagnostics() @test {
         "STRUCT", "op view not allowed in async cascade body (data instructions only)");
     expect_layout_error("res raw, field, 8\nmed raw_m, raw, field\n"
         "casc c: raw_m -> out[field]\nview raw_v_m, raw_m, 0, 1\nendc\n"
-        "loadb %r0, [raw_v_m + 0]\n", 6,
+        "loadb result, [raw_v_m + 0]\n", 6,
         "SCOPE", "mediator raw_v_m is not visible outside its cascade");
     prepare_checker("res raw, field, 8\nmed raw_m, raw, field\n");
     cells[0].med_count = CELL_MED_MAX;

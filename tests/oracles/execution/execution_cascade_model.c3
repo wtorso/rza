@@ -5,12 +5,12 @@ import std::core::dstring;
 const int CASC_STEP_LIMIT = 4096;
 
 struct CascTask {
-    long[16] regs;
+    long[16] values;
     int site;
 }
 
 struct CascRuntime {
-    long[16] regs;
+    long[16] values;
     CascCell[CASC_CELLS_MAX] cells;
     CascTask[64] queue;
     bool[CASC_SITES_MAX] pending;
@@ -56,28 +56,28 @@ fn void casc_abort(CascRuntime* state, CascSite* site, int index) {
     }
 }
 
-fn void casc_exec_arith(CascRuntime* state, long[] regs, CascOp* op) {
+fn void casc_exec_arith(CascRuntime* state, long[] values, CascOp* op) {
     switch (op.code) {
-        case CascOpcode.MOV_IMM: regs[op.dst] = op.literal;
+        case CascOpcode.MOV_IMM: values[op.dst] = op.literal;
         case CascOpcode.INC:
-            regs[op.dst] = oracle_wrap(regs[op.dst], 1, OracleOpcode.ADD);
+            values[op.dst] = oracle_wrap(values[op.dst], 1, OracleOpcode.ADD);
         case CascOpcode.DEC:
-            regs[op.dst] = oracle_wrap(regs[op.dst], 1, OracleOpcode.SUB);
+            values[op.dst] = oracle_wrap(values[op.dst], 1, OracleOpcode.SUB);
         case CascOpcode.ADD:
-            regs[op.dst] = oracle_wrap(regs[op.left], op.literal, OracleOpcode.ADD);
+            values[op.dst] = oracle_wrap(values[op.left], op.literal, OracleOpcode.ADD);
         case CascOpcode.CADD:
-            int128 value = (int128)regs[op.left] + (int128)op.literal;
+            int128 value = (int128)values[op.left] + (int128)op.literal;
             if (value > ORACLE_I64_MAX || value < ORACLE_I64_MIN) {
                 oracle_coverage.casc_body_faults++;
                 casc_fault(state, op.line, "arithmetic overflow");
                 return;
             }
-            regs[op.dst] = (long)value;
+            values[op.dst] = (long)value;
         default: unreachable();
     }
 }
 
-fn void casc_exec_memory(CascRuntime* state, long[] regs, CascOp* op) {
+fn void casc_exec_memory(CascRuntime* state, long[] values, CascOp* op) {
     if (!casc_alive(state, op.cell)) {
         if (state.cells[op.cell].async_out && !state.cells[op.cell].published) {
             oracle_coverage.casc_pending_faults++;
@@ -87,9 +87,9 @@ fn void casc_exec_memory(CascRuntime* state, long[] regs, CascOp* op) {
         return;
     }
     if (op.code == CascOpcode.LOAD) {
-        regs[op.dst] = state.cells[op.cell].value;
+        values[op.dst] = state.cells[op.cell].value;
     } else {
-        state.cells[op.cell].value = regs[op.left];
+        state.cells[op.cell].value = values[op.left];
     }
 }
 
@@ -105,18 +105,18 @@ fn void casc_exec_probe(CascRuntime* state, CascOp* op) {
     state.output.append(alive ? "ALIVE\n" : "DEAD\n");
 }
 
-fn void casc_exec_body(CascRuntime* state, CascSite* site, long[] regs) {
+fn void casc_exec_body(CascRuntime* state, CascSite* site, long[] values) {
     for (int i = 0; i < site.body_len && state.status == 0; i++) {
         CascOp* op = &site.body[i];
         switch (op.code) {
             case CascOpcode.LOAD: case CascOpcode.STORE:
-                casc_exec_memory(state, regs, op);
+                casc_exec_memory(state, values, op);
             case CascOpcode.PRINT:
-                if (op.snapshot_probe) oracle_coverage.casc_snapshot_regs |= 1u << op.left;
-                state.output.appendf("%d\n", regs[op.left]);
+                if (op.snapshot_probe) oracle_coverage.casc_snapshot_values |= 1u << op.left;
+                state.output.appendf("%d\n", values[op.left]);
             case CascOpcode.MOV_IMM: case CascOpcode.INC: case CascOpcode.DEC:
             case CascOpcode.ADD: case CascOpcode.CADD:
-                casc_exec_arith(state, regs, op);
+                casc_exec_arith(state, values, op);
             default: unreachable();
         }
     }
@@ -128,7 +128,7 @@ fn void casc_exec_sync(CascRuntime* state, CascProgram* program, int index) {
         casc_abort(state, site, index);
         return;
     }
-    casc_exec_body(state, site, state.regs[..]);
+    casc_exec_body(state, site, state.values[..]);
     if (state.status != 0) return;
     state.cells[site.out].published = true;
     oracle_coverage.casc_sync_successes++;
@@ -156,7 +156,7 @@ fn void casc_exec_enqueue(CascRuntime* state, CascProgram* program, int index) {
     state.cells[site.out].value = 0;
     int tail = (state.head + state.count) % (int)state.queue.len;
     state.queue[tail] = { .site = index };
-    for (int reg = 0; reg < 16; reg++) state.queue[tail].regs[reg] = state.regs[reg];
+    for (int reg = 0; reg < 16; reg++) state.queue[tail].values[reg] = state.values[reg];
     state.count++;
     state.pending[index] = true;
     oracle_coverage.casc_async_enqueues++;
@@ -174,7 +174,7 @@ fn long casc_run_queue(CascRuntime* state, CascProgram* program) {
             casc_abort(state, site, task.site);
             continue;
         }
-        casc_exec_body(state, site, task.regs[..]);
+        casc_exec_body(state, site, task.values[..]);
         if (state.status != 0) break;
         state.cells[site.out].published = true;
         completed++;
@@ -187,20 +187,20 @@ fn long casc_run_queue(CascRuntime* state, CascProgram* program) {
 fn void casc_exec_await(CascRuntime* state, CascProgram* program, CascOp* op) {
     if (state.count == 0) oracle_coverage.casc_empty_awaits++;
     long completed = casc_run_queue(state, program);
-    state.regs[op.dst] = completed;
+    state.values[op.dst] = completed;
 }
 
 fn void casc_exec_simple(CascRuntime* state, CascProgram* program, CascOp* op) {
     switch (op.code) {
         case CascOpcode.LOAD: case CascOpcode.STORE:
-            casc_exec_memory(state, state.regs[..], op);
+            casc_exec_memory(state, state.values[..], op);
         case CascOpcode.PRINT:
-            if (op.caller_probe) oracle_coverage.casc_caller_regs |= 1u << op.left;
-            state.output.appendf("%d\n", state.regs[op.left]);
+            if (op.caller_probe) oracle_coverage.casc_caller_values |= 1u << op.left;
+            state.output.appendf("%d\n", state.values[op.left]);
         case CascOpcode.PROBE: casc_exec_probe(state, op);
         case CascOpcode.MOV_IMM: case CascOpcode.INC: case CascOpcode.DEC:
         case CascOpcode.ADD: case CascOpcode.CADD:
-            casc_exec_arith(state, state.regs[..], op);
+            casc_exec_arith(state, state.values[..], op);
         case CascOpcode.AWAIT: casc_exec_await(state, program, op);
         case CascOpcode.DECAY_MAIN: state.main_alive = false;
         case CascOpcode.MED_OUT: break;
@@ -224,7 +224,7 @@ fn void cascade_oracle_execute(CascProgram* program, CascRuntime* state) {
                     casc_exec_sync(state, program, op.site);
                 }
             case CascOpcode.BRNZ:
-                bool taken = state.regs[op.left] != 0;
+                bool taken = state.values[op.left] != 0;
                 oracle_cover_branch(taken, op.target < state.pc - 1);
                 if (taken) state.pc = op.target;
             case CascOpcode.LABEL: break;

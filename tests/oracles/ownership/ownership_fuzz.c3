@@ -97,9 +97,9 @@ fn long own_random_i64(OwnRng* rng) {
 fn OwnershipCase own_checked_case(long left, long right, int operation) {
     String[] opcodes = { "cadd", "csub", "cmul" };
     DString source = dstring::temp();
-    source.appendf("mov %%r0, %d\n", left);
-    source.appendf("mov %%r1, %d\n", right);
-    source.appendf("%s %%r2, %%r0, %%r1\nprint %%r2\nret\n", opcodes[operation]);
+    source.appendf("mov left, %d\n", left);
+    source.appendf("mov right, %d\n", right);
+    source.appendf("%s result, left, right\nprint result\nret\n", opcodes[operation]);
     int128 value;
     switch (operation) {
         case 0: value = (int128)left + (int128)right;

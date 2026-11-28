@@ -1,42 +1,42 @@
-mov.i32 %r0, -2147483648
-div.i32 %r1, %r0, 2
-print %r1
-mod.i32 %r1, %r0, 3
-print %r1
-div.i32 %r1, %r0, -2
-print %r1
-mod.i32 %r1, %r0, -2
-print %r1
-mov.i32 %r0, -2147483647
-div.i32 %r1, %r0, 2
-print %r1
-mod.i32 %r1, %r0, 2
-print %r1
-mov.u32 %r0, 4294967295
-div.u32 %r1, %r0, 2
-print %r1
-mod.u32 %r1, %r0, 2
-print %r1
-mov.i32 %r0, 0x80000000
-shl.i32 %r1, %r0, 0
-print %r1
-shl.i32 %r1, %r0, 1
-print %r1
-shr.i32 %r1, %r0, 0
-print %r1
-shr.i32 %r1, %r0, 31
-print %r1
-ushr.i32 %r1, %r0, 31
-print %r1
-mov.u32 %r0, 0x80000000
-shl.u32 %r1, %r0, 1
-print %r1
-ushr.u32 %r1, %r0, 31
-print %r1
-mov.u32 %r0, 0xffffffff
-ushr.u32 %r1, %r0, 3
-print %r1
-mov.i32 %r0, 0x7fffffff
-shl.i32 %r1, %r0, 1
-print %r1
+mov.i32 _mr0, -2147483648
+div.i32 _mr1, _mr0, 2
+print _mr1
+mod.i32 _mr1_1, _mr0, 3
+print _mr1_1
+div.i32 _mr1_2, _mr0, -2
+print _mr1_2
+mod.i32 _mr1_3, _mr0, -2
+print _mr1_3
+mov.i32 _mr0_1, -2147483647
+div.i32 _mr1_4, _mr0_1, 2
+print _mr1_4
+mod.i32 _mr1_5, _mr0_1, 2
+print _mr1_5
+mov.u32 _mr0_2, 4294967295
+div.u32 _mr1_6, _mr0_2, 2
+print _mr1_6
+mod.u32 _mr1_7, _mr0_2, 2
+print _mr1_7
+mov.i32 _mr0_3, 0x80000000
+shl.i32 _mr1_8, _mr0_3, 0
+print _mr1_8
+shl.i32 _mr1_9, _mr0_3, 1
+print _mr1_9
+shr.i32 _mr1_10, _mr0_3, 0
+print _mr1_10
+shr.i32 _mr1_11, _mr0_3, 31
+print _mr1_11
+ushr.i32 _mr1_12, _mr0_3, 31
+print _mr1_12
+mov.u32 _mr0_4, 0x80000000
+shl.u32 _mr1_13, _mr0_4, 1
+print _mr1_13
+ushr.u32 _mr1_14, _mr0_4, 31
+print _mr1_14
+mov.u32 _mr0_5, 0xffffffff
+ushr.u32 _mr1_15, _mr0_5, 3
+print _mr1_15
+mov.i32 _mr0_6, 0x7fffffff
+shl.i32 _mr1_16, _mr0_6, 1
+print _mr1_16
 ret

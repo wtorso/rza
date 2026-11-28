@@ -1,2 +1,2 @@
-mov.i8 %r0, 128
+mov.i8 _mr0, 128
 ret

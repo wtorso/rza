@@ -5,6 +5,6 @@ proc p:
     ret
 med  x_m, x, field
 call p
-load %r0, [x_m + 0]     ; runtime FAULT: рамка p разрушена ret-ом
-print %r0
+load _mr0, [x_m + 0]; runtime FAULT: рамка p разрушена ret-ом
+print _mr0
 ret

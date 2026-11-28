@@ -12,142 +12,144 @@ med  order_m, order, session
 med  result_m, result, session
 med  price_m, price, field
 
-mov  %r0, 7
-store [cart_m + 0], %r0       ; Cart id = 7; остальные поля zero-initialized
+mov  initial_id, 7
+store [cart_m + 0], initial_id ; Cart id = 7; остальные поля zero-initialized
 
 proc add_item:
-    load  %r0, [cart_m + 24]
-    brnz  %r0, add_closed
-    load  %r1, [cart_m + 8]
-    inc   %r1
-    store [cart_m + 8], %r1
-    load  %r2, [cart_m + 16]
-    load  %r3, [price_m + 0]
-    add   %r4, %r2, %r3
-    store [cart_m + 16], %r4
-    mov   %r5, 1
-    store [result_m + 0], %r5
-    jmp   add_done
-add_closed:
-    mov   %r5, 3
-    store [result_m + 0], %r5
-add_done:
+    load  status, [cart_m + 24]
+    brnz  status, add_closed()
+    load  count, [cart_m + 8]
+    inc   next_count, count
+    store [cart_m + 8], next_count
+    load  total, [cart_m + 16]
+    load  price, [price_m + 0]
+    add   new_total, total, price
+    store [cart_m + 16], new_total
+    mov   applied, 1
+    store [result_m + 0], applied
+    jmp   add_done()
+add_closed():
+    mov   closed, 3
+    store [result_m + 0], closed
+    jmp   add_done()
+add_done():
     ret
 
 proc checkout:
     casc place_order: cart_m,order_m,result_m -> checkout_out[checkout]
-        load  %r0, [cart_m + 24]
-        brnz  %r0, checkout_closed
-        load  %r1, [cart_m + 8]
-        brz   %r1, checkout_empty
-        load  %r2, [cart_m + 0]
-        store [order_m + 0], %r2
-        store [order_m + 8], %r1
-        load  %r3, [cart_m + 16]
-        store [order_m + 16], %r3
-        mov   %r4, 1
-        store [order_m + 24], %r4
-        store [cart_m + 24], %r4
-        store [result_m + 0], %r4
-        jmp   checkout_done
-checkout_empty:
-        mov   %r4, 2
-        store [result_m + 0], %r4
-        jmp   checkout_done
-checkout_closed:
-        mov   %r4, 3
-        store [result_m + 0], %r4
-checkout_done:
+        load  status, [cart_m + 24]
+        brnz  status, checkout_closed()
+        load  count, [cart_m + 8]
+        brz   count, checkout_empty()
+        load  id, [cart_m + 0]
+        store [order_m + 0], id
+        store [order_m + 8], count
+        load  total, [cart_m + 16]
+        store [order_m + 16], total
+        mov   placed, 1
+        store [order_m + 24], placed
+        store [cart_m + 24], placed
+        store [result_m + 0], placed
+        jmp   checkout_done()
+checkout_empty():
+        mov   empty, 2
+        store [result_m + 0], empty
+        jmp   checkout_done()
+checkout_closed():
+        mov   closed, 3
+        store [result_m + 0], closed
+        jmp   checkout_done()
+checkout_done():
     endc
     ret
 
 call checkout
-load %r0, [result_m + 0]
-print %r0                       ; 2: открытая пустая корзина не оформляется
-load %r1, [cart_m + 0]
-print %r1                       ; 7: reject сохранил исходный Cart id
-load %r2, [cart_m + 8]
-print %r2                       ; 0: reject оставил пустой Cart count
-load %r3, [cart_m + 16]
-print %r3                       ; 0: reject оставил нулевой Cart total
-load %r4, [cart_m + 24]
-print %r4                       ; 0: reject оставил Cart открытым
-load %r5, [order_m + 0]
-print %r5                       ; 0: empty checkout не записал cart_id
-load %r6, [order_m + 8]
-print %r6                       ; 0: empty checkout не записал Order count
-load %r7, [order_m + 16]
-print %r7                       ; 0: empty checkout не записал Order total
-load %r1, [order_m + 24]
-print %r1                       ; 0: rejected checkout не создал placed Order
+load empty_result, [result_m + 0]
+print empty_result             ; 2: открытая пустая корзина не оформляется
+load empty_cart_id, [cart_m + 0]
+print empty_cart_id            ; 7: reject сохранил исходный Cart id
+load empty_cart_count, [cart_m + 8]
+print empty_cart_count         ; 0: reject оставил пустой Cart count
+load empty_cart_total, [cart_m + 16]
+print empty_cart_total         ; 0: reject оставил нулевой Cart total
+load empty_cart_status, [cart_m + 24]
+print empty_cart_status        ; 0: reject оставил Cart открытым
+load empty_order_id, [order_m + 0]
+print empty_order_id           ; 0: empty checkout не записал cart_id
+load empty_order_count, [order_m + 8]
+print empty_order_count        ; 0: empty checkout не записал Order count
+load empty_order_total, [order_m + 16]
+print empty_order_total        ; 0: empty checkout не записал Order total
+load empty_order_status, [order_m + 24]
+print empty_order_status       ; 0: rejected checkout не создал placed Order
 
-mov %r0, 10
-store [price_m + 0], %r0
+mov price10, 10
+store [price_m + 0], price10
 call add_item
-mov %r0, 20
-store [price_m + 0], %r0
+mov price20, 20
+store [price_m + 0], price20
 call add_item
-mov %r0, 30
-store [price_m + 0], %r0
+mov price30, 30
+store [price_m + 0], price30
 call add_item
-load %r0, [cart_m + 8]
-print %r0                       ; 3: три успешных add_item по одному товару
-load %r1, [cart_m + 16]
-print %r1                       ; 60 = 10 + 20 + 30
-
-call checkout
-load %r0, [result_m + 0]
-print %r0                       ; 1: открытая непустая корзина оформлена
-load %r1, [order_m + 0]
-print %r1                       ; 7: Order сохранил business link на Cart id
-load %r2, [order_m + 8]
-print %r2                       ; 3: checkout скопировал три товара в Order
-load %r3, [order_m + 16]
-print %r3                       ; 60: checkout скопировал сумму 10 + 20 + 30
-load %r4, [cart_m + 24]
-print %r4                       ; 1: успешный checkout закрыл Cart
+load added_count, [cart_m + 8]
+print added_count              ; 3: три успешных add_item по одному товару
+load added_total, [cart_m + 16]
+print added_total              ; 60 = 10 + 20 + 30
 
 call checkout
-load %r0, [result_m + 0]
-print %r0                       ; 3: повторный checkout отклонён, Cart закрыт
-load %r1, [cart_m + 0]
-print %r1                       ; 7: duplicate checkout сохранил Cart id
-load %r2, [cart_m + 8]
-print %r2                       ; 3: duplicate checkout сохранил Cart count
-load %r3, [cart_m + 16]
-print %r3                       ; 60: duplicate checkout сохранил Cart total
-load %r4, [cart_m + 24]
-print %r4                       ; 1: duplicate checkout не переоткрыл Cart
-load %r5, [order_m + 0]
-print %r5                       ; 7: duplicate checkout сохранил cart_id
-load %r6, [order_m + 8]
-print %r6                       ; 3: duplicate checkout сохранил Order count
-load %r7, [order_m + 16]
-print %r7                       ; 60: duplicate checkout сохранил Order total
-load %r1, [order_m + 24]
-print %r1                       ; 1: duplicate checkout сохранил placed Order
+load placed_result, [result_m + 0]
+print placed_result            ; 1: открытая непустая корзина оформлена
+load placed_order_id, [order_m + 0]
+print placed_order_id          ; 7: Order сохранил business link на Cart id
+load placed_order_count, [order_m + 8]
+print placed_order_count       ; 3: checkout скопировал три товара в Order
+load placed_order_total, [order_m + 16]
+print placed_order_total       ; 60: checkout скопировал сумму 10 + 20 + 30
+load placed_cart_status, [cart_m + 24]
+print placed_cart_status       ; 1: успешный checkout закрыл Cart
 
-mov %r0, 40
-store [price_m + 0], %r0
+call checkout
+load duplicate_result, [result_m + 0]
+print duplicate_result         ; 3: повторный checkout отклонён, Cart закрыт
+load duplicate_cart_id, [cart_m + 0]
+print duplicate_cart_id        ; 7: duplicate checkout сохранил Cart id
+load duplicate_cart_count, [cart_m + 8]
+print duplicate_cart_count     ; 3: duplicate checkout сохранил Cart count
+load duplicate_cart_total, [cart_m + 16]
+print duplicate_cart_total     ; 60: duplicate checkout сохранил Cart total
+load duplicate_cart_status, [cart_m + 24]
+print duplicate_cart_status    ; 1: duplicate checkout не переоткрыл Cart
+load duplicate_order_id, [order_m + 0]
+print duplicate_order_id       ; 7: duplicate checkout сохранил cart_id
+load duplicate_order_count, [order_m + 8]
+print duplicate_order_count    ; 3: duplicate checkout сохранил Order count
+load duplicate_order_total, [order_m + 16]
+print duplicate_order_total    ; 60: duplicate checkout сохранил Order total
+load duplicate_order_status, [order_m + 24]
+print duplicate_order_status   ; 1: duplicate checkout сохранил placed Order
+
+mov price40, 40
+store [price_m + 0], price40
 call add_item
-load %r0, [result_m + 0]
-print %r0                       ; 3: add_item после закрытия отклонён
-load %r1, [cart_m + 0]
-print %r1                       ; 7: rejected add_item сохранил Cart id
-load %r2, [cart_m + 8]
-print %r2                       ; 3: rejected add_item не изменил count
-load %r3, [cart_m + 16]
-print %r3                       ; 60: rejected add_item не добавил 40
-load %r4, [cart_m + 24]
-print %r4                       ; 1: rejected add_item не переоткрыл Cart
-load %r5, [order_m + 0]
-print %r5                       ; 7: rejected add_item сохранил cart_id
-load %r6, [order_m + 8]
-print %r6                       ; 3: rejected add_item сохранил Order count
-load %r7, [order_m + 16]
-print %r7                       ; 60: rejected add_item сохранил Order total
-load %r1, [order_m + 24]
-print %r1                       ; 1: rejected add_item сохранил placed Order
+load rejected_result, [result_m + 0]
+print rejected_result          ; 3: add_item после закрытия отклонён
+load rejected_cart_id, [cart_m + 0]
+print rejected_cart_id         ; 7: rejected add_item сохранил Cart id
+load rejected_cart_count, [cart_m + 8]
+print rejected_cart_count      ; 3: rejected add_item не изменил count
+load rejected_cart_total, [cart_m + 16]
+print rejected_cart_total      ; 60: rejected add_item не добавил 40
+load rejected_cart_status, [cart_m + 24]
+print rejected_cart_status     ; 1: rejected add_item не переоткрыл Cart
+load rejected_order_id, [order_m + 0]
+print rejected_order_id        ; 7: rejected add_item сохранил cart_id
+load rejected_order_count, [order_m + 8]
+print rejected_order_count     ; 3: rejected add_item сохранил Order count
+load rejected_order_total, [order_m + 16]
+print rejected_order_total     ; 60: rejected add_item сохранил Order total
+load rejected_order_status, [order_m + 24]
+print rejected_order_status    ; 1: rejected add_item сохранил placed Order
 
 decay session
 probe cart_m                    ; DEAD: decay session завершил lifetime Cart

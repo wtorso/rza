@@ -6,7 +6,7 @@ import std::core::dstring;
 const int PROC_ORACLE_STEP_LIMIT = 4096;
 
 struct ProcFrame {
-    long[16] regs;
+    long[16] values;
     char[64] local_cells;
     int used;
     int proc;
@@ -86,7 +86,7 @@ fn void proc_exec_memory(ProcRuntime* state, ProcFrame* frame, ProcOp* op) {
         proc_fail(state, op, string::tformat("dead mediator %s", med));
         return;
     }
-    long offset = op.literal_rhs ? op.literal : frame.regs[op.right];
+    long offset = op.literal_rhs ? op.literal : frame.values[op.right];
     if (offset < 0 || offset > 56) {
         oracle_coverage.bounds_faults++;
         proc_fail(state, op, string::tformat("out of bounds %s", med));
@@ -94,11 +94,11 @@ fn void proc_exec_memory(ProcRuntime* state, ProcFrame* frame, ProcOp* op) {
     }
     if (op.code == ProcOpcode.LOAD) {
         if (op.home >= 0) oracle_coverage.proc_local_loads++;
-        libc::memcpy(&frame.regs[op.dst], &cells[(sz)offset], 8);
+        libc::memcpy(&frame.values[op.dst], &cells[(sz)offset], 8);
         return;
     }
     if (op.home >= 0) oracle_coverage.proc_local_stores++;
-    libc::memcpy(&cells[(sz)offset], &frame.regs[op.left], 8);
+    libc::memcpy(&cells[(sz)offset], &frame.values[op.left], 8);
 }
 
 fn long proc_wrap(long left, long right, ProcOpcode code) {
@@ -109,41 +109,41 @@ fn long proc_wrap(long left, long right, ProcOpcode code) {
 }
 
 fn void proc_exec_alu(ProcFrame* frame, ProcOp* op) {
-    long left = frame.regs[op.left];
-    long right = op.literal_rhs ? op.literal : frame.regs[op.right];
+    long left = frame.values[op.left];
+    long right = op.literal_rhs ? op.literal : frame.values[op.right];
     if (op.code == ProcOpcode.SLT) {
-        frame.regs[op.dst] = left < right ? 1 : 0;
+        frame.values[op.dst] = left < right ? 1 : 0;
         return;
     }
     if (op.code == ProcOpcode.AND) {
-        frame.regs[op.dst] = left & right;
+        frame.values[op.dst] = left & right;
         return;
     }
-    frame.regs[op.dst] = proc_wrap(left, right, op.code);
+    frame.values[op.dst] = proc_wrap(left, right, op.code);
 }
 
 fn void proc_exec_simple(ProcRuntime* state, ProcFrame* frame, ProcOp* op) {
     switch (op.code) {
-        case ProcOpcode.MOV_IMM: frame.regs[op.dst] = op.literal;
-        case ProcOpcode.MOV_REG: frame.regs[op.dst] = frame.regs[op.left];
+        case ProcOpcode.MOV_IMM: frame.values[op.dst] = op.literal;
+        case ProcOpcode.MOV_REG: frame.values[op.dst] = frame.values[op.left];
         case ProcOpcode.ADD: case ProcOpcode.SUB: case ProcOpcode.MUL:
         case ProcOpcode.SLT: case ProcOpcode.AND:
             proc_exec_alu(frame, op);
         case ProcOpcode.PRINT:
-            if (op.entry_probe) oracle_coverage.proc_entry_regs |= 1u << op.left;
-            if (op.restore_probe) oracle_coverage.proc_restore_regs |= 1u << op.left;
-            state.output.appendf("%d\n", frame.regs[op.left]);
+            if (op.entry_probe) oracle_coverage.proc_entry_values |= 1u << op.left;
+            if (op.restore_probe) oracle_coverage.proc_restore_values |= 1u << op.left;
+            state.output.appendf("%d\n", frame.values[op.left]);
         case ProcOpcode.INC:
-            frame.regs[op.dst] = oracle_wrap(frame.regs[op.dst], 1, OracleOpcode.ADD);
+            frame.values[op.dst] = oracle_wrap(frame.values[op.dst], 1, OracleOpcode.ADD);
         case ProcOpcode.DEC:
-            frame.regs[op.dst] = oracle_wrap(frame.regs[op.dst], 1, OracleOpcode.SUB);
+            frame.values[op.dst] = oracle_wrap(frame.values[op.dst], 1, OracleOpcode.SUB);
         case ProcOpcode.LABEL: break;
         default: unreachable();
     }
 }
 
 fn void proc_exec_branch(ProcFrame* frame, ProcOp* op) {
-    bool taken = frame.regs[op.left] != 0;
+    bool taken = frame.values[op.left] != 0;
     oracle_cover_branch(taken, true);
     if (taken) frame.pc = op.target;
 }

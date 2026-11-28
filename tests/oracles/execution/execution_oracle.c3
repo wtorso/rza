@@ -51,13 +51,14 @@ enum ViewScenario : char {
 
 struct OracleOp {
     OracleOpcode code;
-    int dst;
-    int left;
-    int right;
+    ValueId dst;
+    ValueId left;
+    ValueId right;
     int target;
     int med;
     long literal;
     long view_length;
+    int line;
     bool literal_rhs;
     bool view_length_immediate;
 }
@@ -281,9 +282,9 @@ fn OracleProgram oracle_generate(OracleWorld world) {
     return program;
 }
 
-fn String oracle_rhs(OracleOp op) {
+fn String oracle_rhs(OracleOp op, ValueNames* names) {
     if (op.literal_rhs) return string::tformat("%d", op.literal);
-    return string::tformat("%%r%d", op.right);
+    return value_read(names, op.right);
 }
 
 fn String oracle_med_name(int med) {
@@ -292,60 +293,73 @@ fn String oracle_med_name(int med) {
     return names[med];
 }
 
-fn String oracle_view_length(OracleOp op) {
+fn String oracle_view_length(OracleOp op, ValueNames* names) {
     if (op.view_length_immediate) return string::tformat("%d", op.view_length);
-    return string::tformat("%%r%d", op.target);
+    return value_read(names, op.target);
 }
 
 fn String oracle_source(OracleProgram* program) {
     DString source = dstring::temp("res cells, field, 64\nmed cells_m, cells, field\n");
+    ValueNames names;
+    value_names_reset(&names, &source, "");
+    int line = 19;
     for (int i = 0; i < program.len; i++) {
         OracleOp op = program.ops[i];
+        if (op.code == OracleOpcode.LABEL) {
+            value_names_jump(&names, &source, i, "");
+            line += 1 + value_names_label(&names, &source, i, "");
+            continue;
+        }
+        program.ops[i].line = line;
         switch (op.code) {
             case OracleOpcode.MOV_IMM:
-                source.appendf("mov %%r%d, %d\n", op.dst, op.literal);
+                source.appendf("mov %s, %d\n", value_write(&names, op.dst), op.literal);
             case OracleOpcode.MOV_REG:
-                source.appendf("mov %%r%d, %%r%d\n", op.dst, op.left);
+                String move_previous = value_read(&names, op.left);
+                source.appendf("mov %s, %s\n", value_write(&names, op.dst), move_previous);
             case OracleOpcode.ADD: case OracleOpcode.SUB: case OracleOpcode.MUL:
             case OracleOpcode.CADD: case OracleOpcode.CSUB: case OracleOpcode.CMUL:
             case OracleOpcode.DIV: case OracleOpcode.MOD: case OracleOpcode.SHL:
             case OracleOpcode.SHR: case OracleOpcode.USHR:
             case OracleOpcode.SLT: case OracleOpcode.AND:
-                String[] names = {
+                String[] op_names = {
                     "add", "sub", "mul", "cadd", "csub", "cmul", "div", "mod",
                     "shl", "shr", "ushr", "slt", "and"
                 };
                 int index = (int)op.code - (int)OracleOpcode.ADD;
-                source.appendf("%s %%r%d, %%r%d, %s\n", names[index],
-                    op.dst, op.left, oracle_rhs(op));
+                String left = value_read(&names, op.left);
+                String rhs = oracle_rhs(op, &names);
+                source.appendf("%s %s, %s, %s\n", op_names[index],
+                    value_write(&names, op.dst), left, rhs);
             case OracleOpcode.LOAD:
-                source.appendf("load %%r%d, [%s + %%r%d]\n", op.dst,
-                    oracle_med_name(op.med), op.right);
+                String offset = value_read(&names, op.right);
+                source.appendf("load %s, [%s + %s]\n", value_write(&names, op.dst),
+                    oracle_med_name(op.med), offset);
             case OracleOpcode.STORE:
-                source.appendf("store [%s + %%r%d], %%r%d\n",
-                    oracle_med_name(op.med), op.right, op.left);
+                source.appendf("store [%s + %s], %s\n", oracle_med_name(op.med),
+                    value_read(&names, op.right), value_read(&names, op.left));
             case OracleOpcode.PRINT:
-                source.appendf("print %%r%d\n", op.left);
-            case OracleOpcode.INC:
-                source.appendf("inc %%r%d\n", op.dst);
-            case OracleOpcode.DEC:
-                source.appendf("dec %%r%d\n", op.dst);
-            case OracleOpcode.CINC:
-                source.appendf("cinc %%r%d\n", op.dst);
-            case OracleOpcode.CDEC:
-                source.appendf("cdec %%r%d\n", op.dst);
+                source.appendf("print %s\n", value_read(&names, op.left));
+            case OracleOpcode.INC: case OracleOpcode.DEC:
+            case OracleOpcode.CINC: case OracleOpcode.CDEC:
+                String[] unary_names = { "inc", "dec", "cinc", "cdec" };
+                String unary_previous = value_read(&names, op.dst);
+                source.appendf("%s %s, %s\n", unary_names[(int)op.code - (int)OracleOpcode.INC],
+                    value_write(&names, op.dst), unary_previous);
             case OracleOpcode.LABEL:
-                source.appendf("l%d:\n", i);
+                unreachable();
             case OracleOpcode.BRZ:
-                source.appendf("brz %%r%d, l%d\n", op.left, op.target);
+                value_names_branch(&names, &source, "brz", op.left, op.target, "");
             case OracleOpcode.BRNZ:
-                source.appendf("brnz %%r%d, l%d\n", op.left, op.target);
+                value_names_branch(&names, &source, "brnz", op.left, op.target, "");
             case OracleOpcode.VIEW:
                 source.appendf("view %s, %s, %s, %s\n", oracle_med_name(op.med),
-                    oracle_med_name(op.left), oracle_rhs(op), oracle_view_length(op));
+                    oracle_med_name(op.left), oracle_rhs(op, &names),
+                    oracle_view_length(op, &names));
             case OracleOpcode.RET:
                 source.append("ret\n");
         }
+        line++;
     }
     return source.str_view();
 }
@@ -381,42 +395,42 @@ fn bool oracle_checked(long left, long right, OracleOpcode code, long* result) {
     return false;
 }
 
-fn bool oracle_division(OracleOp op, long[] regs, DString* errors, int line) {
-    long left = regs[op.left];
-    long right = op.literal_rhs ? op.literal : regs[op.right];
+fn bool oracle_division(OracleOp op, long[] values, DString* errors, int line) {
+    long left = values[op.left];
+    long right = op.literal_rhs ? op.literal : values[op.right];
     if (right == 0 || (left == ORACLE_I64_MIN && right == -1)) {
         oracle_coverage.division_faults++;
         errors.appendf("FAULT line %d: division\n", line);
         return true;
     }
-    regs[op.dst] = op.code == OracleOpcode.DIV ? left / right : left % right;
+    values[op.dst] = op.code == OracleOpcode.DIV ? left / right : left % right;
     return false;
 }
 
-fn bool oracle_shift(OracleOp op, long[] regs, DString* errors, int line) {
-    long right = op.literal_rhs ? op.literal : regs[op.right];
+fn bool oracle_shift(OracleOp op, long[] values, DString* errors, int line) {
+    long right = op.literal_rhs ? op.literal : values[op.right];
     if (right < 0 || right >= 64) {
         oracle_coverage.shift_faults++;
         errors.appendf("FAULT line %d: shift\n", line);
         return true;
     }
     uint shift = (uint)right;
-    long left = regs[op.left];
+    long left = values[op.left];
     if (op.code == OracleOpcode.SHL) {
-        regs[op.dst] = oracle_from_bits((ulong)left << shift);
+        values[op.dst] = oracle_from_bits((ulong)left << shift);
         return false;
     }
     ulong raw = (ulong)left >> shift;
     if (op.code == OracleOpcode.SHR && left < 0 && shift > 0) {
         raw |= ~(ulong)0 << (64 - shift);
     }
-    regs[op.dst] = oracle_from_bits(raw);
+    values[op.dst] = oracle_from_bits(raw);
     return false;
 }
 
-fn bool oracle_view(OracleOp op, long[] regs, OracleMed[] meds, DString* errors, int line) {
-    long offset = op.literal_rhs ? op.literal : regs[op.right];
-    long length = op.view_length_immediate ? op.view_length : regs[op.target];
+fn bool oracle_view(OracleOp op, long[] values, OracleMed[] meds, DString* errors, int line) {
+    long offset = op.literal_rhs ? op.literal : values[op.right];
+    long length = op.view_length_immediate ? op.view_length : values[op.target];
     OracleMed source = meds[op.left];
     meds[op.med].valid = false;
     if (!source.valid || offset < 0 || length < 0 || (ulong)offset > source.size
@@ -435,10 +449,10 @@ fn bool oracle_view(OracleOp op, long[] regs, OracleMed[] meds, DString* errors,
     return false;
 }
 
-fn bool oracle_memory(OracleOp op, long[] regs, OracleMed[] meds, char[] cells,
+fn bool oracle_memory(OracleOp op, long[] values, OracleMed[] meds, char[] cells,
         DString* errors, int line) {
     OracleMed med = meds[op.med];
-    long offset = regs[op.right];
+    long offset = values[op.right];
     if (!med.valid || offset < 0 || (ulong)offset > med.size
             || 8 > med.size - (ulong)offset) {
         oracle_coverage.bounds_faults++;
@@ -448,41 +462,41 @@ fn bool oracle_memory(OracleOp op, long[] regs, OracleMed[] meds, char[] cells,
     ulong physical = med.offset + (ulong)offset;
     assert(physical <= 56);
     if (op.code == OracleOpcode.LOAD) {
-        libc::memcpy(&regs[op.dst], &cells[(sz)physical], 8);
+        libc::memcpy(&values[op.dst], &cells[(sz)physical], 8);
     } else {
-        libc::memcpy(&cells[(sz)physical], &regs[op.left], 8);
+        libc::memcpy(&cells[(sz)physical], &values[op.left], 8);
     }
     return false;
 }
 
-fn bool oracle_apply(OracleOp op, long[] regs, DString* errors, int line) {
-    long left = regs[op.left];
-    long right = op.literal_rhs ? op.literal : regs[op.right];
+fn bool oracle_apply(OracleOp op, long[] values, DString* errors, int line) {
+    long left = values[op.left];
+    long right = op.literal_rhs ? op.literal : values[op.right];
     if (op.code == OracleOpcode.DIV || op.code == OracleOpcode.MOD) {
-        return oracle_division(op, regs, errors, line);
+        return oracle_division(op, values, errors, line);
     }
     if (op.code == OracleOpcode.SHL || op.code == OracleOpcode.SHR ||
             op.code == OracleOpcode.USHR) {
-        return oracle_shift(op, regs, errors, line);
+        return oracle_shift(op, values, errors, line);
     }
     if (op.code == OracleOpcode.SLT) {
-        regs[op.dst] = left < right ? 1 : 0;
+        values[op.dst] = left < right ? 1 : 0;
         return false;
     }
     if (op.code == OracleOpcode.AND) {
-        regs[op.dst] = left & right;
+        values[op.dst] = left & right;
         return false;
     }
     if (op.code == OracleOpcode.CADD || op.code == OracleOpcode.CSUB ||
             op.code == OracleOpcode.CMUL) {
-        if (oracle_checked(left, right, op.code, &regs[op.dst])) {
+        if (oracle_checked(left, right, op.code, &values[op.dst])) {
             oracle_coverage.checked_overflows++;
             errors.appendf("FAULT line %d: arithmetic overflow\n", line);
             return true;
         }
         return false;
     }
-    regs[op.dst] = oracle_wrap(left, right, op.code);
+    values[op.dst] = oracle_wrap(left, right, op.code);
     return false;
 }
 
@@ -496,7 +510,7 @@ fn OwnershipCase oracle_result(DString output, DString errors, int status) {
 }
 
 fn OwnershipCase oracle_reference(OracleProgram* program) {
-    long[16] regs = {};
+    long[16] values = {};
     char[64] cells = {};
     OracleMed[3] meds = {};
     meds[0] = { .size = 64, .valid = true };
@@ -507,16 +521,16 @@ fn OwnershipCase oracle_reference(OracleProgram* program) {
         steps++;
         OracleOp op = program.ops[pc];
         oracle_coverage.opcodes[(int)op.code]++;
-        int line = pc + 3;
+        int line = op.line;
         if (op.code == OracleOpcode.VIEW) {
-            if (oracle_view(op, regs[..], meds[..], &errors, line)) {
+            if (oracle_view(op, values[..], meds[..], &errors, line)) {
                 return oracle_result(output, errors, 1);
             }
             pc++;
             continue;
         }
         if (op.code == OracleOpcode.LOAD || op.code == OracleOpcode.STORE) {
-            if (oracle_memory(op, regs[..], meds[..], cells[..], &errors, line)) {
+            if (oracle_memory(op, values[..], meds[..], cells[..], &errors, line)) {
                 return oracle_result(output, errors, 1);
             }
             pc++;
@@ -525,39 +539,39 @@ fn OwnershipCase oracle_reference(OracleProgram* program) {
         if (op.code == OracleOpcode.RET) return oracle_result(output, errors, 0);
         switch (op.code) {
             case OracleOpcode.MOV_IMM:
-                regs[op.dst] = op.literal;
+                values[op.dst] = op.literal;
             case OracleOpcode.MOV_REG:
-                regs[op.dst] = regs[op.left];
+                values[op.dst] = values[op.left];
             case OracleOpcode.INC:
-                regs[op.dst] = oracle_wrap(regs[op.dst], 1, OracleOpcode.ADD);
+                values[op.dst] = oracle_wrap(values[op.dst], 1, OracleOpcode.ADD);
             case OracleOpcode.DEC:
-                regs[op.dst] = oracle_wrap(regs[op.dst], 1, OracleOpcode.SUB);
+                values[op.dst] = oracle_wrap(values[op.dst], 1, OracleOpcode.SUB);
             case OracleOpcode.CINC:
-                if (oracle_checked(regs[op.dst], 1, OracleOpcode.CADD, &regs[op.dst])) {
+                if (oracle_checked(values[op.dst], 1, OracleOpcode.CADD, &values[op.dst])) {
                     oracle_coverage.checked_overflows++;
                     errors.appendf("FAULT line %d: arithmetic overflow\n", line);
                     return oracle_result(output, errors, 1);
                 }
             case OracleOpcode.CDEC:
-                if (oracle_checked(regs[op.dst], 1, OracleOpcode.CSUB, &regs[op.dst])) {
+                if (oracle_checked(values[op.dst], 1, OracleOpcode.CSUB, &values[op.dst])) {
                     oracle_coverage.checked_overflows++;
                     errors.appendf("FAULT line %d: arithmetic overflow\n", line);
                     return oracle_result(output, errors, 1);
                 }
             case OracleOpcode.PRINT:
-                output.appendf("%d\n", regs[op.left]);
+                output.appendf("%d\n", values[op.left]);
             case OracleOpcode.BRZ:
-                bool taken = regs[op.left] == 0;
+                bool taken = values[op.left] == 0;
                 oracle_cover_branch(taken, op.target < pc);
                 if (taken) pc = op.target;
             case OracleOpcode.BRNZ:
-                bool taken = regs[op.left] != 0;
+                bool taken = values[op.left] != 0;
                 oracle_cover_branch(taken, op.target < pc);
                 if (taken) pc = op.target;
             case OracleOpcode.LABEL:
                 break;
             default:
-                if (oracle_apply(op, regs[..], &errors, line)) {
+                if (oracle_apply(op, values[..], &errors, line)) {
                     return oracle_result(output, errors, 1);
                 }
         }
@@ -567,8 +581,9 @@ fn OwnershipCase oracle_reference(OracleProgram* program) {
 }
 
 fn bool oracle_program_fails(OracleProgram* program) {
+    String source = oracle_source(program);
     OwnershipCase expected = oracle_reference(program);
-    expected.source = oracle_source(program);
+    expected.source = source;
     int? result = oracle_view_mutation
         ? run_ownership_view_mutation(expected, "oracle-view-mutation.rza")
         : run_ownership_case(expected, "oracle-shrink.rza", false);

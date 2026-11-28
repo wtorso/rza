@@ -1,42 +1,42 @@
-mov.i64 %r0, -9223372036854775808
-div.i64 %r1, %r0, 2
-print %r1
-mod.i64 %r1, %r0, 3
-print %r1
-div.i64 %r1, %r0, -2
-print %r1
-mod.i64 %r1, %r0, -2
-print %r1
-mov.i64 %r0, -9223372036854775807
-div.i64 %r1, %r0, 2
-print %r1
-mod.i64 %r1, %r0, 2
-print %r1
-mov.u64 %r0, 18446744073709551615
-div.u64 %r1, %r0, 2
-print %r1
-mod.u64 %r1, %r0, 2
-print %r1
-mov.i64 %r0, 0x8000000000000000
-shl.i64 %r1, %r0, 0
-print %r1
-shl.i64 %r1, %r0, 1
-print %r1
-shr.i64 %r1, %r0, 0
-print %r1
-shr.i64 %r1, %r0, 63
-print %r1
-ushr.i64 %r1, %r0, 63
-print %r1
-mov.u64 %r0, 0x8000000000000000
-shl.u64 %r1, %r0, 1
-print %r1
-ushr.u64 %r1, %r0, 63
-print %r1
-mov.u64 %r0, 0xffffffffffffffff
-ushr.u64 %r1, %r0, 3
-print %r1
-mov.i64 %r0, 0x7fffffffffffffff
-shl.i64 %r1, %r0, 1
-print %r1
+mov.i64 _mr0, -9223372036854775808
+div.i64 _mr1, _mr0, 2
+print _mr1
+mod.i64 _mr1_1, _mr0, 3
+print _mr1_1
+div.i64 _mr1_2, _mr0, -2
+print _mr1_2
+mod.i64 _mr1_3, _mr0, -2
+print _mr1_3
+mov.i64 _mr0_1, -9223372036854775807
+div.i64 _mr1_4, _mr0_1, 2
+print _mr1_4
+mod.i64 _mr1_5, _mr0_1, 2
+print _mr1_5
+mov.u64 _mr0_2, 18446744073709551615
+div.u64 _mr1_6, _mr0_2, 2
+print _mr1_6
+mod.u64 _mr1_7, _mr0_2, 2
+print _mr1_7
+mov.i64 _mr0_3, 0x8000000000000000
+shl.i64 _mr1_8, _mr0_3, 0
+print _mr1_8
+shl.i64 _mr1_9, _mr0_3, 1
+print _mr1_9
+shr.i64 _mr1_10, _mr0_3, 0
+print _mr1_10
+shr.i64 _mr1_11, _mr0_3, 63
+print _mr1_11
+ushr.i64 _mr1_12, _mr0_3, 63
+print _mr1_12
+mov.u64 _mr0_4, 0x8000000000000000
+shl.u64 _mr1_13, _mr0_4, 1
+print _mr1_13
+ushr.u64 _mr1_14, _mr0_4, 63
+print _mr1_14
+mov.u64 _mr0_5, 0xffffffffffffffff
+ushr.u64 _mr1_15, _mr0_5, 3
+print _mr1_15
+mov.i64 _mr0_6, 0x7fffffffffffffff
+shl.i64 _mr1_16, _mr0_6, 1
+print _mr1_16
 ret

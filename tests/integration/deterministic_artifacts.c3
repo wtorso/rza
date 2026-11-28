@@ -14,21 +14,21 @@ char[1024 * 1024] artifact_source_buf;
 const String ARTIFACT_SOURCE = "cav main, field\n"
     "res x, main, 8\n"
     "med x_m, x, main\n"
-    "mov %r0, 42\n"
-    "store [x_m + 0], %r0\n"
-    "load %r1, [x_m + 0]\n"
-    "print %r1\n"
+    "mov input, 42\n"
+    "store [x_m + 0], input\n"
+    "load result, [x_m + 0]\n"
+    "print result\n"
     "decay main\n"
     "ret\n";
 
 const String TYPED_ARTIFACT_SOURCE = "layout Entry: key:i64, value:i64\n"
     "res entries, field, Entry[2]\nmed entries_m, entries, field\n"
-    "mov %r0, 1\nstore [entries_m + %r0].value, %r0\n"
-    "load %r1, [entries_m + 0].key\nprint %r1\nret\n";
+    "mov index, 1\nstore [entries_m + index].value, index\n"
+    "load result, [entries_m + 0].key\nprint result\nret\n";
 
 const String VIEW_ARTIFACT_SOURCE = "res raw, field, 16\nmed raw_m, raw, field\n"
-    "mov %r0, 8\nview dynamic_m, raw_m, 0, %r0\n"
-    "load %r1, [dynamic_m + 0]\nprint %r1\nret\n";
+    "mov length, 8\nview dynamic_m, raw_m, 0, length\n"
+    "load result, [dynamic_m + 0]\nprint result\nret\n";
 
 fn String? emit_artifact(String source, String output) {
     String[] command = { compiler_path(), source, "--emit-c", "-o", output };
@@ -119,7 +119,7 @@ fn int? check_paths_and_indexed() {
     String second_c = emit_artifact("tests/fixtures/core/indexed.rza",
         temp_path("indexed-second.c"))!;
     if (!expect(first_c == second_c, "indexed emit is not deterministic")) return 1;
-    if (!expect(first_c.contains("if ((uint64_t)v2 > 56) {") &&
+    if (!expect(first_c.contains("if ((uint64_t)v11 > 56) {") &&
             !first_c.contains("rez_cell_bounds("), "constant raw cell bounds")) return 1;
     String casc_c = emit_artifact("tests/fixtures/core/bounds_casc_dynamic.rza",
         temp_path("bounds-casc.c"))!;
@@ -170,7 +170,7 @@ fn int? check_crc_dispatch_artifact() {
         temp_path("crc-dispatch.c"))!;
     if (!expect(generated.contains("static bool p_checksum_crc0_portable(void)") &&
             generated.contains("static bool p_checksum_crc0_sse42(void)") &&
-            generated.contains("rez_crc32c_u64_x86(v0"),
+            generated.contains("rez_crc32c_u64_x86(v3"),
             "CRC procedure has portable and hardware variants")) return 1;
     return 0;
 }
@@ -234,12 +234,12 @@ fn int? check_fault_helper_artifact() {
         temp_path("async-cold-helpers.c"))!;
     if (!expect(asynchronous.contains("rez3asm_fault(RZA_FAULT_ARENA, 1, \"cell\", \"x\");") &&
             asynchronous.contains("rez3asm_fault(RZA_FAULT_FRAME, 0,") &&
-            asynchronous.contains("rez3asm_fault(RZA_FAULT_ASYNC_PENDING, 5,") &&
-            asynchronous.contains("rez3asm_fault(RZA_FAULT_ARENA, 5, \"out\", \"out\");") &&
-            asynchronous.contains("rez3asm_fault(RZA_FAULT_ASYNC_QUEUE, 5,") &&
-            asynchronous.contains("rez3asm_abort(5, \"bump\", \"x_m\");") &&
-            !asynchronous.contains("fprintf(stderr, \"FAULT line 5:") &&
-            !asynchronous.contains("fprintf(stderr, \"ABORT line 5:"),
+            asynchronous.contains("rez3asm_fault(RZA_FAULT_ASYNC_PENDING, 6,") &&
+            asynchronous.contains("rez3asm_fault(RZA_FAULT_ARENA, 6, \"out\", \"out\");") &&
+            asynchronous.contains("rez3asm_fault(RZA_FAULT_ASYNC_QUEUE, 6,") &&
+            asynchronous.contains("rez3asm_abort(6, \"bump\", \"x_m\");") &&
+            !asynchronous.contains("fprintf(stderr, \"FAULT line 6:") &&
+            !asynchronous.contains("fprintf(stderr, \"ABORT line 6:"),
             "async ownership and queue diagnostics use cold helpers")) return 1;
     String library = emit_lib_artifact("tests/fixtures/library/lib_result.rza",
         temp_path("controlled-library.c"))!;
@@ -332,10 +332,10 @@ fn String artifact_body(String text) {
 
 fn int? check_numeric8_artifact() {
     DString source = dstring::temp("cav main, field\nres raw, main, 2\n"
-        "med raw_m, raw, main\nmov.i8 %r0, 0x80\nstore.i8 [raw_m + 0], %r0\n"
-        "load.i8 %r1, [raw_m + 0]\nadd.i8 %r1, %r1, 1\n"
-        "mov.u8 %r2, 2\ncadd.u8 %r2, %r2, 3\ndiv.i8 %r3, %r1, 2\n"
-        "shl.u8 %r4, %r2, 1\nprint %r3\nret\n");
+        "med raw_m, raw, main\nmov.i8 input, 0x80\nstore.i8 [raw_m + 0], input\n"
+        "load.i8 loaded, [raw_m + 0]\nadd.i8 next, loaded, 1\n"
+        "mov.u8 two, 2\ncadd.u8 sum, two, 3\ndiv.i8 quotient, next, 2\n"
+        "shl.u8 shifted, sum, 1\nprint quotient\nret\n");
     path::mkdir(path::tnew(temp_path("numeric8-first"))!, true)!;
     path::mkdir(path::tnew(temp_path("numeric8-second"))!, true)!;
     String first_source = temp_path("numeric8-first/input.rza");
@@ -355,11 +355,11 @@ fn int? check_numeric8_artifact() {
         if (!expect(first.contains(needle), "numeric8 artifact semantic helper")) return 1;
     }
     String legacy_source = "res raw, field, 2\nmed raw_m, raw, field\n"
-        "mov %r0, 255\nstoreb [raw_m + 0], %r0\nloadb %r1, [raw_m + 0]\n"
-        "print %r1\nret\n";
+        "mov input, 255\nstoreb [raw_m + 0], input\nloadb loaded, [raw_m + 0]\n"
+        "print loaded\nret\n";
     String typed_source = "res raw, field, 2\nmed raw_m, raw, field\n"
-        "mov %r0, 255\nstore.u8 [raw_m + 0], %r0\nload.u8 %r1, [raw_m + 0]\n"
-        "print %r1\nret\n";
+        "mov input, 255\nstore.u8 [raw_m + 0], input\nload.u8 loaded, [raw_m + 0]\n"
+        "print loaded\nret\n";
     write_file(temp_path("legacy-byte.rza"), legacy_source)!;
     String legacy = emit_artifact(temp_path("legacy-byte.rza"), temp_path("legacy-byte.c"))!;
     write_file(temp_path("typed-byte.rza"), typed_source)!;
@@ -372,10 +372,10 @@ fn int? check_numeric8_artifact() {
 
 fn int? check_numeric16_artifact() {
     DString source = dstring::temp("cav main, field\nres raw, main, 4\n"
-        "med raw_m, raw, main\nmov.i16 %r0, 0x8000\nstore.i16 [raw_m + 1], %r0\n"
-        "load.i16 %r1, [raw_m + 1]\nadd.i16 %r1, %r1, 1\n"
-        "mov.u16 %r2, 2\ncadd.u16 %r2, %r2, 3\ndiv.i16 %r3, %r1, 2\n"
-        "shl.u16 %r4, %r2, 1\nprint %r3\nret\n");
+        "med raw_m, raw, main\nmov.i16 input, 0x8000\nstore.i16 [raw_m + 1], input\n"
+        "load.i16 loaded, [raw_m + 1]\nadd.i16 next, loaded, 1\n"
+        "mov.u16 two, 2\ncadd.u16 sum, two, 3\ndiv.i16 quotient, next, 2\n"
+        "shl.u16 shifted, sum, 1\nprint quotient\nret\n");
     path::mkdir(path::tnew(temp_path("numeric16-first"))!, true)!;
     path::mkdir(path::tnew(temp_path("numeric16-second"))!, true)!;
     String first_source = temp_path("numeric16-first/input.rza");
@@ -401,10 +401,10 @@ fn int? check_numeric16_artifact() {
 
 fn int? check_numeric32_artifact() {
     DString source = dstring::temp("cav main, field\nres raw, main, 8\n"
-        "med raw_m, raw, main\nmov.i32 %r0, 0x80000000\nstore.i32 [raw_m + 1], %r0\n"
-        "load.i32 %r1, [raw_m + 1]\nadd.i32 %r1, %r1, 1\n"
-        "mov.u32 %r2, 2\ncadd.u32 %r2, %r2, 3\ndiv.i32 %r3, %r1, 2\n"
-        "shl.u32 %r4, %r2, 1\nprint %r3\nret\n");
+        "med raw_m, raw, main\nmov.i32 input, 0x80000000\nstore.i32 [raw_m + 1], input\n"
+        "load.i32 loaded, [raw_m + 1]\nadd.i32 next, loaded, 1\n"
+        "mov.u32 two, 2\ncadd.u32 sum, two, 3\ndiv.i32 quotient, next, 2\n"
+        "shl.u32 shifted, sum, 1\nprint quotient\nret\n");
     path::mkdir(path::tnew(temp_path("numeric32-first"))!, true)!;
     path::mkdir(path::tnew(temp_path("numeric32-second"))!, true)!;
     String first_source = temp_path("numeric32-first/input.rza");
@@ -437,10 +437,10 @@ fn int? check_numeric32_artifact() {
 
 fn int? check_numeric64_artifact() {
     DString source = dstring::temp("cav main, field\nres raw, main, 16\n"
-        "med raw_m, raw, main\nmov.u64 %r0, 0xffffffffffffffff\nstore.u64 [raw_m + 1], %r0\n"
-        "load.u64 %r1, [raw_m + 1]\nadd.i64 %r1, %r1, 1\n"
-        "mov.u64 %r2, 2\ncadd.u64 %r2, %r2, 3\ndiv.i64 %r3, %r1, 2\n"
-        "shl.u64 %r4, %r2, 1\nprint %r3\nret\n");
+        "med raw_m, raw, main\nmov.u64 input, 0xffffffffffffffff\nstore.u64 [raw_m + 1], input\n"
+        "load.u64 loaded, [raw_m + 1]\nadd.i64 next, loaded, 1\n"
+        "mov.u64 two, 2\ncadd.u64 sum, two, 3\ndiv.i64 quotient, next, 2\n"
+        "shl.u64 shifted, sum, 1\nprint quotient\nret\n");
     path::mkdir(path::tnew(temp_path("numeric64-first"))!, true)!;
     path::mkdir(path::tnew(temp_path("numeric64-second"))!, true)!;
     String first_source = temp_path("numeric64-first/input.rza");
@@ -556,9 +556,9 @@ fn int? check_numeric64_fault_abi() {
 
 const String FLOAT_MEMORY_SOURCE = "res data, field, 32\n"
     "med data_m, data, field\nproc canonical(data_m: rw):\n"
-    "    mov %r0, -1\n    mov.f32 %r1, %r0\n    store [data_m + 0], %r1\n"
-    "    mov.f32 %r2, 0x3f800000\n    store.f32 [data_m + 8], %r2\n"
-    "    mov.f64 %r3, 0x3ff0000000000000\n    store.f64 [data_m + 16], %r3\n"
+    "    mov input, -1\n    mov.f32 single, input\n    store [data_m + 0], single\n"
+    "    mov.f32 other, 0x3f800000\n    store.f32 [data_m + 8], other\n"
+    "    mov.f64 double, 0x3ff0000000000000\n    store.f64 [data_m + 16], double\n"
     "    ret\n";
 
 const String FLOAT_MEMORY_HOST = "\nstatic int float_memory_fail(const char *name) {\n"
@@ -756,18 +756,18 @@ fn int? check_float_fault_artifacts() {
     if (check_float_fault_case(invalid)! != 0) return 1;
     if (check_float_fault_case(asynchronous)! != 0) return 1;
     String lower_path = temp_path("float-cvt-lower.rza");
-    write_file(lower_path, "mov.f32 %r0, 0xc3010000\ncvt.i8.f32 %r1, %r0\nret\n")!;
+    write_file(lower_path, "mov.f32 input, 0xc3010000\ncvt.i8.f32 result, input\nret\n")!;
     FloatFaultCase lower = { .name = "float-cvt-lower", .source = lower_path, .line = 2 };
     if (check_float_fault_case(lower)! != 0) return 1;
     String upper_path = temp_path("float-cvt-upper.rza");
-    write_file(upper_path, "mov.f32 %r0, 0x5f800000\ncvt.u64.f32 %r1, %r0\nret\n")!;
+    write_file(upper_path, "mov.f32 input, 0x5f800000\ncvt.u64.f32 result, input\nret\n")!;
     FloatFaultCase upper = { .name = "float-cvt-upper", .source = upper_path, .line = 2 };
     if (check_float_fault_case(upper)! != 0) return 1;
     String[] names = { "float-cvt-next32", "float-cvt-next64", "float-cvt-next64-f64" };
     String[] sources = {
-        "mov.f32 %r0, 0xcf000001\ncvt.i32.f32 %r1, %r0\nret\n",
-        "mov.f32 %r0, 0xdf000001\ncvt.i64.f32 %r1, %r0\nret\n",
-        "mov.f64 %r0, 0xc3e0000000000001\ncvt.i64.f64 %r1, %r0\nret\n",
+        "mov.f32 first, 0xcf000001\ncvt.i32.f32 second, first\nret\n",
+        "mov.f32 third, 0xdf000001\ncvt.i64.f32 fourth, third\nret\n",
+        "mov.f64 fifth, 0xc3e0000000000001\ncvt.i64.f64 sixth, fifth\nret\n",
     };
     for (usz i = 0; i < names.len; i++) {
         String source = temp_path(string::tformat("%s.rza", names[i]));
@@ -800,7 +800,7 @@ fn int? check_float_fault_mutations() {
     if (check_float_fault_mutation(upper, "value >= 0x1p64f", "value > 0x1p64f",
             "", "", "upper")! != 0) return 1;
     if (check_float_fault_mutation(invalid, "", "", "if (rez_f32_to_i32(",
-            "if (false && rez_f32_to_i32(", "guard")! != 0) return 1;
+            "if (v1 && rez_f32_to_i32(", "guard")! != 0) return 1;
     io::printn("FLOAT_CONVERSION_FAULTS OK (11 programs)");
     return 0;
 }
@@ -844,11 +844,11 @@ fn int? check_float_rhs_mutation(String source_text, String name) {
 }
 
 fn int? check_float_rhs_mutations() {
-    if (check_float_rhs_mutation("mov.f32 %r0, 0x3f800000\n"
-            "add.f32 %r2, %r0, 0x40000000\nprint %r2\nret\n",
+    if (check_float_rhs_mutation("mov.f32 input, 0x3f800000\n"
+            "add.f32 result, input, 0x40000000\nprint result\nret\n",
             "float-rhs-immediate")! != 0) return 1;
-    if (check_float_rhs_mutation("mov.f32 %r0, 0x3f800000\n"
-            "mov.f32 %r1, 0x40000000\nadd.f32 %r2, %r0, %r1\nprint %r2\nret\n",
+    if (check_float_rhs_mutation("mov.f32 first, 0x3f800000\n"
+            "mov.f32 second, 0x40000000\nadd.f32 result, first, second\nprint result\nret\n",
             "float-rhs-register")! != 0) return 1;
     io::printn("FLOAT_RHS_MUTATIONS OK (4 programs)");
     return 0;

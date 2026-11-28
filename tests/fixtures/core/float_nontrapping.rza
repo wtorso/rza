@@ -1,49 +1,49 @@
-mov.f32 %r0, 0x3f800000
-mov.f32 %r1, 0x00000000
-div.f32 %r2, %r0, %r1
-print %r2
-mov.f32 %r1, 0x80000000
-div.f32 %r2, %r0, %r1
-print %r2
-mov.f32 %r0, 0x00000000
-mov.f32 %r1, 0x00000000
-div.f32 %r2, %r0, %r1
-fne.f32 %r3, %r2, %r2
-print %r3
-feq.f32 %r3, %r2, %r2
-print %r3
-mov.f32 %r0, 0x7f800000
-div.f32 %r2, %r0, %r0
-fne.f32 %r3, %r2, %r2
-print %r3
-feq.f32 %r3, %r2, %r2
-print %r3
-mov.f32 %r0, 0x00000001
-mov.f32 %r1, 0x40000000
-div.f32 %r2, %r0, %r1
-print %r2
-mov.f64 %r0, 0x3ff0000000000000
-mov.f64 %r1, 0x0000000000000000
-div.f64 %r2, %r0, %r1
-print %r2
-mov.f64 %r1, 0x8000000000000000
-div.f64 %r2, %r0, %r1
-print %r2
-mov.f64 %r0, 0x0000000000000000
-mov.f64 %r1, 0x0000000000000000
-div.f64 %r2, %r0, %r1
-fne.f64 %r3, %r2, %r2
-print %r3
-feq.f64 %r3, %r2, %r2
-print %r3
-mov.f64 %r0, 0x7ff0000000000000
-div.f64 %r2, %r0, %r0
-fne.f64 %r3, %r2, %r2
-print %r3
-feq.f64 %r3, %r2, %r2
-print %r3
-mov.f64 %r0, 0x0000000000000001
-mov.f64 %r1, 0x4000000000000000
-div.f64 %r2, %r0, %r1
-print %r2
+mov.f32 _mr0, 0x3f800000
+mov.f32 _mr1, 0x00000000
+div.f32 _mr2, _mr0, _mr1
+print _mr2
+mov.f32 _mr1_1, 0x80000000
+div.f32 _mr2_1, _mr0, _mr1_1
+print _mr2_1
+mov.f32 _mr0_1, 0x00000000
+mov.f32 _mr1_2, 0x00000000
+div.f32 _mr2_2, _mr0_1, _mr1_2
+fne.f32 _mr3, _mr2_2, _mr2_2
+print _mr3
+feq.f32 _mr3_1, _mr2_2, _mr2_2
+print _mr3_1
+mov.f32 _mr0_2, 0x7f800000
+div.f32 _mr2_3, _mr0_2, _mr0_2
+fne.f32 _mr3_2, _mr2_3, _mr2_3
+print _mr3_2
+feq.f32 _mr3_3, _mr2_3, _mr2_3
+print _mr3_3
+mov.f32 _mr0_3, 0x00000001
+mov.f32 _mr1_3, 0x40000000
+div.f32 _mr2_4, _mr0_3, _mr1_3
+print _mr2_4
+mov.f64 _mr0_4, 0x3ff0000000000000
+mov.f64 _mr1_4, 0x0000000000000000
+div.f64 _mr2_5, _mr0_4, _mr1_4
+print _mr2_5
+mov.f64 _mr1_5, 0x8000000000000000
+div.f64 _mr2_6, _mr0_4, _mr1_5
+print _mr2_6
+mov.f64 _mr0_5, 0x0000000000000000
+mov.f64 _mr1_6, 0x0000000000000000
+div.f64 _mr2_7, _mr0_5, _mr1_6
+fne.f64 _mr3_4, _mr2_7, _mr2_7
+print _mr3_4
+feq.f64 _mr3_5, _mr2_7, _mr2_7
+print _mr3_5
+mov.f64 _mr0_6, 0x7ff0000000000000
+div.f64 _mr2_8, _mr0_6, _mr0_6
+fne.f64 _mr3_6, _mr2_8, _mr2_8
+print _mr3_6
+feq.f64 _mr3_7, _mr2_8, _mr2_8
+print _mr3_7
+mov.f64 _mr0_7, 0x0000000000000001
+mov.f64 _mr1_7, 0x4000000000000000
+div.f64 _mr2_9, _mr0_7, _mr1_7
+print _mr2_9
 ret

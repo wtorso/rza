@@ -1,2 +1,2 @@
-cvt.i32.i64 %r0, %r1
+cvt.i32.i64 output, input
 ret

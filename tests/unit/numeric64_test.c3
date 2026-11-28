@@ -81,7 +81,7 @@ fn void numeric64_literal_diagnostics() @test {
 fn void numeric64_unsigned_negative_zero_is_rejected() @test {
     numeric64_literal_error("-0", ScalarType.U64, "immediate out of u64 range: -0");
     numeric64_literal_error("-00", ScalarType.U64, "immediate out of u64 range: -00");
-    start_invalid_layout("mov.u64 %r0, -0\n");
+    start_invalid_layout("mov.u64 value, -0\n");
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].msg == "immediate out of u64 range: -0");
     assert(instrs.len() == 0);
@@ -90,8 +90,8 @@ fn void numeric64_unsigned_negative_zero_is_rejected() @test {
 
 fn void numeric64_instruction_types_reach_checker() @test {
     prepare_checker("layout Pair: tag:u8, word:i64, guard:u16, tail:u64\n"
-        "res pair, field, Pair\nmed pair_m, pair, field\nmov.i64 %r0, -0x1\n"
-        "load.i64 %r1, [pair_m + 0].word\nstore.i64 [pair_m + 0].word, %r1\n");
+        "res pair, field, Pair\nmed pair_m, pair, field\nmov.i64 input, -0x1\n"
+        "load.i64 loaded, [pair_m + 0].word\nstore.i64 [pair_m + 0].word, loaded\n");
     assert(layouts[0].size_bytes == 32 && layouts[0].alignment_bytes == 8);
     assert(layout_fields[0].offset_bytes == 0 && layout_fields[0].scalar_type == ScalarType.U8);
     assert(layout_fields[1].offset_bytes == 8 && layout_fields[1].scalar_type == ScalarType.I64);
@@ -165,7 +165,7 @@ fn void numeric64_reject_in_context(String token, int context) {
             line = 4;
         case 3:
             source = cat({ "res raw, field, 8\nmed raw_m, raw, field\n",
-                "acasc c: raw_m -> out\n", token, "\nendc\nawait %r0\nret\n" });
+                "acasc c: raw_m -> out\n", token, "\nendc\nawait completed\nret\n" });
             line = 4;
         default:
             unreachable();

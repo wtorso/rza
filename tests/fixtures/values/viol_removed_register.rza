@@ -1,2 +1,2 @@
-mov %r16, 1
+mov %r0, 1
 ret

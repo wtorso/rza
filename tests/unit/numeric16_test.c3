@@ -72,7 +72,7 @@ fn void numeric16_literal_diagnostics() @test {
 fn void numeric16_unsigned_negative_zero_is_rejected() @test {
     numeric16_literal_error("-0", ScalarType.U16, "immediate out of u16 range: -0");
     numeric16_literal_error("-00", ScalarType.U16, "immediate out of u16 range: -00");
-    start_invalid_layout("mov.u16 %r0, -0\n");
+    start_invalid_layout("mov.u16 value, -0\n");
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].msg == "immediate out of u16 range: -0");
     assert(instrs.len() == 0);
@@ -81,8 +81,8 @@ fn void numeric16_unsigned_negative_zero_is_rejected() @test {
 
 fn void numeric16_instruction_types_reach_checker() @test {
     prepare_checker("layout Pair: tag:u8, half:i16, word:i64\n"
-        "res pair, field, Pair\nmed pair_m, pair, field\nmov.i16 %r0, 0xffff\n"
-        "load.i16 %r1, [pair_m + 0].half\nstore.i16 [pair_m + 0].half, %r1\n");
+        "res pair, field, Pair\nmed pair_m, pair, field\nmov.i16 input, 0xffff\n"
+        "load.i16 loaded, [pair_m + 0].half\nstore.i16 [pair_m + 0].half, loaded\n");
     assert(layouts[0].size_bytes == 16 && layouts[0].alignment_bytes == 8);
     assert(layout_fields[0].offset_bytes == 0 && layout_fields[0].scalar_type == ScalarType.U8);
     assert(layout_fields[1].offset_bytes == 2 && layout_fields[1].scalar_type == ScalarType.I16);
@@ -153,7 +153,7 @@ fn void numeric16_reject_in_context(String token, int context) {
             line = 4;
         case 3:
             source = cat({ "res raw, field, 8\nmed raw_m, raw, field\n",
-                "acasc c: raw_m -> out\n", token, "\nendc\nawait %r0\nret\n" });
+                "acasc c: raw_m -> out\n", token, "\nendc\nawait completed\nret\n" });
             line = 4;
         default:
             unreachable();

@@ -53,9 +53,9 @@ generate_procs() {
                     printf "proc work%d:\n", i
                 }
                 if (i > 0) printf "    call work%d\n", i - 1
-                print "    load %r0, [state_m + 0]"
-                print "    add %r0, %r0, 1"
-                print "    store [state_m + 0], %r0"
+                print "    load current, [state_m + 0]"
+                print "    add next, current, 1"
+                print "    store [state_m + 0], next"
                 print "    ret"
             }
             print "ret"
@@ -71,11 +71,11 @@ generate_async() {
             print "med state_m, state, field"
             for (i = 0; i < count; i++) {
                 printf "acasc task%d: state_m -> out%d\n", i, i
-                print "    load %r0, [state_m + 0]"
+                print "    load current, [state_m + 0]"
                 print "endc"
                 printf "med out%d_m, out%d, field\n", i, i
             }
-            print "await %r0"
+            print "await completed"
             print "ret"
         }
     ' >"$output"

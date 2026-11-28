@@ -1,9 +1,9 @@
 proc work:
-    mov %r0, 0x3837363534333231
-    mov %r1, 0xffffffff
-    crc32c %r1, %r1, %r0
-    xor %r1, %r1, 0xffffffff
-    print %r1
+    mov _mr0, 0x3837363534333231
+    mov _mr1, 0xffffffff
+    crc32c _mr1_1, _mr1, _mr0
+    xor _mr1_2, _mr1_1, 0xffffffff
+    print _mr1_2
     ret
 proc work_portable:
     ret

@@ -27,8 +27,8 @@ struct OracleCoverage {
     ulong proc_local_stores;
     ulong proc_arena_faults;
     ulong proc_dead_after_ret;
-    uint proc_entry_regs;
-    uint proc_restore_regs;
+    uint proc_entry_values;
+    uint proc_restore_values;
     ulong casc_sync_successes;
     ulong casc_sync_aborts;
     ulong casc_async_enqueues;
@@ -44,8 +44,8 @@ struct OracleCoverage {
     ulong casc_out_dead;
     ulong casc_empty_awaits;
     ulong[10] cascade_cases;
-    uint casc_snapshot_regs;
-    uint casc_caller_regs;
+    uint casc_snapshot_values;
+    uint casc_caller_values;
     ulong casc_ret_drains;
     ulong casc_reenqueue_clears;
 }
@@ -113,8 +113,8 @@ fn bool proc_oracle_coverage_ok() {
             "proc oracle needs arena exhaustion")) return false;
     if (!expect(oracle_coverage.proc_dead_after_ret > 0,
             "proc oracle needs dead-after-return faults")) return false;
-    if (!expect(oracle_coverage.proc_entry_regs == 0xFFFF &&
-            oracle_coverage.proc_restore_regs == 0xFFFF,
+    if (!expect(oracle_coverage.proc_entry_values == 0xFFFF &&
+            oracle_coverage.proc_restore_values == 0xFFFF,
             "proc oracle needs all sixteen entry and restored registers")) return false;
     return true;
 }
@@ -139,8 +139,8 @@ fn bool cascade_oracle_coverage_ok() {
             "cascade oracle needs live and unpublished outputs")) return false;
     if (!expect(oracle_coverage.casc_empty_awaits > 0,
             "cascade oracle needs an empty await")) return false;
-    if (!expect(oracle_coverage.casc_snapshot_regs == 0xFFFF &&
-            oracle_coverage.casc_caller_regs == 0xFFFB,
+    if (!expect(oracle_coverage.casc_snapshot_values == 0xFFFF &&
+            oracle_coverage.casc_caller_values == 0xFFFB,
             "cascade oracle needs async snapshot and caller registers")) return false;
     if (!expect(oracle_coverage.casc_ret_drains > 0 &&
             oracle_coverage.casc_reenqueue_clears > 0,
@@ -171,7 +171,7 @@ fn void oracle_coverage_print() {
         oracle_coverage.proc_local_loads, oracle_coverage.proc_local_stores,
         oracle_coverage.proc_arena_faults, oracle_coverage.proc_dead_after_ret);
     io::printfn("ORACLE_PROC_REGISTERS entry=%d restore=%d",
-        oracle_coverage.proc_entry_regs, oracle_coverage.proc_restore_regs);
+        oracle_coverage.proc_entry_values, oracle_coverage.proc_restore_values);
     io::printfn("ORACLE_CASC sync=%d sync_abort=%d enqueue=%d async=%d abort=%d",
         oracle_coverage.casc_sync_successes, oracle_coverage.casc_sync_aborts,
         oracle_coverage.casc_async_enqueues, oracle_coverage.casc_async_successes,
@@ -185,7 +185,7 @@ fn void oracle_coverage_print() {
         oracle_coverage.casc_out_alive, oracle_coverage.casc_out_dead,
         oracle_coverage.casc_empty_awaits);
     io::printfn("ORACLE_CASC_REGISTERS snapshot=%d caller=%d ret_drain=%d reenqueue=%d",
-        oracle_coverage.casc_snapshot_regs, oracle_coverage.casc_caller_regs,
+        oracle_coverage.casc_snapshot_values, oracle_coverage.casc_caller_values,
         oracle_coverage.casc_ret_drains, oracle_coverage.casc_reenqueue_clears);
 }
 

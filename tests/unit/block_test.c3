@@ -81,7 +81,7 @@ fn void procedure_entry_has_fresh_name_resolution() @test {
         "ret\nprint shared\n");
     ValueId top = instrs[0].a;
     ValueId local = instrs[1].a;
-    assert(top >= 16 && local > top);
+    assert(top == 0 && local > top);
     assert(values[top].block == 0);
     assert(values[local].block == procs[0].block);
     assert(value_find("shared", 0) == top);

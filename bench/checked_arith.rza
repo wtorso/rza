@@ -4,25 +4,26 @@ med state_m, state, field
 med config_m, config, field
 
 proc workload:
-    mov %r0, 0
-    load %r1, [state_m + 0]
-    load %r2, [config_m + 0]
-checked_loop:
-    slt %r3, %r0, 1024
-    brz %r3, checked_done
-    cadd %r1, %r1, %r2
-    csub %r1, %r1, %r2
-    cmul %r1, %r1, %r2
-    cinc %r1
-    cdec %r1
-    inc %r0
-    jmp checked_loop
-checked_done:
-    store [state_m + 0], %r1
+    mov _mr0, 0
+    load _mr1, [state_m + 0]
+    load _mr2, [config_m + 0]
+jmp checked_loop(_mr0, _mr1, _mr2)
+checked_loop(_mr0_1, _mr1_1, _mr2_1):
+    slt _mr3, _mr0_1, 1024
+    brz _mr3, checked_done(_mr0_1, _mr1_1)
+    cadd _mr1_2, _mr1_1, _mr2_1
+    csub _mr1_3, _mr1_2, _mr2_1
+    cmul _mr1_4, _mr1_3, _mr2_1
+    cinc _mr1_5, _mr1_4
+    cdec _mr1_6, _mr1_5
+    inc _mr0_2, _mr0_1
+    jmp checked_loop(_mr0_2, _mr1_6, _mr2_1)
+checked_done(_mr0_3, _mr1_7):
+    store [state_m + 0], _mr1_7
     ret
 
-mov %r0, 0
-store [state_m + 0], %r0
-mov %r0, 1
-store [config_m + 0], %r0
+mov _mr0, 0
+store [state_m + 0], _mr0
+mov _mr0_1, 1
+store [config_m + 0], _mr0_1
 ret

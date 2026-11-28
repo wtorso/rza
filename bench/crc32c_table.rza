@@ -10,42 +10,46 @@ med crc_m, crc, field
 
 proc checksum:
     casc table_batch: input_m,table_m,crc_m -> output[checksum]
-        mov %r0, 0xffffffff
-        mov %r1, 0
-        mov %r2, 4096
-    crc_byte:
-        brz %r2, crc_done
-        loadb %r3, [input_m + %r1].value
-        xor %r0, %r0, %r3
-        and %r4, %r0, 255
-        load %r5, [table_m + %r4].value
-        ushr %r0, %r0, 8
-        xor %r0, %r0, %r5
-        inc %r1
-        dec %r2
-        jmp crc_byte
-    crc_done:
-        xor %r0, %r0, 0xffffffff
-        store [crc_m + 0], %r0
+        mov initial_crc, 0xffffffff
+        mov initial_index, 0
+        mov initial_remaining, 4096
+        jmp crc_byte(initial_crc, initial_index, initial_remaining)
+    crc_byte(crc_value, byte_index, remaining):
+        brz remaining, crc_done(crc_value)
+        loadb input_byte, [input_m + byte_index].value
+        xor crc_input, crc_value, input_byte
+        and table_index, crc_input, 255
+        load table_value, [table_m + table_index].value
+        ushr shifted, crc_input, 8
+        xor next_crc, shifted, table_value
+        inc next_index, byte_index
+        dec next_remaining, remaining
+        jmp crc_byte(next_crc, next_index, next_remaining)
+    crc_done(final_crc):
+        xor result, final_crc, 0xffffffff
+        store [crc_m + 0], result
     endc
     ret
 
-mov %r0, 0
-table_entry:
-    slt %r7, %r0, 256
-    brz %r7, table_ready
-    mov %r1, %r0
-    mov %r2, 8
-table_bit:
-    and %r3, %r1, 1
-    ushr %r1, %r1, 1
-    brz %r3, table_next
-    xor %r1, %r1, 0x82f63b78
-table_next:
-    dec %r2
-    brnz %r2, table_bit
-    store [table_m + %r0].value, %r1
-    inc %r0
-    jmp table_entry
-table_ready:
-ret
+mov initial_entry, 0
+jmp table_entry(initial_entry)
+table_entry(entry_index):
+    slt more_entries, entry_index, 256
+    brz more_entries, table_ready()
+    mov entry_value, entry_index
+    mov bit_count, 8
+    jmp table_bit(entry_index, entry_value, bit_count)
+table_bit(table_index, bit_value, bits_left):
+    and low_bit, bit_value, 1
+    ushr shifted_value, bit_value, 1
+    brz low_bit, table_next(table_index, shifted_value, bits_left)
+    xor mixed_value, shifted_value, 0x82f63b78
+    jmp table_next(table_index, mixed_value, bits_left)
+table_next(next_table_index, next_bit_value, next_bit_count):
+    dec following_bit_count, next_bit_count
+    brnz following_bit_count, table_bit(next_table_index, next_bit_value, following_bit_count)
+    store [table_m + next_table_index].value, next_bit_value
+    inc following_table_index, next_table_index
+    jmp table_entry(following_table_index)
+table_ready():
+    ret

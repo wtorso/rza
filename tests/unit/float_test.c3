@@ -82,9 +82,11 @@ fn void float_literals_reject_sign_decimal_and_wrong_width() @test {
 fn void float_layout_and_checker_use_exact_types() @test {
     prepare_checker("layout Pair: tag:u8, single:f32, guard:u16, word:f64, tail:f32\n"
         "res pair, field, Pair\nmed pair_m, pair, field\n"
-        "mov.f32 %r0, 0x3f800000\nmov.f64 %r1, 0x3ff0000000000000\n"
-        "load.f32 %r2, [pair_m + 0].single\nstore.f32 [pair_m + 0].tail, %r2\n"
-        "load.f64 %r3, [pair_m + 0].word\nstore.f64 [pair_m + 0].word, %r3\n");
+        "mov.f32 single, 0x3f800000\nmov.f64 double, 0x3ff0000000000000\n"
+        "load.f32 loaded_single, [pair_m + 0].single\n"
+        "store.f32 [pair_m + 0].tail, loaded_single\n"
+        "load.f64 loaded_double, [pair_m + 0].word\n"
+        "store.f64 [pair_m + 0].word, loaded_double\n");
     assert(layouts[0].size_bytes == 32 && layouts[0].alignment_bytes == 8);
     assert(layout_fields[0].offset_bytes == 0);
     assert(layout_fields[1].offset_bytes == 4);
@@ -116,10 +118,10 @@ fn void float_conversion_descriptors_resolve_as_a_closed_matrix() @test {
         assert(resolved.op == desc.op && resolved.typed && resolved.cascade_ok);
         assert(resolved.scalar_type == desc.destination);
         assert(resolved.source_type == desc.source);
-        prepare_checker(cat({desc.source_name, " %r0, %r1\n"}));
-        assert(instrs.len() == 1 && instrs[0].op == desc.op);
-        assert(instrs[0].scalar_type == desc.destination);
-        assert(instrs[0].source_type == desc.source);
+        prepare_checker(cat({"mov input, 0\n", desc.source_name, " output, input\n"}));
+        assert(instrs.len() == 2 && instrs[1].op == desc.op);
+        assert(instrs[1].scalar_type == desc.destination);
+        assert(instrs[1].source_type == desc.source);
         free_checker();
     }
     String[] invalid = {

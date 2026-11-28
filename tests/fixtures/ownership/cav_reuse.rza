@@ -1,11 +1,12 @@
-mov %r1, 3
-loop:
+mov initial, 3
+jmp loop(initial)
+loop(counter):
 cav f, field
 res x, f, 8
 med x_m, x, f
-load %r0, [x_m + 0]
-print %r0                  ; 0: каждый enter после decay даёт свежую нулевую арену
+load current, [x_m + 0]
+print current             ; 0: каждый enter после decay даёт свежую нулевую арену
 decay f
-dec %r1
-brnz %r1, loop
+dec following, counter
+brnz following, loop(following)
 ret

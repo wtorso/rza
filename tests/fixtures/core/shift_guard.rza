@@ -1,18 +1,18 @@
 ; Guard before shift: prefix 64 selects the all-ones IPv4 sentinel, as upstream.
-mov %r0, 64
-mov %r1, 32
-slt %r2, %r1, %r0
-brnz %r2, ipv6
-sub %r3, %r1, %r0
-mov %r4, 1
-shl %r4, %r4, %r3
-dec %r4
-xor %r4, %r4, -1
-and %r4, %r4, 4294967295
-print %r4
+mov _mr0, 64
+mov _mr1, 32
+slt _mr2, _mr1, _mr0
+brnz _mr2, ipv6
+sub _mr3, _mr1, _mr0
+mov _mr4, 1
+shl _mr4_1, _mr4, _mr3
+dec _mr4_2, _mr4_1
+xor _mr4_3, _mr4_2, -1
+and _mr4_4, _mr4_3, 4294967295
+print _mr4_4
 jmp done
 ipv6:
-mov %r4, 4294967295
-print %r4                  ; 2^32-1: subnet mask is not applicable to IPv6.
+mov _mr4_5, 4294967295
+print _mr4_5 ; 2^32-1: subnet mask is not applicable to IPv6.
 done:
 ret

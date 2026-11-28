@@ -5,19 +5,19 @@ med state_m, state, field
 med completed_m, completed, field
 
 proc reset:
-    mov %r0, 0
-    store [state_m + 0], %r0
-    store [completed_m + 0], %r0
+    mov _mr0, 0
+    store [state_m + 0], _mr0
+    store [completed_m + 0], _mr0
     ret
 
 proc work:
     acasc bump: state_m -> out
-        load %r0, [state_m + 0]
-        inc %r0
-        store [state_m + 0], %r0
+        load _mr0, [state_m + 0]
+        inc _mr0_1, _mr0
+        store [state_m + 0], _mr0_1
     endc
     med out_m, out, field
-    await %r0
-    store [completed_m + 0], %r0
+    await _mr0_2
+    store [completed_m + 0], _mr0_2
     ret
 ret

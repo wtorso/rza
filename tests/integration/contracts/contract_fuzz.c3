@@ -101,21 +101,21 @@ fn void contract_emit_memory(DString* source, ContractProcedure* procedure, int 
     String med = contract_med_name(procedure.med);
     switch (procedure.op) {
         case ContractOpKind.LOAD:
-            source.appendf("    load %%r1, [%s + 0]\n", med);
+            source.appendf("    load result, [%s + 0]\n", med);
         case ContractOpKind.LOADB:
-            source.appendf("    loadb %%r1, [%s + 0]\n", med);
+            source.appendf("    loadb result, [%s + 0]\n", med);
         case ContractOpKind.STORE:
-            source.appendf("    mov %%r0, 42\n    store [%s + 0], %%r0\n", med);
+            source.appendf("    mov value, 42\n    store [%s + 0], value\n", med);
         case ContractOpKind.STOREB:
-            source.appendf("    mov %%r0, 42\n    storeb [%s + 0], %%r0\n", med);
+            source.appendf("    mov value, 42\n    storeb [%s + 0], value\n", med);
         case ContractOpKind.PROBE:
             source.appendf("    probe %s\n", med);
         case ContractOpKind.VIEW_READ:
             source.appendf("    view p%d_m, %s, 0, 8\n", proc, med);
-            source.appendf("    load %%r1, [p%d_m + 0]\n", proc);
+            source.appendf("    load result, [p%d_m + 0]\n", proc);
         case ContractOpKind.VIEW_WRITE:
             source.appendf("    view p%d_m, %s, 0, 8\n", proc, med);
-            source.appendf("    mov %%r0, 42\n    store [p%d_m + 0], %%r0\n", proc);
+            source.appendf("    mov value, 42\n    store [p%d_m + 0], value\n", proc);
         default: unreachable();
     }
 }
@@ -130,9 +130,9 @@ fn void contract_emit_cascade(DString* source, ContractProcedure* procedure, int
         source.appendf("    casc c%d: %s -> out[p%d]\n", proc, med, proc);
     }
     if (contract_op_writes(procedure.op)) {
-        source.appendf("        mov %%r0, 42\n        store [%s + 0], %%r0\n", med);
+        source.appendf("        mov value, 42\n        store [%s + 0], value\n", med);
     } else {
-        source.appendf("        load %%r1, [%s + 0]\n", med);
+        source.appendf("        load result, [%s + 0]\n", med);
     }
     source.append("    endc\n");
 }
@@ -141,9 +141,9 @@ fn void contract_emit_operation(DString* source, ContractProcedure* procedure, i
     switch (procedure.op) {
         case ContractOpKind.NONE: break;
         case ContractOpKind.GLOBAL_READ:
-            source.append("    load %r1, [global_m + 0]\n");
+            source.append("    load result, [global_m + 0]\n");
         case ContractOpKind.GLOBAL_WRITE:
-            source.append("    mov %r0, 42\n    store [global_m + 0], %r0\n");
+            source.append("    mov value, 42\n    store [global_m + 0], value\n");
         case ContractOpKind.CASC_READ: case ContractOpKind.CASC_WRITE:
         case ContractOpKind.ACASC_READ: case ContractOpKind.ACASC_WRITE:
             contract_emit_cascade(source, procedure, proc);
@@ -174,9 +174,9 @@ fn String contract_source(ContractWorld* world) {
     for (int proc = 0; proc < CONTRACT_PROC_COUNT; proc++) {
         contract_emit_proc(&source, &world.procs[proc], proc);
     }
-    source.append("mov %r0, 42\nstore [input_m + 0], %r0\n"
-        "store [result_m + 0], %r0\ncall p2\n"
-        "load %r1, [result_m + 0]\nprint %r1\nret\n");
+    source.append("mov value, 42\nstore [input_m + 0], value\n"
+        "store [result_m + 0], value\ncall p2\n"
+        "load result, [result_m + 0]\nprint result\nret\n");
     return source.str_view();
 }
 

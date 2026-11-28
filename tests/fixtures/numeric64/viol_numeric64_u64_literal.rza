@@ -1,2 +1,2 @@
-mov.u64 %r0, -0
+mov.u64 _mr0, -0
 ret

@@ -12,170 +12,164 @@ med result_m, result, field
 
 proc process(input_m: ro, control_m: ro, slots_m: rw, result_m: rw):
     casc stream: input_m,control_m,slots_m,result_m -> output[process]
-        mov %r0, 0
-        mov %r1, 0
-        mov %r2, 0
-        mov %r3, 0
-        mov %r4, 0
-        mov %r5, 0
-        mov %r6, 0
-        mov %r7, 0
-        mov %r8, 0
-        mov %r9, 0
-        mov %r10, 0
-        load %r14, [control_m + 0].input_len
-    parse_loop:
-        slt %r12, %r0, %r14
-        brz %r12, drain
-        sub %r12, %r14, %r0
-        slt %r13, %r12, 4
-        brz %r13, header
-        cinc %r4
-        jmp drain
-    header:
-        loadb %r12, [input_m + %r0]
-        sub %r12, %r12, 165
-        brz %r12, sync_ok
-        cinc %r2
-        cinc %r0
-        jmp parse_loop
-    sync_ok:
-        add %r15, %r0, 1
-        loadb %r11, [input_m + %r15]
-        slt %r12, %r11, 9
-        brnz %r12, length_ok
-        cinc %r2
-        cinc %r0
-        jmp parse_loop
-    length_ok:
-        add %r15, %r11, 8
-        cadd %r12, %r0, %r15
-        slt %r13, %r14, %r12
-        brz %r13, frame_complete
-        cinc %r4
-        jmp drain
-    frame_complete:
-        mov %r0, %r12
-        sub %r12, %r0, %r11
-        sub %r12, %r12, 6
-        loadb %r12, [input_m + %r12]
-        sub %r13, %r12, %r10
-        mov %r10, %r12
-        cinc %r10
-        and %r10, %r10, 255
-        brz %r13, sequence_ok
-        cinc %r2
-    sequence_ok:
-        sub %r12, %r0, %r11
-        sub %r12, %r12, 5
-        loadb %r12, [input_m + %r12]
-        brz %r12, flags_ok
-        cinc %r2
-        jmp parse_loop
-    flags_ok:
-        cadd %r6, %r6, %r11
-        slt %r12, %r6, 1025
-        brnz %r12, quota_ok
-        cinc %r5
-        jmp drain
-    quota_ok:
-        sub %r15, %r0, %r11
-        sub %r15, %r15, 4
-        view payload_m, input_m, %r15, %r11
-        mov %r15, 0
-        mov %r12, 8
-        sub %r12, %r11, %r12
-        brz %r12, full_word
-    short_word:
-        brz %r11, word_ready
-        mov %r12, %r11
-    short_loop:
-        brz %r12, word_ready
-        dec %r12
-        loadb %r13, [payload_m + %r12]
-        shl %r15, %r15, 8
-        or %r15, %r15, %r13
-        jmp short_loop
-    full_word:
-        load %r15, [payload_m + 0]
-    word_ready:
-        sub %r12, %r0, 4
-        loadb %r12, [input_m + %r12]
-        mov %r13, %r12
-        sub %r12, %r0, 3
-        loadb %r12, [input_m + %r12]
-        shl %r12, %r12, 8
-        or %r13, %r13, %r12
-        sub %r12, %r0, 2
-        loadb %r12, [input_m + %r12]
-        shl %r12, %r12, 16
-        or %r13, %r13, %r12
-        sub %r12, %r0, 1
-        loadb %r12, [input_m + %r12]
-        shl %r12, %r12, 24
-        or %r13, %r13, %r12
-        mov %r12, 0xffffffff
-        crc32c %r12, %r12, %r15
-        xor %r12, %r12, 0xffffffff
-        sub %r12, %r12, %r13
-        brz %r12, crc_ok
-        cinc %r2
-        jmp parse_loop
-    crc_ok:
-        cinc %r1
-        slt %r12, %r7, 4
-        brz %r12, ring_full
-        add %r12, %r8, %r7
-        and %r12, %r12, 3
-        mov %r13, %r15
-        store [slots_m + %r12].value, %r13
-        cinc %r7
-        jmp after_push
-    ring_full:
-        cinc %r3
-    after_push:
-        mod %r12, %r1, 3
-        brz %r12, pop_one
-        jmp parse_loop
-    pop_one:
-        brz %r7, parse_loop
-        load %r13, [slots_m + %r8].value
-        mov %r12, 0xffffffff
-        crc32c %r12, %r12, %r13
-        xor %r12, %r12, 0xffffffff
-        add %r9, %r9, %r12
-        cinc %r8
-        and %r8, %r8, 3
-        cdec %r7
-        jmp parse_loop
-    drain:
-        brz %r7, finish
-        load %r13, [slots_m + %r8].value
-        mov %r12, 0xffffffff
-        crc32c %r12, %r12, %r13
-        xor %r12, %r12, 0xffffffff
-        add %r9, %r9, %r12
-        cinc %r8
-        and %r8, %r8, 3
-        cdec %r7
-        jmp drain
-    finish:
-        mov %r12, 1000
-        mul %r12, %r1, %r12
-        add %r9, %r9, %r12
-        mov %r12, 1000000
-        mul %r12, %r2, %r12
-        add %r9, %r9, %r12
-        mov %r12, 1000000000
-        mul %r12, %r3, %r12
-        add %r9, %r9, %r12
-        mov %r12, 1000000000000
-        mul %r12, %r4, %r12
-        add %r9, %r9, %r12
-        mov %r12, 1000000000000000
-        mul %r12, %r5, %r12
-        add %r9, %r9, %r12
-        store [result_m + 0], %r9
+        mov zero, 0
+        load input_len, [control_m + 0].input_len
+        jmp parse(zero, zero, zero, zero, zero, zero,zero, zero, zero, zero, zero)
+    parse(pos, ok, err, full, low, quota, bytes, count, read, sum, seq):
+        slt more, pos, input_len
+        brz more, drain(ok, err, full, low, quota, count, read, sum)
+        sub remaining, input_len, pos
+        slt header_ready, remaining, 4
+        brz header_ready, header()
+        cinc next_low, low
+        jmp drain(ok, err, full, next_low, quota, count, read, sum)
+    header():
+        loadb sync, [input_m + pos]
+        sub sync_diff, sync, 165
+        brz sync_diff, sync_ok()
+        cinc sync_err, err
+        cinc sync_pos, pos
+        jmp parse(sync_pos, ok, sync_err, full, low, quota,bytes, count, read, sum, seq)
+    sync_ok():
+        add length_pos, pos, 1
+        loadb frame_len, [input_m + length_pos]
+        slt length_valid, frame_len, 9
+        brnz length_valid, length_ok()
+        cinc length_err, err
+        cinc length_pos_next, pos
+        jmp parse(length_pos_next, ok, length_err, full, low, quota,bytes, count, read, sum, seq)
+    length_ok():
+        add frame_size, frame_len, 8
+        cadd frame_end, pos, frame_size
+        slt beyond, input_len, frame_end
+        brz beyond, frame_complete()
+        cinc frame_low, low
+        jmp drain(ok, err, full, frame_low, quota, count, read, sum)
+    frame_complete():
+        mov npos, frame_end
+        sub sequence_pos, npos, frame_len
+        sub sequence_addr, sequence_pos, 6
+        loadb observed_seq, [input_m + sequence_addr]
+        sub sequence_diff, observed_seq, seq
+        cinc sequence_inc, observed_seq
+        and nseq, sequence_inc, 255
+        brz sequence_diff, sequence_ok(err)
+        cinc sequence_err, err
+        jmp sequence_ok(sequence_err)
+    sequence_ok(seq_err):
+        sub flags_pos, npos, frame_len
+        sub flags_addr, flags_pos, 5
+        loadb flags, [input_m + flags_addr]
+        brz flags, flags_ok()
+        cinc flags_err, seq_err
+        jmp parse(npos, ok, flags_err, full, low, quota,bytes, count, read, sum, nseq)
+    flags_ok():
+        cadd nbytes, bytes, frame_len
+        slt quota_valid, nbytes, 1025
+        brnz quota_valid, quota_ok()
+        cinc next_quota, quota
+        jmp drain(ok, seq_err, full, low, next_quota, count, read, sum)
+    quota_ok():
+        sub payload_pos, npos, frame_len
+        sub payload_addr, payload_pos, 4
+        view payload_m, input_m, payload_addr, frame_len
+        mov word_zero, 0
+        mov word_size, 8
+        sub short_by, frame_len, word_size
+        brz short_by, full_word()
+        jmp short_word()
+    short_word():
+        brz frame_len, word_ready(word_zero)
+        mov short_remaining, frame_len
+        jmp short_loop(short_remaining, word_zero)
+    short_loop(left, word):
+        brz left, word_ready(word)
+        dec next_left, left
+        loadb next_byte, [payload_m + next_left]
+        shl shifted_word, word, 8
+        or next_word, shifted_word, next_byte
+        jmp short_loop(next_left, next_word)
+    full_word():
+        load full_word_value, [payload_m + 0]
+        jmp word_ready(full_word_value)
+    word_ready(payload_word):
+        sub crc0_pos, npos, 4
+        loadb crc0, [input_m + crc0_pos]
+        mov expected_crc, crc0
+        sub crc1_pos, npos, 3
+        loadb crc1, [input_m + crc1_pos]
+        shl crc1_shifted, crc1, 8
+        or expected_crc1, expected_crc, crc1_shifted
+        sub crc2_pos, npos, 2
+        loadb crc2, [input_m + crc2_pos]
+        shl crc2_shifted, crc2, 16
+        or expected_crc2, expected_crc1, crc2_shifted
+        sub crc3_pos, npos, 1
+        loadb crc3, [input_m + crc3_pos]
+        shl crc3_shifted, crc3, 24
+        or expected_crc3, expected_crc2, crc3_shifted
+        mov crc_seed, 0xffffffff
+        crc32c actual_crc, crc_seed, payload_word
+        xor actual_mask, actual_crc, 0xffffffff
+        sub crc_diff, actual_mask, expected_crc3
+        brz crc_diff, crc_ok()
+        cinc crc_err, seq_err
+        jmp parse(npos, ok, crc_err, full, low, quota,nbytes, count, read, sum, nseq)
+    crc_ok():
+        cinc next_ok, ok
+        slt ring_has_room, count, 4
+        brz ring_has_room, ring_full(next_ok, full, count)
+        add slot_index, read, count
+        and wrapped_slot, slot_index, 3
+        store [slots_m + wrapped_slot].value, payload_word
+        cinc next_count, count
+        jmp after_push(next_ok, full, next_count)
+    ring_full(ring_ok, old_full, old_count):
+        cinc next_full, old_full
+        jmp after_push(ring_ok, next_full, old_count)
+    after_push(aok, afull, acnt):
+        mod pop_decision, aok, 3
+        brz pop_decision, pop_one()
+        jmp parse(npos, aok, seq_err, afull, low, quota, nbytes, acnt, read, sum, nseq)
+    pop_one():
+        brz acnt, parse(npos, aok, seq_err, afull, low, quota, nbytes, acnt, read, sum, nseq)
+        load pop_word, [slots_m + read].value
+        mov pop_crc_seed, 0xffffffff
+        crc32c pop_crc, pop_crc_seed, pop_word
+        xor pop_crc_mask, pop_crc, 0xffffffff
+        add nsum, sum, pop_crc_mask
+        cinc next_read, read
+        and wread, next_read, 3
+        cdec popped, acnt
+        jmp parse(npos, aok, seq_err, afull, low, quota, nbytes, popped, wread, nsum, nseq)
+    drain(d_ok, d_err, d_full, d_low, d_quota, d_count, d_read, d_sum):
+        brz d_count, finish(d_ok, d_err, d_full, d_low, d_quota, d_sum)
+        load drain_word, [slots_m + d_read].value
+        mov drain_crc_seed, 0xffffffff
+        crc32c drain_crc, drain_crc_seed, drain_word
+        xor drain_crc_mask, drain_crc, 0xffffffff
+        add dsum, d_sum, drain_crc_mask
+        cinc drain_next_read, d_read
+        and dwread, drain_next_read, 3
+        cdec dcount, d_count
+        jmp drain(d_ok, d_err, d_full, d_low, d_quota, dcount, dwread, dsum)
+    finish(f_ok, f_err, f_full, f_low, f_quota, f_sum):
+        mov thousand, 1000
+        mul ok_score, f_ok, thousand
+        add score_ok, f_sum, ok_score
+        mov million, 1000000
+        mul err_score, f_err, million
+        add score_err, score_ok, err_score
+        mov billion, 1000000000
+        mul full_score, f_full, billion
+        add score_full, score_err, full_score
+        mov trillion, 1000000000000
+        mul low_score, f_low, trillion
+        add score_low, score_full, low_score
+        mov quadrillion, 1000000000000000
+        mul quota_score, f_quota, quadrillion
+        add final_score, score_low, quota_score
+        store [result_m + 0], final_score
     endc
     ret
 ret

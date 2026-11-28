@@ -1,37 +1,37 @@
 res state, field, 8
 med state_m, state, field
-mov %r2, 0
-produce:
+mov initial, 0
+jmp produce(initial)
+produce(produce_counter):
 acasc produce: state_m -> produced
-    load %r0, [state_m + 0]
-    inc %r0
-    store [state_m + 0], %r0
+    load current, [state_m + 0]
+    inc next, current
+    store [state_m + 0], next
 endc
-await %r0
+await produced_count
 med produced_m, produced, field
-brz %r2, first_produce
-jmp after
-first_produce:
-inc %r2
-jmp job
-job:
+brz produce_counter, first_produce(produce_counter)
+jmp after()
+first_produce(first_counter):
+jmp job(produced_count)
+job(job_counter):
 acasc job: produced_m -> job_out
-    load %r0, [produced_m + 0]
+    load job_value, [produced_m + 0]
 endc
-slt %r3, %r2, 2
-brz %r3, second_job
-await %r0
+slt again, job_counter, 2
+brz again, second_job(job_counter)
+await job_completed
 med job_out_m, job_out, field
-mov %r4, 1
-mov %r5, 2
-view tail_m, job_out_m, %r4, %r5
+mov view_offset, 1
+mov view_length, 2
+view tail_m, job_out_m, view_offset, view_length
 view nested_m, tail_m, 1, 1
 probe tail_m
-inc %r2
-jmp job
-second_job:
-jmp produce
-after:
+inc next_job_counter, job_counter
+jmp job(next_job_counter)
+second_job(second_counter):
+jmp produce(second_counter)
+after():
 probe tail_m
 probe nested_m
 ret

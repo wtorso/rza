@@ -35,9 +35,9 @@ enum ProcOpcode : char {
 
 struct ProcOp {
     ProcOpcode code;
-    int dst;
-    int left;
-    int right;
+    ValueId dst;
+    ValueId left;
+    ValueId right;
     int target;
     int home;
     int line;
@@ -243,38 +243,51 @@ fn String proc_memory_name(ProcOp op, bool in_proc) {
     return string::tformat("p%d_m", op.home);
 }
 
-fn String proc_offset(ProcOp op) {
+fn String proc_offset(ProcOp op, ValueNames* names) {
     if (op.literal_rhs) return string::tformat("%d", op.literal);
-    return string::tformat("%%r%d", op.right);
+    return value_read(names, op.right);
 }
 
-fn void proc_emit_op(DString* source, ProcOp* op, int* line, bool in_proc) {
+fn void proc_emit_op(DString* source, ProcOp* op, int* line, bool in_proc,
+        ValueNames* names) {
+    String indent = in_proc ? "    " : "";
+    if (op.code == ProcOpcode.LABEL) {
+        value_names_jump(names, source, (int)op.literal, indent);
+        *line = *line + 1 + value_names_label(names, source, (int)op.literal, indent);
+        return;
+    }
     op.line = *line;
-    if (in_proc) source.append("    ");
+    source.append(indent);
     switch (op.code) {
         case ProcOpcode.MOV_IMM:
-            source.appendf("mov %%r%d, %d\n", op.dst, op.literal);
+            source.appendf("mov %s, %d\n", value_write(names, op.dst), op.literal);
         case ProcOpcode.MOV_REG:
-            source.appendf("mov %%r%d, %%r%d\n", op.dst, op.left);
+            String previous = value_read(names, op.left);
+            source.appendf("mov %s, %s\n", value_write(names, op.dst), previous);
         case ProcOpcode.ADD: case ProcOpcode.SUB: case ProcOpcode.MUL:
         case ProcOpcode.SLT: case ProcOpcode.AND:
-            String[] names = { "add", "sub", "mul", "slt", "and" };
+            String[] op_names = { "add", "sub", "mul", "slt", "and" };
+            String left = value_read(names, op.left);
             String rhs = op.literal_rhs ? string::tformat("%d", op.literal) :
-                string::tformat("%%r%d", op.right);
-            source.appendf("%s %%r%d, %%r%d, %s\n", names[(int)op.code - 2],
-                op.dst, op.left, rhs);
+                value_read(names, op.right);
+            source.appendf("%s %s, %s, %s\n", op_names[(int)op.code - 2],
+                value_write(names, op.dst), left, rhs);
         case ProcOpcode.LOAD:
-            source.appendf("load %%r%d, [%s + %s]\n", op.dst,
-                proc_memory_name(*op, in_proc), proc_offset(*op));
+            String offset = proc_offset(*op, names);
+            source.appendf("load %s, [%s + %s]\n", value_write(names, op.dst),
+                proc_memory_name(*op, in_proc), offset);
         case ProcOpcode.STORE:
-            source.appendf("store [%s + %s], %%r%d\n",
-                proc_memory_name(*op, in_proc), proc_offset(*op), op.left);
-        case ProcOpcode.PRINT: source.appendf("print %%r%d\n", op.left);
-        case ProcOpcode.INC: source.appendf("inc %%r%d\n", op.dst);
-        case ProcOpcode.DEC: source.appendf("dec %%r%d\n", op.dst);
-        case ProcOpcode.LABEL: source.appendf("l%d:\n", op.literal);
+            source.appendf("store [%s + %s], %s\n", proc_memory_name(*op, in_proc),
+                proc_offset(*op, names), value_read(names, op.left));
+        case ProcOpcode.PRINT: source.appendf("print %s\n", value_read(names, op.left));
+        case ProcOpcode.INC: case ProcOpcode.DEC:
+            String unary_previous = value_read(names, op.dst);
+            source.appendf("%s %s, %s\n", op.code == ProcOpcode.INC ? "inc" : "dec",
+                value_write(names, op.dst), unary_previous);
+        case ProcOpcode.LABEL:
+            unreachable();
         case ProcOpcode.BRNZ:
-            source.appendf("brnz %%r%d, l%d\n", op.left, op.target);
+            value_names_branch(names, source, "brnz", op.left, op.target, "");
         case ProcOpcode.CALL: source.appendf("call p%d\n", op.target);
         case ProcOpcode.RES:
             source.appendf("res p%d_cell, p%d, %d\n", op.home, op.home, op.dst);
@@ -285,13 +298,14 @@ fn void proc_emit_op(DString* source, ProcOp* op, int* line, bool in_proc) {
 }
 
 fn String proc_oracle_source_finish(ProcProgram* program, DString source, int line,
-        ProcFaultMode fault_mode) {
+        ProcFaultMode fault_mode, ValueNames* names) {
     if (fault_mode == ProcFaultMode.DEAD_AFTER_RET && program.proc_count > 0) {
         source.append("med p0_dead_m, p0_cell, field\n");
         line++;
     }
+    *names = {};
     for (int i = 0; i < program.top_len; i++) {
-        proc_emit_op(&source, &program.top[i], &line, false);
+        proc_emit_op(&source, &program.top[i], &line, false, names);
     }
     return source.str_view();
 }
@@ -299,14 +313,17 @@ fn String proc_oracle_source_finish(ProcProgram* program, DString source, int li
 fn String proc_oracle_source_full(ProcProgram* program, ProcFaultMode fault_mode) {
     DString source = dstring::temp("res cells, field, 64\nmed cells_m, cells, field\n");
     int line = 3;
+    ValueNames names;
     for (int pi = 0; pi < program.proc_count; pi++) {
         source.appendf("proc p%d:\n", pi);
         line++;
+        value_names_reset(&names, &source, "    ");
+        line += 16;
         for (int i = 0; i < program.procs[pi].len; i++) {
-            proc_emit_op(&source, &program.procs[pi].ops[i], &line, true);
+            proc_emit_op(&source, &program.procs[pi].ops[i], &line, true, &names);
         }
     }
-    return proc_oracle_source_finish(program, source, line, fault_mode);
+    return proc_oracle_source_finish(program, source, line, fault_mode, &names);
 }
 
 fn bool proc_oracle_world_fails(OracleWorld world) {

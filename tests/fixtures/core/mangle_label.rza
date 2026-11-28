@@ -3,13 +3,14 @@ cav  a, field
 res  x, a, 8
 med  x_m, x, a
 casc c1: x_m -> o1[a]
-    jmp x
-x:
+    jmp x()
+x():
 endc
-mov  %r0, 7
-jmp  c1_x
-mov  %r0, 0
-c1_x:
-print %r0          ; 7: jmp c1_x пропустил mov %r0, 0 — осталась константа
-                   ; первого mov
+mov  first, 7
+jmp  c1_x(first)
+mov  discarded, 0
+jmp  c1_x(discarded)
+c1_x(current):
+print current        ; 7: jmp c1_x пропустил mov discarded, 0 — осталась константа
+                     ; первого mov
 ret

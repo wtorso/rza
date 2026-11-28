@@ -1,2 +1,2 @@
-bitcast.f64.u32 %r0, %r1
+bitcast.f64.u32 output, input
 ret

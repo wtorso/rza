@@ -1,4 +1,4 @@
-; STRUCT: регистры — только %r0..%r15
-mov  %r16, 1        ; VIOLATION [STRUCT]: bad register (вне диапазона)
-mov  %rx, 2         ; VIOLATION [STRUCT]: bad register (не число)
+; STRUCT: физические регистры удалены; используйте именованные значения
+mov  value, 1
+mov  %rx, 2         ; VIOLATION [STRUCT]: physical register syntax was removed
 ret

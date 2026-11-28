@@ -1,4 +1,4 @@
-mov %r0, 8
-mov %r1, -1
-shr %r2, %r0, %r1
+mov _mr0, 8
+mov _mr1, -1
+shr _mr2, _mr0, _mr1
 ret

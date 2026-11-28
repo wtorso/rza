@@ -1,23 +1,23 @@
 res x, field, 8
 med x_m, x, field
-mov %r2, 2
-loop:
+mov initial, 2
+jmp loop(initial)
+loop(counter):
 acasc bump: x_m -> out
-    load %r0, [x_m + 0]
-    inc %r0
-    store [x_m + 0], %r0
+    load current, [x_m + 0]
+    inc next, current
+    store [x_m + 0], next
 endc
-await %r0
-slt %r3, %r2, 2
-brnz %r3, published
+await completed
+slt first, counter, 2
+brnz first, published()
 med out_m, out, field
-mov %r4, 4
-view tail_m, out_m, %r4, %r4
-published:
-mov %r0, 3
-loadb %r1, [tail_m + %r0]
-dec %r2
-brnz %r2, loop
-mov %r0, 4
-loadb %r1, [tail_m + %r0]
+mov view_offset, 4
+view tail_m, out_m, view_offset, view_offset
+published():
+loadb byte, [tail_m + 3]
+dec following, counter
+brnz following, loop(following)
+mov wide_offset, 4
+loadb wide_byte, [tail_m + wide_offset]
 ret

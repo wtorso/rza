@@ -1,7 +1,8 @@
-mov %r1, 2
-loop:
-cav f, field
-dec %r1
-brnz %r1, loop
+proc enter:
+    mov unused, 0
+    cav f, field
+    ret
+call enter
+call enter
 decay f
 ret

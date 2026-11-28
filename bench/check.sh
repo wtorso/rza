@@ -79,7 +79,8 @@ check_output() {
             ;;
     esac
     rza_run "$BUILD/$name" >"$BUILD/$name.out"
-    diff --unified "bench/$expected.expected" "$BUILD/$name.out"
+    tr --delete '\r' <"$BUILD/$name.out" >"$BUILD/$name.lf"
+    diff --unified "bench/$expected.expected" "$BUILD/$name.lf"
     echo "PASS $name"
 }
 
@@ -179,7 +180,7 @@ done
 # Changing only the key mask creates 1024 distinct requests. After 512 inserts
 # every slot is occupied; all implementations must return zero, not a key difference.
 sed -e '1i; Full-table variant: 1024 distinct keys; no free slot returns 0.' \
-    -e 's/and %r1, %r1, 255/and %r1, %r1, 1023/' bench/table.rza \
+    -e 's/and key_base, key_offset, 255/and key_base, key_offset, 1023/' bench/table.rza \
     >"$BUILD/table_full.rza"
 "$RZA_COMPILER" "$BUILD/table_full.rza" --emit-lib -o "$BUILD/table_full.rza.c"
 rza_cc "$BUILD/table_full.rza.c" bench/rza_table_host.c \

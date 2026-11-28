@@ -1,7 +1,7 @@
 cav main, field
 res x, main, 8
 med x_m, x, main
-mov %r0, 8
-mov %r1, 42
-store [x_m + %r0], %r1
+mov _mr0, 8
+mov _mr1, 42
+store [x_m + _mr0], _mr1
 ret

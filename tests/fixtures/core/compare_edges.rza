@@ -1,41 +1,45 @@
-mov %r0, 1
-shl %r0, %r0, 63            ; INT64_MIN
-mov %r1, 1
-shr %r2, %r0, 63
-shr %r3, %r1, 63
-sub %r3, %r2, %r3
-brnz %r3, min_diff
-sub %r2, %r0, %r1
-shr %r2, %r2, 63
-jmp min_cmp
-min_diff:
-min_cmp:
-brnz %r2, min_yes
-mov %r4, 0
-jmp min_done
-min_yes:
-mov %r4, 1
-min_done:
-print %r4                    ; 1: INT64_MIN < 1, знаки различаются
+mov min_left, 1
+shl min_shifted, min_left, 63       ; INT64_MIN
+mov min_right, 1
+shr min_left_sign, min_shifted, 63
+shr min_right_sign, min_right, 63
+sub min_sign_diff, min_left_sign, min_right_sign
+brnz min_sign_diff, min_diff(min_left_sign)
+sub min_difference, min_shifted, min_right
+shr min_comparison, min_difference, 63
+jmp min_cmp(min_comparison)
+min_diff(diff_condition):
+jmp min_cmp(diff_condition)
+min_cmp(cmp_condition):
+brnz cmp_condition, min_yes()
+mov min_no, 0
+jmp min_done(min_no)
+min_yes():
+mov min_yes_result, 1
+jmp min_done(min_yes_result)
+min_done(min_result):
+print min_result             ; 1: INT64_MIN < 1, знаки различаются
 
-mov %r0, -1
-mov %r1, 1
-shl %r1, %r1, 63
-dec %r1                      ; INT64_MAX
-shr %r2, %r0, 63
-shr %r3, %r1, 63
-sub %r3, %r2, %r3
-brnz %r3, max_diff
-sub %r2, %r0, %r1
-shr %r2, %r2, 63
-jmp max_cmp
-max_diff:
-max_cmp:
-brnz %r2, max_yes
-mov %r4, 0
-jmp max_done
-max_yes:
-mov %r4, 1
-max_done:
-print %r4                    ; 1: -1 < INT64_MAX, значит INT64_MAX > -1
+mov max_left, -1
+mov max_right, 1
+shl max_shifted, max_right, 63
+dec max_value, max_shifted          ; INT64_MAX
+shr max_left_sign, max_left, 63
+shr max_right_sign, max_value, 63
+sub max_sign_diff, max_left_sign, max_right_sign
+brnz max_sign_diff, max_diff(max_left_sign)
+sub max_difference, max_left, max_value
+shr max_comparison, max_difference, 63
+jmp max_cmp(max_comparison)
+max_diff(max_diff_condition):
+jmp max_cmp(max_diff_condition)
+max_cmp(max_cmp_condition):
+brnz max_cmp_condition, max_yes()
+mov max_no, 0
+jmp max_done(max_no)
+max_yes():
+mov max_yes_result, 1
+jmp max_done(max_yes_result)
+max_done(max_result):
+print max_result             ; 1: -1 < INT64_MAX, значит INT64_MAX > -1
 ret

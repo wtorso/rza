@@ -147,6 +147,23 @@ if [ -z "${RZA_COMPILER:-}" ]; then
 fi
 TR="$RZA_COMPILER"
 
+run_removed_register_scan() {
+    local matches
+    matches=$(git grep -n -E '%+r([0-9]+|%d)' -- src tests examples bench run_tests.sh \
+        ':(exclude)tests/fixtures/values/viol_removed_register.rza' \
+        ':(exclude)tests/migration/**' || true)
+    if [ -n "$matches" ]; then
+        bad removed_register_scan "unapproved physical register syntax"
+        printf '%s\n' "$matches"
+        return
+    fi
+    ok removed_register_scan
+}
+
+case "$TEST_GROUP" in
+    all|core) run_removed_register_scan ;;
+esac
+
 compare_text() {
     local expected=$1 actual=$2
     tr --delete '\r' <"$expected" >"$BUILD/expected.lf"
@@ -433,6 +450,7 @@ run_async_mutants() {
 
     if ! $TR tests/fixtures/async/view_async_out_widen.rza --emit-c -o "$base/view.c" ||
             ! sed -e 's/voff_m_tail_m,/0,/' -e 's/vlen_m_tail_m,/8,/' \
+                -e 's/vnext_off_m_tail_m,/0,/' -e 's/vnext_len_m_tail_m,/8,/' \
                 "$base/view.c" >"$base/widened.c" ||
             ! rza_cc "$base/widened.c" -o "$base/widened.exe"; then
         bad async_view_mutation "build failed"
@@ -517,7 +535,6 @@ run_c3_unit() {
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
             tests/unit/coptime_test.c3 tests/unit/emitter_value_test.c3 \
-            tests/migration/legacy_values.c3 tests/migration/legacy_values_test.c3 \
             tests/unit/lsp_navigation_test.c3 \
             tests/support/harness.c3 tests/support/function_length.c3 \
             tests/support/source_style.c3 tests/unit/source_style_test.c3 \
@@ -691,7 +708,7 @@ run_reference() {
         bad reference "unexpected raise violations"; cat "$BUILD/raise_old.ref.out"
         return
     fi
-    printf '%s\n' 'await %r0' >"$BUILD/await.ref.rz3"
+    printf '%s\n' 'await completed' >"$BUILD/await.ref.rz3"
     if ! rza_run "$BUILD/rez3check.exe" "$BUILD/await.ref.rz3" >"$BUILD/await.ref.out"; then
         bad reference "valid await rejected"; cat "$BUILD/await.ref.out"
         return
@@ -731,13 +748,13 @@ run_reference_invalid() {
         < <(printf '%s\n' 'frame A -' 'frame B A' 'cell X B' 'raise X A' \
             'link X_M X A' 'leave B' 'casc C X_M > OUT A') || return
     check_ref_reject ref_await_suffix STRUCT \
-        < <(printf '%s\n' 'await %r0junk') || return
+        < <(printf '%s\n' 'await completed junk') || return
     check_ref_reject ref_await_missing STRUCT \
         < <(printf '%s\n' 'await') || return
     check_ref_reject ref_await_extra STRUCT \
-        < <(printf '%s\n' 'await %r0 %r1') || return
+        < <(printf '%s\n' 'await first second') || return
     check_ref_reject ref_await_range STRUCT \
-        < <(printf '%s\n' 'await %r16') || return
+        < <(printf '%s\n' 'await %rx') || return
     ok reference_invalid
 }
 
@@ -815,7 +832,7 @@ DIR=tests/fixtures/async run_good async_proc_repeat
 DIR=tests/fixtures/async \
     run_abort async_proc_abort "ABORT line 10: cascade blocked: dead mediator out_m"
 DIR=tests/fixtures/async run_dead async_pending_out "FAULT line 12: dead mediator out_m"
-DIR=tests/fixtures/async run_dead async_repeat "FAULT line 5: async task bump already pending"
+DIR=tests/fixtures/async run_dead async_repeat "FAULT line 6: async task bump already pending"
 DIR=tests/fixtures/async run_dead async_queue_full "FAULT line 259: async queue full"
 DIR=tests/fixtures/async run_viol viol_async_home I3
 run_viol viol_await_operand STRUCT
@@ -1134,7 +1151,8 @@ run_viol viol_ret_casc I3
 run_viol viol_bad_name  STRUCT
 run_viol viol_bad_reg   STRUCT
 DIR=tests/fixtures/values run_viol viol_value_redefinition DUP
-DIR=tests/fixtures/values run_viol viol_removed_register STRUCT
+DIR=tests/fixtures/values \
+    run_viol viol_removed_register STRUCT tests/fixtures/values/viol_removed_register.stderr
 DIR=tests/fixtures/values run_viol viol_block_arity STRUCT
 DIR=tests/fixtures/values run_viol viol_implicit_fallthrough STRUCT
 DIR=tests/fixtures/values run_viol viol_cascade_escape SCOPE
@@ -1229,7 +1247,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=345
+EXPECTED_PASS=346
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1239,7 +1257,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=344; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=345; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

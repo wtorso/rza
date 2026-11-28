@@ -209,3 +209,66 @@ fn bool expect(bool condition, String message) {
     if (!condition) io::eprintfn("FAIL: %s", message);
     return condition;
 }
+
+alias ValueId = int;
+
+struct ValueNames {
+    int next;
+    String[16] current;
+}
+
+fn String value_read(ValueNames* names, int slot) {
+    assert(slot >= 0 && slot < 16 && names.current[slot].len > 0);
+    return names.current[slot];
+}
+
+fn String value_write(ValueNames* names, int slot) {
+    assert(slot >= 0 && slot < 16);
+    String name = string::tformat("v%d", names.next);
+    names.next++;
+    names.current[slot] = name;
+    return name;
+}
+
+fn void value_names_reset(ValueNames* names, DString* source, String indent) {
+    names.next = 0;
+    for (int slot = 0; slot < 16; slot++) {
+        source.appendf("%smov %s, 0\n", indent, value_write(names, slot));
+    }
+}
+
+fn void value_names_target(ValueNames* names, DString* source, int target) {
+    source.appendf("l%d(", target);
+    for (int slot = 0; slot < 16; slot++) {
+        if (slot > 0) source.append(", ");
+        source.append(value_read(names, slot));
+    }
+    source.append(")");
+}
+
+fn void value_names_jump(ValueNames* names, DString* source, int target, String indent) {
+    source.appendf("%sjmp ", indent);
+    value_names_target(names, source, target);
+    source.append("\n");
+}
+
+fn int value_names_label(ValueNames* names, DString* source, int target, String indent) {
+    for (int slot = 0; slot < 16; slot++) (void)value_write(names, slot);
+    source.append(indent);
+    value_names_target(names, source, target);
+    source.append(":\n");
+    for (int slot = 0; slot < 16; slot++) {
+        String value = value_read(names, slot);
+        String sink = string::tformat("u%d", names.next);
+        names.next++;
+        source.appendf("%sadd %s, %s, 1\n", indent, sink, value);
+    }
+    return 17;
+}
+
+fn void value_names_branch(ValueNames* names, DString* source, String op,
+        int slot, int target, String indent) {
+    source.appendf("%s%s %s, ", indent, op, value_read(names, slot));
+    value_names_target(names, source, target);
+    source.append("\n");
+}

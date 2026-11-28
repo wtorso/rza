@@ -1,3 +1,3 @@
-mov.i16 %r0, -32768
-div.i16 %r1, %r0, -1
+mov.i16 _mr0, -32768
+div.i16 _mr1, _mr0, -1
 ret

@@ -71,14 +71,15 @@ fn void numeric_immediates_preserve_signed_bit_patterns() @test {
     assert(immediate_bits_from_i64(min) == 0x8000000000000000);
 }
 
-fn void numeric_instruction_semantics_match_legacy_source() @test {
+fn void numeric_instruction_semantics_match_shared_source() @test {
     prepare_checker("res raw, field, 16\nmed raw_m, raw, field\n"
-        "mov %r0, -1\nmov %r1, %r0\n"
-        "load %r2, [raw_m + 0]\nloadb %r3, [raw_m + 1]\n"
-        "store [raw_m + 0], %r0\nstoreb [raw_m + 1], %r0\n"
-        "add %r0, %r1, 1\ncadd %r0, %r1, %r2\n"
-        "inc %r0\ndec %r0\ncinc %r0\ncdec %r0\n"
-        "slt %r4, %r0, %r1\ncrc32c %r5, %r0, %r1\n");
+        "mov input, -1\nmov copy, input\n"
+        "load first, [raw_m + 0]\nloadb second, [raw_m + 1]\n"
+        "store [raw_m + 0], input\nstoreb [raw_m + 1], input\n"
+        "add sum, copy, 1\ncadd checked, copy, first\n"
+        "inc next, input\ndec previous, next\n"
+        "cinc checked_next, previous\ncdec final, checked_next\n"
+        "slt comparison, final, copy\ncrc32c digest, final, copy\n");
     assert(instrs.len() == 16);
     assert(instrs[2].operand_kind == OperandKind.IMMEDIATE);
     assert(instrs[2].scalar_type == ScalarType.I64);
@@ -94,8 +95,8 @@ fn void numeric_instruction_semantics_match_legacy_source() @test {
     assert(instrs[8].operand_kind == OperandKind.IMMEDIATE);
     assert(instrs[9].alu_op == AluOp.CADD);
     assert(instrs[9].operand_kind == OperandKind.REGISTER);
-    assert(instrs[10].alu_op == AluOp.INC && instrs[10].op == Op.ALU1);
-    assert(instrs[11].alu_op == AluOp.DEC && instrs[11].op == Op.ALU1);
+    assert(instrs[10].alu_op == AluOp.ADD && instrs[10].op == Op.ALU3);
+    assert(instrs[11].alu_op == AluOp.SUB && instrs[11].op == Op.ALU3);
     assert(instrs[12].alu_op == AluOp.CADD && instrs[12].op == Op.ALU3);
     assert(instrs[12].immediate.bits == 1);
     assert(instrs[13].alu_op == AluOp.CSUB && instrs[13].op == Op.ALU3);
@@ -105,22 +106,23 @@ fn void numeric_instruction_semantics_match_legacy_source() @test {
 }
 
 fn void numeric_float_instruction_semantics_match_shared_source() @test {
-    prepare_checker("add.f32 %r0, %r1, %r2\nfeq.f64 %r3, %r0, %r1\n");
-    assert(instrs.len() == 2);
-    assert(instrs[0].op == Op.ALU3 && instrs[0].alu_op == AluOp.ADD);
-    assert(instrs[0].scalar_type == ScalarType.F32);
-    assert(instrs[0].source_type == ScalarType.NONE);
-    assert(instrs[1].op == Op.ALU3 && instrs[1].alu_op == AluOp.FEQ);
-    assert(instrs[1].scalar_type == ScalarType.F64);
+    prepare_checker("mov.f32 left, 0x3f800000\nmov.f32 right, 0x40000000\n"
+        "add.f32 sum, left, right\nfeq.f64 equal, left, right\n");
+    assert(instrs.len() == 4);
+    assert(instrs[2].op == Op.ALU3 && instrs[2].alu_op == AluOp.ADD);
+    assert(instrs[2].scalar_type == ScalarType.F32);
+    assert(instrs[2].source_type == ScalarType.NONE);
+    assert(instrs[3].op == Op.ALU3 && instrs[3].alu_op == AluOp.FEQ);
+    assert(instrs[3].scalar_type == ScalarType.F64);
     free_checker();
-    start_invalid_layout("mod.f32 %r0, %r1, %r2\n");
+    start_invalid_layout("mod.f32 output, left, right\n");
     assert(lsp_diags[0].msg == "unknown op mod.f32");
     free_checker();
 }
 
 fn void numeric_source_literal_kinds_and_views_are_preserved() @test {
-    prepare_checker("mov %r0, -9223372036854775808\nmov %r1, -0x1\n"
-        "mov %r2, 0xffffffffffffffff\ncinc %r0\n");
+    prepare_checker("mov input, -9223372036854775808\nmov negative, -0x1\n"
+        "mov bits, 0xffffffffffffffff\ncinc next, input\n");
     assert(instrs[0].immediate.bits == 0x8000000000000000);
     assert(instrs[0].immediate.literal_kind == LiteralKind.DECIMAL);
     assert(instrs[0].immediate.has_negative_sign);
@@ -135,8 +137,8 @@ fn void numeric_source_literal_kinds_and_views_are_preserved() @test {
     assert(immediate_i64(instrs[1].immediate) == -1);
     assert(immediate_i64(instrs[2].immediate) == -1);
     free_checker();
-    prepare_checker("res raw, field, 16\nmed raw_m, raw, field\n"
-        "view static_m, raw_m, 0x1, 8\nview dynamic_m, raw_m, %r0, 0x2\n");
+    prepare_checker("res raw, field, 16\nmed raw_m, raw, field\nmov input, 0\n"
+        "view static_m, raw_m, 0x1, 8\nview dynamic_m, raw_m, input, 0x2\n");
     assert(meds[1].view_offset.operand_kind == OperandKind.IMMEDIATE);
     assert(meds[1].view_offset.immediate.bits == 1);
     assert(meds[1].view_offset.immediate.literal_kind == LiteralKind.HEX_BITS);
@@ -178,6 +180,6 @@ fn void numeric_unknown_op_preserves_sync_cascade_diagnostic() @test {
 
 fn void numeric_unknown_op_preserves_async_cascade_diagnostic() @test {
     expect_layout_error("res raw, field, 8\nmed raw_m, raw, field\n"
-        "acasc c: raw_m -> out\nmystery\nendc\nawait %r0\nret\n", 4, "STRUCT",
+        "acasc c: raw_m -> out\nmystery\nendc\nawait completed\nret\n", 4, "STRUCT",
         "op mystery not allowed in async cascade body (data instructions only)");
 }

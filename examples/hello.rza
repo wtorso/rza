@@ -2,11 +2,11 @@
 res  acc, field, 8          ; ячейка 8 байт (один i64) в корневой рамке
 med  acc_m, acc, field      ; проход к ней выдаёт field (владелец)
 
-mov  %r0, 0
-store [acc_m + 0], %r0      ; acc = 0
-mov  %r0, 41
-load %r1, [acc_m + 0]
-add  %r2, %r0, %r1          ; 41 + 0
-store [acc_m + 0], %r2      ; acc = 41
-print %r2                   ; 41 = 41 + 0 (константа + acc)
+mov _mr0, 0
+store [acc_m + 0], _mr0; acc = 0
+mov _mr0_1, 41
+load _mr1, [acc_m + 0]
+add _mr2, _mr0_1, _mr1; 41 + 0
+store [acc_m + 0], _mr2; acc = 41
+print _mr2; 41 = 41 + 0 (константа + acc)
 ret

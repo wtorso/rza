@@ -1,2 +1,2 @@
-cvt.f16.f32 %r0, %r1
+cvt.f16.f32 output, input
 ret

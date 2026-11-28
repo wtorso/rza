@@ -43,8 +43,8 @@ enum CascOpcode : char {
 
 struct CascOp {
     CascOpcode code;
-    int dst;
-    int left;
+    ValueId dst;
+    ValueId left;
     int cell;
     int site;
     int target;
@@ -82,6 +82,8 @@ struct CascProgram {
 struct CascBuilder {
     CascProgram program;
     DString source;
+    ValueNames names;
+    String[16] outer;
     int line;
 }
 
@@ -127,6 +129,8 @@ fn CascBuilder* casc_builder(bool sync_home) {
     builder.source.appendf("med x_m, x, %s\n", sync_home ? "main" : "field");
     builder.source.append("res y, field, 8\nmed y_m, y, field\n");
     builder.line = sync_home ? 6 : 5;
+    value_names_reset(&builder.names, &builder.source, "");
+    builder.line += 16;
     return builder;
 }
 
@@ -136,29 +140,41 @@ fn void casc_push(CascBuilder* builder, CascOp op) {
     builder.program.len++;
 }
 
-fn void casc_write(CascBuilder* builder, CascOp* op, bool body) {
-    if (body) builder.source.append("    ");
+fn int casc_write(CascBuilder* builder, CascOp* op, bool body) {
+    ValueNames* names = &builder.names;
+    String indent = body ? "    " : "";
+    if (op.code == CascOpcode.LABEL) {
+        value_names_jump(names, &builder.source, (int)op.literal, indent);
+        return 1 + value_names_label(names, &builder.source, (int)op.literal, indent);
+    }
+    builder.source.append(indent);
     switch (op.code) {
         case CascOpcode.MOV_IMM:
-            builder.source.appendf("mov %%r%d, %d\n", op.dst, op.literal);
+            builder.source.appendf("mov %s, %d\n", value_write(names, op.dst), op.literal);
         case CascOpcode.LOAD:
-            builder.source.appendf("load %%r%d, [%s + 0]\n", op.dst,
+            builder.source.appendf("load %s, [%s + 0]\n", value_write(names, op.dst),
                 casc_med_name(op.cell));
         case CascOpcode.STORE:
-            builder.source.appendf("store [%s + 0], %%r%d\n",
-                casc_med_name(op.cell), op.left);
-        case CascOpcode.PRINT: builder.source.appendf("print %%r%d\n", op.left);
+            builder.source.appendf("store [%s + 0], %s\n",
+                casc_med_name(op.cell), value_read(names, op.left));
+        case CascOpcode.PRINT:
+            builder.source.appendf("print %s\n", value_read(names, op.left));
         case CascOpcode.PROBE: builder.source.appendf("probe %s\n", casc_med_name(op.cell));
-        case CascOpcode.INC: builder.source.appendf("inc %%r%d\n", op.dst);
-        case CascOpcode.DEC: builder.source.appendf("dec %%r%d\n", op.dst);
-        case CascOpcode.ADD:
-            builder.source.appendf("add %%r%d, %%r%d, %d\n", op.dst, op.left, op.literal);
-        case CascOpcode.CADD:
-            builder.source.appendf("cadd %%r%d, %%r%d, %d\n", op.dst, op.left, op.literal);
-        case CascOpcode.LABEL: builder.source.appendf("l%d:\n", op.literal);
+        case CascOpcode.INC: case CascOpcode.DEC:
+            String previous = value_read(names, op.dst);
+            builder.source.appendf("%s %s, %s\n", op.code == CascOpcode.INC ? "inc" : "dec",
+                value_write(names, op.dst), previous);
+        case CascOpcode.ADD: case CascOpcode.CADD:
+            String left = value_read(names, op.left);
+            builder.source.appendf("%s %s, %s, %d\n",
+                op.code == CascOpcode.ADD ? "add" : "cadd",
+                value_write(names, op.dst), left, op.literal);
+        case CascOpcode.LABEL:
+            unreachable();
         case CascOpcode.BRNZ:
-            builder.source.appendf("brnz %%r%d, l%d\n", op.left, op.target);
-        case CascOpcode.AWAIT: builder.source.appendf("await %%r%d\n", op.dst);
+            value_names_branch(names, &builder.source, "brnz", op.left, op.target, "");
+        case CascOpcode.AWAIT:
+            builder.source.appendf("await %s\n", value_write(names, op.dst));
         case CascOpcode.DECAY_MAIN: builder.source.append("decay main\n");
         case CascOpcode.MED_OUT:
             builder.source.appendf("med %s, %s, field\n",
@@ -166,19 +182,20 @@ fn void casc_write(CascBuilder* builder, CascOp* op, bool body) {
         case CascOpcode.RET: builder.source.append("ret\n");
         case CascOpcode.CASC: unreachable();
     }
+    return 1;
 }
 
 fn void casc_emit(CascBuilder* builder, CascOp op) {
     op.line = builder.line;
     casc_push(builder, op);
-    casc_write(builder, &builder.program.ops[builder.program.len - 1], false);
-    builder.line++;
+    builder.line += casc_write(builder, &builder.program.ops[builder.program.len - 1], false);
 }
 
 fn int casc_start(CascBuilder* builder, int input, bool is_async) {
     assert(builder.program.site_count >= 0 && builder.program.site_count < CASC_SITES_MAX);
     int index = builder.program.site_count;
     int out = index + 2;
+    builder.outer = builder.names.current;
     CascSite site = {
         .input = input, .out = out, .line = builder.line, .is_async = is_async,
     };
@@ -208,13 +225,13 @@ fn void casc_body(CascBuilder* builder, int index, CascOp op) {
     op.line = builder.line;
     site.body[site.body_len] = op;
     site.body_len++;
-    casc_write(builder, &site.body[site.body_len - 1], true);
-    builder.line++;
+    builder.line += casc_write(builder, &site.body[site.body_len - 1], true);
 }
 
 fn void casc_end(CascBuilder* builder) {
     builder.source.append("endc\n");
     builder.line++;
+    builder.names.current = builder.outer;
 }
 
 fn void casc_mov(CascBuilder* builder, int reg, long value) {
@@ -523,7 +540,7 @@ fn int cascade_cancel_state_checks() {
         .errors = dstring::temp(),
     };
     cascade_oracle_execute(&builder.program, &state);
-    if (!expect(state.status == 1 && state.count == 0 && state.regs[15] == 1,
+    if (!expect(state.status == 1 && state.count == 0 && state.values[15] == 1,
             "fault returns completed count and cancels the remaining queue")) return 1;
     if (!expect(state.cells[0].value == 1 && !state.cells[4].published &&
             state.output.str_view() == "1\n" &&

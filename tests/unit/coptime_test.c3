@@ -25,7 +25,7 @@ fn void coptime_declarations_are_ordered_and_typed() @test {
     int x = value_find("X", 0);
     int answer = value_find("ANSWER", 0);
     int wide = value_find("WIDE", 0);
-    assert(x >= 16 && answer > x && wide > answer);
+    assert(x == 0 && answer > x && wide > answer);
     assert(values[x].kind == ValueKind.CONSTANT);
     assert(values[x].scalar_type == ScalarType.U8);
     Immediate result;

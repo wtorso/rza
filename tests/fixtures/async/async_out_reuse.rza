@@ -1,17 +1,18 @@
 res state, field, 8
 med state_m, state, field
-mov %r1, 64
+mov initial, 64
 loop:
 acasc bump: state_m -> out
-    load %r0, [state_m + 0]
-    inc %r0
-    store [state_m + 0], %r0
+    load current, [state_m + 0]
+    inc next, current
+    store [state_m + 0], next
 endc
-await %r0
-dec %r1
-brnz %r1, loop
+await completed
+load count, [state_m + 0]
+slt more, count, 64
+brnz more, loop()
 med out_m, out, field
-load %r2, [state_m + 0]
-print %r2
+load final, [state_m + 0]
+print final
 probe out_m
 ret

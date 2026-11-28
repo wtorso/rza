@@ -1,68 +1,68 @@
-mov.i8 %r0, 127
-add.i8 %r0, %r0, 1
-print %r0
-sub.i8 %r0, %r0, 1
-print %r0
-mov.i8 %r1, -128
-mul.i8 %r1, %r1, -1
-print %r1
-inc.i8 %r0
-print %r0
-dec.i8 %r0
-print %r0
-mov.u8 %r0, 255
-add.u8 %r0, %r0, 1
-print %r0
-dec.u8 %r0
-print %r0
-sub.u8 %r0, %r0, 1
-print %r0
-mov.u8 %r1, 16
-mul.u8 %r1, %r1, 16
-print %r1
-mov %r2, 511
-mov %r3, 1
-add.i8 %r4, %r2, %r3
-print %r4
-add.u8 %r5, %r2, %r3
-print %r5
-mov %r2, -129
-add.i8 %r4, %r2, 1
-print %r4
-add.u8 %r5, %r2, 1
-print %r5
-mov %r2, 256
-inc.i8 %r2
-print %r2
-mov %r2, 256
-inc.u8 %r2
-print %r2
-mov.i8 %r0, 0xf0
-mov.i8 %r1, 0x9f
-and.i8 %r2, %r0, %r1
-print %r2
-or.i8 %r2, %r0, %r1
-print %r2
-xor.i8 %r2, %r0, %r1
-print %r2
-mov.u8 %r0, 0xf0
-mov.u8 %r1, 0x9f
-and.u8 %r2, %r0, %r1
-print %r2
-or.u8 %r2, %r0, %r1
-print %r2
-xor.u8 %r2, %r0, %r1
-print %r2
-mov.i8 %r0, -128
-mov.i8 %r1, 0
-slt.i8 %r2, %r0, %r1
-print %r2
-slt.i8 %r2, %r1, %r0
-print %r2
-mov.u8 %r0, 255
-mov.u8 %r1, 0
-ult.u8 %r2, %r0, %r1
-print %r2
-ult.u8 %r2, %r1, %r0
-print %r2
+mov.i8 _mr0, 127
+add.i8 _mr0_1, _mr0, 1
+print _mr0_1
+sub.i8 _mr0_2, _mr0_1, 1
+print _mr0_2
+mov.i8 _mr1, -128
+mul.i8 _mr1_1, _mr1, -1
+print _mr1_1
+inc.i8 _mr0_3, _mr0_2
+print _mr0_3
+dec.i8 _mr0_4, _mr0_3
+print _mr0_4
+mov.u8 _mr0_5, 255
+add.u8 _mr0_6, _mr0_5, 1
+print _mr0_6
+dec.u8 _mr0_7, _mr0_6
+print _mr0_7
+sub.u8 _mr0_8, _mr0_7, 1
+print _mr0_8
+mov.u8 _mr1_2, 16
+mul.u8 _mr1_3, _mr1_2, 16
+print _mr1_3
+mov _mr2, 511
+mov _mr3, 1
+add.i8 _mr4, _mr2, _mr3
+print _mr4
+add.u8 _mr5, _mr2, _mr3
+print _mr5
+mov _mr2_1, -129
+add.i8 _mr4_1, _mr2_1, 1
+print _mr4_1
+add.u8 _mr5_1, _mr2_1, 1
+print _mr5_1
+mov _mr2_2, 256
+inc.i8 _mr2_3, _mr2_2
+print _mr2_3
+mov _mr2_4, 256
+inc.u8 _mr2_5, _mr2_4
+print _mr2_5
+mov.i8 _mr0_9, 0xf0
+mov.i8 _mr1_4, 0x9f
+and.i8 _mr2_6, _mr0_9, _mr1_4
+print _mr2_6
+or.i8 _mr2_7, _mr0_9, _mr1_4
+print _mr2_7
+xor.i8 _mr2_8, _mr0_9, _mr1_4
+print _mr2_8
+mov.u8 _mr0_10, 0xf0
+mov.u8 _mr1_5, 0x9f
+and.u8 _mr2_9, _mr0_10, _mr1_5
+print _mr2_9
+or.u8 _mr2_10, _mr0_10, _mr1_5
+print _mr2_10
+xor.u8 _mr2_11, _mr0_10, _mr1_5
+print _mr2_11
+mov.i8 _mr0_11, -128
+mov.i8 _mr1_6, 0
+slt.i8 _mr2_12, _mr0_11, _mr1_6
+print _mr2_12
+slt.i8 _mr2_13, _mr1_6, _mr0_11
+print _mr2_13
+mov.u8 _mr0_12, 255
+mov.u8 _mr1_7, 0
+ult.u8 _mr2_14, _mr0_12, _mr1_7
+print _mr2_14
+ult.u8 _mr2_15, _mr1_7, _mr0_12
+print _mr2_15
 ret

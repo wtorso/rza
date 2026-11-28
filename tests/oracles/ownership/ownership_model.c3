@@ -13,6 +13,7 @@ struct OwnershipCase {
 struct OwnModel {
     DString source;
     DString expected;
+    ValueNames names;
     int tmp_value;
     int tick_value;
     int calls;
@@ -43,43 +44,58 @@ fn void own_probe(OwnModel* model, String med, bool alive) {
     model.expected.append(alive ? "ALIVE\n" : "DEAD\n");
 }
 
-fn void own_checked_noop(OwnModel* model, int reg) {
-    model.source.appendf("    cadd %%r%d, %%r%d, 0\n", reg, reg);
-    model.source.appendf("    csub %%r%d, %%r%d, 0\n", reg, reg);
-    model.source.appendf("    cmul %%r%d, %%r%d, 1\n", reg, reg);
-    model.source.appendf("    cinc %%r%d\n    cdec %%r%d\n", reg, reg);
+fn void own_checked_noop(OwnModel* model, int slot) {
+    String previous = value_read(&model.names, slot);
+    String added = value_write(&model.names, slot);
+    model.source.appendf("    cadd %s, %s, 0\n", added, previous);
+    String subtracted = value_write(&model.names, slot);
+    model.source.appendf("    csub %s, %s, 0\n", subtracted, added);
+    String multiplied = value_write(&model.names, slot);
+    model.source.appendf("    cmul %s, %s, 1\n", multiplied, subtracted);
+    String incremented = value_write(&model.names, slot);
+    model.source.appendf("    cinc %s, %s\n", incremented, multiplied);
+    String decremented = value_write(&model.names, slot);
+    model.source.appendf("    cdec %s, %s\n", decremented, incremented);
 }
 
 fn void own_proc(OwnModel* model, int seed) {
     model.tick_value = 20 + seed % 10;
+    String[16] outer = model.names.current;
+    int outer_next = model.names.next;
     model.source.append("proc tick:\n"
         "    res tick_cell, tick, 8\n"
         "    med tick_m, tick_cell, tick\n");
-    model.source.appendf("    mov %%r0, %d\n", model.tick_value);
-    model.source.append("    store [tick_m + 0], %r0\n"
-        "    load %r0, [tick_m + 0]\n"
-        "    print %r0\n"
-        "    load %r0, [counter_m + 0]\n");
+    value_names_reset(&model.names, &model.source, "    ");
+    model.source.appendf("    mov %s, %d\n", value_write(&model.names, 0), model.tick_value);
+    model.source.appendf("    store [tick_m + 0], %s\n", value_read(&model.names, 0));
+    model.source.appendf("    load %s, [tick_m + 0]\n", value_write(&model.names, 0));
+    model.source.appendf("    print %s\n", value_read(&model.names, 0));
+    model.source.appendf("    load %s, [counter_m + 0]\n", value_write(&model.names, 0));
     own_checked_noop(model, 0);
-    model.source.append("    inc %r0\n"
-        "    store [counter_m + 0], %r0\n"
-        "ret\n");
+    String previous = value_read(&model.names, 0);
+    model.source.appendf("    inc %s, %s\n", value_write(&model.names, 0), previous);
+    model.source.appendf("    store [counter_m + 0], %s\nret\n", value_read(&model.names, 0));
+    model.names.current = outer;
+    model.names.next = outer_next;
 }
 
 fn void own_global(OwnModel* model) {
     model.source.append("res global, field, 8\n"
         "med global_m, global, field\n");
-    model.source.appendf("mov %%r0, %d\nstore [global_m + 0], %%r0\n",
-        model.global_value);
-    model.source.append("acasc bump: global_m -> gout\n"
-        "    load %r0, [global_m + 0]\n");
+    model.source.appendf("mov %s, %d\n", value_write(&model.names, 0), model.global_value);
+    model.source.appendf("store [global_m + 0], %s\n", value_read(&model.names, 0));
+    model.source.append("acasc bump: global_m -> gout\n");
+    String[16] outer = model.names.current;
+    model.source.appendf("    load %s, [global_m + 0]\n", value_write(&model.names, 0));
     own_checked_noop(model, 0);
-    model.source.append("    inc %r0\n"
-        "    store [global_m + 0], %r0\n"
-        "endc\n"
-        "await %r0\n"
-        "load %r0, [global_m + 0]\n"
-        "print %r0\n");
+    String previous = value_read(&model.names, 0);
+    model.source.appendf("    inc %s, %s\n", value_write(&model.names, 0), previous);
+    model.source.appendf("    store [global_m + 0], %s\n", value_read(&model.names, 0));
+    model.source.append("endc\n");
+    model.names.current = outer;
+    model.source.appendf("await %s\n", value_write(&model.names, 0));
+    model.source.appendf("load %s, [global_m + 0]\n", value_write(&model.names, 0));
+    model.source.appendf("print %s\n", value_read(&model.names, 0));
     model.expected.appendf("%d\n", model.global_value + 1);
 }
 
@@ -97,21 +113,25 @@ fn OwnershipCase own_valid(int seed) {
         "cav child, main\n");
     model.source.append(typed ? "res tmp, child, Value\n" : "res tmp, child, 8\n");
     model.source.append("med tmp_m, tmp, child\n");
-    model.source.appendf("mov %%r0, %d\n", model.tmp_value);
-    model.source.appendf("store [tmp_m + 0]%s, %%r0\n", typed ? ".value" : "");
+    model.source.appendf("mov %s, %d\n", value_write(&model.names, 0), model.tmp_value);
+    model.source.appendf("store [tmp_m + 0]%s, %s\n", typed ? ".value" : "",
+        value_read(&model.names, 0));
     model.raised = rng.below(2) == 1;
     if (model.raised) {
         model.source.append("raise tmp, main\nmed lifted_m, tmp, main\n");
     }
     String lifted = model.raised ? "lifted_m" : "tmp_m";
     model.source.appendf("casc addup: counter_m,%s -> sum[main]\n", lifted);
-    model.source.append("    load %r0, [counter_m + 0]\n");
-    model.source.appendf("    load %%r1, [%s + 0]%s\n", lifted,
+    String[16] outer = model.names.current;
+    model.source.appendf("    load %s, [counter_m + 0]\n", value_write(&model.names, 0));
+    model.source.appendf("    load %s, [%s + 0]%s\n", value_write(&model.names, 1), lifted,
         typed ? ".value" : "");
-    model.source.append("    add %r2, %r0, %r1\n");
+    model.source.appendf("    add %s, %s, %s\n", value_write(&model.names, 2),
+        value_read(&model.names, 0), value_read(&model.names, 1));
     own_checked_noop(&model, 2);
-    model.source.append("    store [counter_m + 0], %r2\n"
-        "endc\n");
+    model.source.appendf("    store [counter_m + 0], %s\n", value_read(&model.names, 2));
+    model.source.append("endc\n");
+    model.names.current = outer;
     own_probe(&model, "tmp_m", true);
     own_probe(&model, lifted, true);
     own_proc(&model, seed);
@@ -128,8 +148,9 @@ fn OwnershipCase own_valid(int seed) {
     model.source.append("decay child\n");
     own_probe(&model, "tmp_m", false);
     own_probe(&model, lifted, false);
-    model.source.append("load %r0, [counter_m + 0]\nprint %r0\n"
-        "decay main\nret\n");
+    model.source.appendf("load %s, [counter_m + 0]\n", value_write(&model.names, 0));
+    model.source.appendf("print %s\n", value_read(&model.names, 0));
+    model.source.append("decay main\nret\n");
     model.expected.appendf("%d\n", model.tmp_value + model.calls);
     return { model.source.str_view(), model.expected.str_view(), "", 0, false };
 }
@@ -141,18 +162,19 @@ fn String own_common() {
         "cav child, main\n"
         "res tmp, child, 8\n"
         "med tmp_m, tmp, child\n"
-        "mov %r0, 7\n"
-        "store [tmp_m + 0], %r0\n");
+        "mov value, 7\n"
+        "store [tmp_m + 0], value\n");
     return out.str_view();
 }
 
 fn OwnershipCase own_abort() {
     String source = "cav main, field\nres tmp, main, 8\nmed tmp_m, tmp, main\n"
-        "mov %r1, 2\nloop:\ncasc aborted: tmp_m -> out[main]\n"
-        "    load %r0, [tmp_m + 0]\n    inc %r0\n"
-        "    store [tmp_m + 0], %r0\nendc\ndecay main\n"
-        "dec %r1\nbrnz %r1, loop\nprint %r1\nret\n";
-    String diagnostic = "ABORT line 6: cascade aborted: dead mediator tmp_m";
+        "mov initial, 2\njmp loop(initial)\nloop(counter):\n"
+        "casc aborted: tmp_m -> out[main]\n"
+        "    load current, [tmp_m + 0]\n    inc next, current\n"
+        "    store [tmp_m + 0], next\nendc\ndecay main\n"
+        "dec following, counter\nbrnz following, loop(following)\nprint following\nret\n";
+    String diagnostic = "ABORT line 7: cascade aborted: dead mediator tmp_m";
     return { source, "0", diagnostic, 0, false };
 }
 
@@ -184,11 +206,11 @@ fn OwnershipCase own_invalid(String rule) {
             "VIOLATION line 10 [STRUCT]: endc without casc";
     } else if (rule == "SCOPE") {
         out.append("proc p:\n    res x, p, 8\nret\nmed x_m, x, field\n"
-            "proc q:\n    load %r0, [x_m + 0]\nret\ncall q\n");
+            "proc q:\n    load result, [x_m + 0]\nret\ncall q\n");
         diagnostic = "VIOLATION line 14 [SCOPE]: mediator x_m is not visible from procedure body "
             "(only proc-locals and field-owned mediators are)";
     } else if (rule == "FAULT") {
-        out.append("decay child\nload %r0, [tmp_m + 0]\n");
+        out.append("decay child\nload result, [tmp_m + 0]\n");
         diagnostic = "FAULT line 10: dead mediator tmp_m";
     }
     out.append("decay main\nret\n");
