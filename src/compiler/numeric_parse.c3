@@ -2,8 +2,12 @@ module rez3asm;
 
 fn int parse_value(String token, int line) {
 	if (token.len > 0 && token[0] == '%') return parse_reg(token, line);
+	int id = token.len > 0 ? value_find(token, cur_block()) : -1;
+	if (id >= 0 && values[id].kind == ValueKind.CONSTANT) {
+		viol(line, "STRUCT", cat({ "coptime value ", token, " is not a runtime value" }));
+		return -1;
+	}
 	if (!check_name(token, line)) return -1;
-	int id = value_find(token, cur_block());
 	if (id < 0) {
 		int hidden = value_find_in_scope(token, cur_block());
 		if (hidden >= 0 && blocks[values[hidden].block].kind == 2) {

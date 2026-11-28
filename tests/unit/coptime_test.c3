@@ -43,6 +43,12 @@ fn void coptime_integer_operations_match_runtime_semantics() @test {
     assert(result.bits == 0x80);
     assert(coptime_eval(ScalarType.U8, "16 * 16", 1, &result));
     assert(result.bits == 0);
+    assert(coptime_eval(ScalarType.I64, "2 + 3 * 4", 1, &result));
+    assert(result.bits == 14);
+    assert(coptime_eval(ScalarType.I64, "(2 + 3) * 4", 1, &result));
+    assert(result.bits == 20);
+    assert(coptime_eval(ScalarType.I64, "0xf0 | 0x0f & 0x03", 1, &result));
+    assert(result.bits == 0xf3);
     assert(coptime_eval(ScalarType.U64, "0xffffffffffffffff + 1", 1, &result));
     assert(result.bits == 0);
     assert(coptime_eval(ScalarType.U8, "(0xf0 & 0x3c) | (0x03 ^ 0x01)", 1, &result));
@@ -128,6 +134,25 @@ fn void coptime_rejects_nonconstant_and_duplicate_dependencies() @test {
     assert(lsp_diags[0].line == 2 && lsp_diags[0].rule == "DUP");
     assert(lsp_diags[0].msg == "duplicate value X");
     free_checker();
+}
+
+fn void coptime_constants_are_rejected_from_runtime_only_operands() @test {
+    String[2] sources = {
+        "coptime X:i64 = 1\nprint X\n",
+        "coptime x:i64 = 1\nprint x\n"
+    };
+    String[2] messages = {
+        "coptime value X is not a runtime value",
+        "coptime value x is not a runtime value"
+    };
+    for (int i = 0; i < 2; i++) {
+        start_invalid_layout(sources[i]);
+        assert(violations == 1 && lsp_diags.len() == 1);
+        assert(lsp_diags[0].line == 2 && lsp_diags[0].rule == "STRUCT");
+        assert(lsp_diags[0].msg == messages[i]);
+        assert(instrs.len() == 0);
+        free_checker();
+    }
 }
 
 fn void coptime_parser_depth_is_bounded() @test {
