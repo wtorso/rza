@@ -42,6 +42,21 @@ fn void block_parameters_accept_mixed_integer_interpretations() @test {
     free_checker();
 }
 
+fn void block_duplicate_parameter_reports_definition_locations() @test {
+    prepare_checker("mov current, 0\n");
+    assert(!block_validate_params("current", 3));
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "DUP");
+    assert(lsp_diags[0].msg == "duplicate value current; original definition at line 1");
+    free_checker();
+    prepare_checker("");
+    assert(!block_validate_params("current, current", 7));
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 7 && lsp_diags[0].rule == "DUP");
+    assert(lsp_diags[0].msg == "duplicate value current; original definition at line 7");
+    free_checker();
+}
+
 fn void block_forward_edge_checks_argument_count() @test {
     start_invalid_layout("mov acc, 0\njmp loop()\nloop(current):\nprint current\nret\n");
     assert(violations == 1 && lsp_diags.len() == 1);

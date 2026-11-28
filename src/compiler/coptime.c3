@@ -485,8 +485,9 @@ fn bool coptime_define(String declaration, int line) {
         viol(line, "STRUCT", cat({ "unsupported coptime type ", type_name }));
         return false;
     }
-    if (value_find_in_scope(name, cur_block()) >= 0) {
-        viol(line, "DUP", cat({ "duplicate value ", name }));
+    int existing = value_find_in_scope(name, cur_block());
+    if (existing >= 0) {
+        value_duplicate(name, values[existing].line, line);
         return false;
     }
     Immediate result;
@@ -497,6 +498,7 @@ fn bool coptime_define(String declaration, int line) {
         return false;
     }
     values[id].immediate = result;
+    values[id].line = line;
     values[id].next_name = value_names.get(name) ?? -1;
     value_names.set(name, id);
     return true;

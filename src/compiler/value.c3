@@ -12,6 +12,7 @@ struct Value {
 	ScalarType scalar_type;
 	Immediate immediate;
 	int block;
+	int line;
 	int next_name;
 	String source_name;
 }
@@ -77,9 +78,16 @@ fn int value_find(String name, int block) {
 	return -1;
 }
 
+fn void value_duplicate(String name, int original_line, int duplicate_line) {
+	viol(duplicate_line, "DUP",
+		string::tformat("duplicate value %s; original definition at line %d",
+			name, original_line));
+}
+
 fn int value_define(String name, int block, ScalarType scalar_type, int line) {
-	if (value_find_in_scope(name, block) >= 0) {
-		viol(line, "DUP", cat({ "duplicate value ", name }));
+	int existing = value_find_in_scope(name, block);
+	if (existing >= 0) {
+		value_duplicate(name, values[existing].line, line);
 		return -1;
 	}
 	int id = value_new(ValueKind.RUNTIME, scalar_type, block, name);
@@ -88,6 +96,7 @@ fn int value_define(String name, int block, ScalarType scalar_type, int line) {
 		return -1;
 	}
 	int previous = value_names.get(name) ?? -1;
+	values[id].line = line;
 	values[id].next_name = previous;
 	value_names.set(name, id);
 	return id;

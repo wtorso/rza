@@ -90,13 +90,14 @@ fn bool block_validate_params(String arguments, int line) {
 	for (int i = 0; i < count; i++) {
 		String name = block_next_argument(&rest);
 		if (!check_name(name, line)) return false;
-		bool duplicate = block_param_names.has_key(name);
-		if (value_find_in_scope(name, cur_block()) >= 0) duplicate = true;
-		if (duplicate) {
-			viol(line, "DUP", cat({ "duplicate value ", name }));
+		int existing = value_find_in_scope(name, cur_block());
+		int original_line = block_param_names.get(name) ?? line;
+		if (existing >= 0) original_line = values[existing].line;
+		if (existing >= 0 || block_param_names.has_key(name)) {
+			value_duplicate(name, original_line, line);
 			return false;
 		}
-		block_param_names.set(name, 1);
+		block_param_names.set(name, line);
 	}
 	return true;
 }

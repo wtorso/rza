@@ -38,7 +38,7 @@ fn void value_duplicate_destination_reports_violation() @test {
     assert(lsp_diags.len() == 1);
     assert(lsp_diags[0].line == 13);
     assert(lsp_diags[0].rule == "DUP");
-    assert(lsp_diags[0].msg == "duplicate value answer");
+    assert(lsp_diags[0].msg == "duplicate value answer; original definition at line 12");
     assert((int)values.len() == id + 1);
     free_checker();
 }
@@ -91,7 +91,9 @@ fn void value_names_coexist_across_procedures() @test {
     assert(value_define("answer", second_block, ScalarType.I32, 6) == -1);
     assert(violations == 2 && lsp_diags.len() == 2);
     assert(lsp_diags[0].line == 5 && lsp_diags[0].rule == "DUP");
+    assert(lsp_diags[0].msg == "duplicate value answer; original definition at line 3");
     assert(lsp_diags[1].line == 6 && lsp_diags[1].rule == "DUP");
+    assert(lsp_diags[1].msg == "duplicate value answer; original definition at line 4");
     assert((int)values.len() == original_count + 2);
     assert(value_find("answer", first_block) == first);
     assert(value_find("answer", second_block) == second);
@@ -130,7 +132,7 @@ fn void named_operands_define_once_and_resolve() @test {
     op_mov("answer, 42", 3, find_op_desc("mov"));
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "DUP");
-    assert(lsp_diags[0].msg == "duplicate value answer");
+    assert(lsp_diags[0].msg == "duplicate value answer; original definition at line 1");
     assert(instrs.len() == 2);
     assert(value_find("answer", 0) == answer);
     free_checker();
@@ -210,7 +212,7 @@ fn void await_defines_value_once_for_later_reads() @test {
     op_await("completed", 3);
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "DUP");
-    assert(lsp_diags[0].msg == "duplicate value completed");
+    assert(lsp_diags[0].msg == "duplicate value completed; original definition at line 1");
     assert(instrs.len() == 2 && value_find("completed", 0) == completed);
     free_checker();
 }

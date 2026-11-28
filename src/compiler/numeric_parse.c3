@@ -39,6 +39,7 @@ fn int parse_constant_value(String token, ScalarType scalar_type, bool typed, in
         return -1;
     }
     values[id].immediate = immediate;
+    values[id].line = line;
     return id;
 }
 

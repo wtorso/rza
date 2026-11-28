@@ -141,7 +141,7 @@ fn void coptime_rejects_nonconstant_and_duplicate_dependencies() @test {
     start_invalid_layout("coptime X:u8 = 1\ncoptime X:u8 = 2\n");
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].line == 2 && lsp_diags[0].rule == "DUP");
-    assert(lsp_diags[0].msg == "duplicate value X");
+    assert(lsp_diags[0].msg == "duplicate value X; original definition at line 1");
     free_checker();
 }
 
