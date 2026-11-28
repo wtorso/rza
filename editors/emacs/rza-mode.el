@@ -6,7 +6,7 @@
   '("cav" "res" "med" "view" "raise" "decay" "probe" "load" "loadb"
     "mov" "store" "storeb" "slt" "inc" "dec" "await" "print"
     "jmp" "brz" "brnz" "call" "proc" "casc" "acasc" "endc" "ret"
-    "layout" "add" "sub" "mul" "div" "mod" "and" "or" "xor"
+    "layout" "coptime" "add" "sub" "mul" "div" "mod" "and" "or" "xor"
     "shl" "shr" "ushr" "cadd" "csub" "cmul" "cinc" "cdec" "crc32c"))
 
 (defconst rza-typed-opcode-bases
@@ -50,7 +50,7 @@
     ("\\_<field\\_>" . font-lock-constant-face)
     ("\\]\\.\\([a-z_][a-z0-9_]*\\)" 1 font-lock-builtin-face)
     ("\\_<proc[ \t]+\\([a-z_][a-z0-9_]*\\)" 1 font-lock-function-name-face)
-    ("^[ \t]*\\([a-z_][a-z0-9_]*\\):" 1 font-lock-function-name-face)
+    ("^[ \t]*\\([a-z_][a-z0-9_]*\\)\\(?:([^)]*)\\)?:" 1 font-lock-function-name-face)
     ("\\(?:^\\|[^A-Za-z0-9_]\\)\\(-?0x[0-9A-Fa-f]+\\)\\_>" 1 font-lock-constant-face)
     ("\\(?:^\\|[^A-Za-z0-9_]\\)\\(-?[0-9]+\\)\\_>" 1 font-lock-constant-face)))
 

@@ -59,7 +59,7 @@ let s:opcodes = [
     \ 'cav', 'res', 'med', 'view', 'raise', 'decay', 'probe', 'load', 'loadb',
     \ 'mov', 'store', 'storeb', 'slt', 'inc', 'dec', 'await', 'print',
     \ 'jmp', 'brz', 'brnz', 'call', 'proc', 'casc', 'acasc', 'endc', 'ret',
-    \ 'layout', 'add', 'sub', 'mul', 'div', 'mod', 'and', 'or', 'xor',
+    \ 'layout', 'coptime', 'add', 'sub', 'mul', 'div', 'mod', 'and', 'or', 'xor',
     \ 'shl', 'shr', 'ushr', 'cadd', 'csub', 'cmul', 'cinc', 'cdec', 'crc32c']
 enew!
 call setline(1, s:opcodes)
@@ -148,6 +148,12 @@ enew!
 call setline(1, 'proc convert(input_m: ro, result_m: rw):')
 runtime! syntax/rza.vim
 call s:CheckGroup(1, 6, 'rzaLabel')
+enew!
+call setline(1, ['coptime N:i64 = 40 + 2', 'loop(current, i):'])
+runtime! syntax/rza.vim
+call s:CheckGroup(1, 1, 'rzaKeyword')
+call s:CheckGroup(1, 11, 'rzaScalarType')
+call s:CheckGroup(2, 1, 'rzaLabel')
 
 if len(s:failures) > 0
     for message in s:failures
