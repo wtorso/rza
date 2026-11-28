@@ -447,6 +447,35 @@ fn int? response_envelope_boundary_checks(Process* child) {
 	return 0;
 }
 
+const String VALUE_REF_TEXT = "coptime BASE:i64 = 40\n"
+	"coptime ANSWER:i64 = BASE + 2\n"
+	"mov shared, BASE\n"
+	"add sum, shared, 2\n"
+	"print sum\n"
+	"proc work:\n"
+	"    mov shared, 7\n"
+	"    print shared\n"
+	"    ret\n"
+	"jmp loop(sum)\n"
+	"loop(current):\n"
+	"print current\n"
+	"ret\n";
+
+fn int? reference_value_checks(Process* child) {
+	int status = 0;
+	if (set_reference_document(child, VALUE_REF_TEXT, 50)! != 0) return 1;
+	if (expect_references(child, 530, GOOD_URI, 3, 10, true,
+			{ { 2, 4, 10 }, { 3, 9, 15 } },
+			"runtime value references stay in procedure")! != 0) status = 1;
+	if (expect_references(child, 531, GOOD_URI, 1, 22, true,
+			{ { 0, 8, 12 }, { 1, 21, 25 }, { 2, 12, 16 } },
+			"coptime declaration and folded uses")! != 0) status = 1;
+	if (expect_references(child, 532, GOOD_URI, 11, 8, true,
+			{ { 10, 5, 12 }, { 11, 6, 13 } },
+			"block parameter references")! != 0) status = 1;
+	return status;
+}
+
 fn int? references_checks(Process* child) {
 	int status = 0;
 	if (reference_proc_field_checks(child)! != 0) status = 1;
@@ -456,6 +485,7 @@ fn int? references_checks(Process* child) {
 	if (reference_limit_checks(child)! != 0) status = 1;
 	if (response_envelope_boundary_checks(child)! != 0) status = 1;
 	if (reference_view_checks(child)! != 0) status = 1;
+	if (reference_value_checks(child)! != 0) status = 1;
 	if (rename_checks(child)! != 0) status = 1;
 	return status;
 }
@@ -858,6 +888,42 @@ fn int? rename_churn_checks(Process* child) {
 	return 0;
 }
 
+fn int? expect_value_rename(
+	Process* child,
+	int id,
+	int line,
+	int character,
+	String new_name,
+	ExpectedLocation[] expected,
+	String message
+) {
+	if (set_reference_document(child, VALUE_REF_TEXT, 50)! != 0) return 1;
+	Object* response = rename_call(child, id, GOOD_URI, line, character, new_name)!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 50, new_name, expected), message)) {
+		io::eprintfn("value rename id=%d response=%s", id, response);
+		return 1;
+	}
+	String edited = apply_rename(VALUE_REF_TEXT, response)!;
+	return set_reference_document(child, edited, 51);
+}
+
+fn int? rename_value_checks(Process* child) {
+	int status = 0;
+	if (set_reference_document(child, VALUE_REF_TEXT, 50)! != 0) return 1;
+	if (expect_rename_error(child, 540, 3, 10, "sum", -32803,
+			"value rename collision is rejected by checker")! != 0) status = 1;
+	if (expect_value_rename(child, 541, 3, 10, "renamed",
+			{ { 2, 4, 10 }, { 3, 9, 15 } },
+			"runtime value rename is procedure-local")! != 0) status = 1;
+	if (expect_value_rename(child, 542, 1, 22, "ORIGIN",
+			{ { 0, 8, 12 }, { 1, 21, 25 }, { 2, 12, 16 } },
+			"coptime value rename")! != 0) status = 1;
+	if (expect_value_rename(child, 543, 11, 8, "accumulator",
+			{ { 10, 5, 12 }, { 11, 6, 13 } },
+			"block parameter rename")! != 0) status = 1;
+	return status;
+}
+
 fn int? rename_checks(Process* child) {
 	int status = 0;
 	if (rename_valid_checks(child)! != 0) status = 1;
@@ -866,6 +932,7 @@ fn int? rename_checks(Process* child) {
 	if (rename_oversize_checks(child)! != 0) status = 1;
 	if (rename_churn_checks(child)! != 0) status = 1;
 	if (rename_review_regression_checks(child)! != 0) status = 1;
+	if (rename_value_checks(child)! != 0) status = 1;
 	return status;
 }
 

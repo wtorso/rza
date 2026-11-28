@@ -155,6 +155,45 @@ fn int? navigation_view_checks(Process* child) {
 	return 0;
 }
 
+const String VALUE_NAV_TEXT = "coptime BASE:i64 = 40\n"
+	"coptime ANSWER:i64 = BASE + 2\n"
+	"mov first, 1\n"
+	"add second, first, 1\n"
+	"print second\n"
+	"proc local:\n"
+	"    mov first, 9\n"
+	"    print first\n"
+	"    ret\n"
+	"jmp loop(second)\n"
+	"loop(current):\n"
+	"print current\n"
+	"ret\n";
+
+fn int? navigation_value_checks(Process* child) {
+	Object* response = lsp_call_json(child, change_message(VALUE_NAV_TEXT, 60))!;
+	if (!expect(json_diagnostics(response)!.len() == 0, "value navigation document")) return 1;
+	response = position_call(child, "textDocument/definition", 170, GOOD_URI, 4, 8)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 4, 10),
+			"runtime value definition")) return 1;
+	response = position_call(child, "textDocument/definition", 171, GOOD_URI, 1, 22)!;
+	if (!expect(location_matches(response, GOOD_URI, 0, 8, 12),
+			"coptime value definition")) return 1;
+	response = position_call(child, "textDocument/hover", 172, GOOD_URI, 1, 10)!;
+	String markdown = hover_markdown(response);
+	if (!expect(markdown.contains("ANSWER") && markdown.contains("i64") &&
+			markdown.contains("42"), "coptime folded hover")) return 1;
+	response = position_call(child, "textDocument/definition", 173, GOOD_URI, 11, 8)!;
+	if (!expect(location_matches(response, GOOD_URI, 10, 5, 12),
+			"block parameter definition")) return 1;
+	response = position_call(child, "textDocument/definition", 174, GOOD_URI, 7, 12)!;
+	if (!expect(location_matches(response, GOOD_URI, 6, 8, 13),
+			"procedure local value definition")) return 1;
+	response = position_call(child, "textDocument/definition", 175, GOOD_URI, 9, 10)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 4, 10),
+			"block argument definition")) return 1;
+	return 0;
+}
+
 fn int? navigation_checks(Process* child) {
 	if (navigation_hover_definition_checks(child)! != 0) return 1;
 	if (navigation_document_switch_checks(child)! != 0) return 1;
@@ -162,6 +201,7 @@ fn int? navigation_checks(Process* child) {
 	if (navigation_regression_checks(child)! != 0) return 1;
 	if (navigation_hover_metadata_checks(child)! != 0) return 1;
 	if (navigation_view_checks(child)! != 0) return 1;
+	if (navigation_value_checks(child)! != 0) return 1;
 	return 0;
 }
 

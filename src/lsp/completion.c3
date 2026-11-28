@@ -11,7 +11,8 @@ enum CompletionContext : char {
 	FRAME,
 	CELL,
 	MED,
-	PROC
+	PROC,
+	VALUE
 }
 
 struct CompletionWriter {
@@ -140,12 +141,66 @@ fn void completion_procs(CompletionWriter* writer, NavPosition* pos) {
 	}
 }
 
+fn void completion_values(CompletionWriter* writer, NavPosition* pos, bool constants_only) {
+	String prefix = nav_prefix(pos);
+	int block = nav_current_block(pos);
+	for (int i = 0; i < (int)values.len(); i++) {
+		Value value = values[i];
+		if (constants_only && value.kind != ValueKind.CONSTANT) continue;
+		if (value_find(value.source_name, block) != i) continue;
+		NavSymbol symbol = nav_value_symbol(pos, i);
+		if (symbol.kind == NavKind.NONE) continue;
+		String detail = "block parameter";
+		if (value.kind == ValueKind.CONSTANT) {
+			detail = cat({ scalar_type_desc(value.scalar_type).source_name, " coptime" });
+		} else if (!block_value_is_param(i)) {
+			detail = cat({ scalar_type_desc(value.scalar_type).source_name, " value" });
+		}
+		writer.append(value.source_name, 6, detail, prefix);
+	}
+}
+
 fn CompletionContext memory_completion_context(String op, int commas) {
 	OpDesc desc;
 	if (!resolve_op_desc(op, &desc) || !desc.has_scalar_type) return CompletionContext.NONE;
 	if (desc.op == Op.LOAD && commas == 1) return CompletionContext.MED;
 	if (desc.op == Op.STORE && commas == 0) return CompletionContext.MED;
 	return CompletionContext.NONE;
+}
+
+fn bool completion_memory_value(String line, int relative) {
+	int open = -1;
+	int plus = -1;
+	for (int i = 0; i < relative; i++) {
+		if (line[i] == '[') {
+			open = i;
+			plus = -1;
+		}
+		if (line[i] == '+' && open >= 0) plus = i;
+		if (line[i] == ']') open = -1;
+	}
+	return open >= 0 && plus > open;
+}
+
+fn bool completion_block_argument(String op, String line, int relative) {
+	if (op != "jmp" && op != "brz" && op != "brnz") return false;
+	int open = -1;
+	for (int i = 0; i < relative; i++) {
+		if (line[i] == '(') open = i;
+		if (line[i] == ')') open = -1;
+	}
+	return open >= 0;
+}
+
+fn CompletionContext completion_value_context(String op, int commas) {
+	if (op == "print" || (op == "brz" || op == "brnz") && commas == 0) {
+		return CompletionContext.VALUE;
+	}
+	OpDesc desc;
+	if (!resolve_op_desc(op, &desc) || commas == 0) return CompletionContext.NONE;
+	bool source = desc.op == Op.MOV || desc.op == Op.CVT || desc.op == Op.BITCAST ||
+		desc.op == Op.ALU3 || desc.op == Op.ALU1 || desc.op == Op.STORE;
+	return source ? CompletionContext.VALUE : CompletionContext.NONE;
 }
 
 fn CompletionContext completion_context(NavPosition* pos, bool* allow_field) {
@@ -162,6 +217,15 @@ fn CompletionContext completion_context(NavPosition* pos, bool* allow_field) {
 		if (line[i] == ';') break;
 	}
 	*allow_field = true;
+	if (completion_memory_value(line, relative)) return CompletionContext.VALUE;
+	if (completion_block_argument(op, line, relative)) return CompletionContext.VALUE;
+	if (op == "coptime") {
+		for (int i = end; i < relative; i++) {
+			if (line[i] == '=') return CompletionContext.VALUE;
+		}
+	}
+	CompletionContext value = completion_value_context(op, commas);
+	if (value != CompletionContext.NONE) return value;
 	if (op == "cav" && commas == 1) return CompletionContext.FRAME;
 	if (op == "res" && commas == 1) return CompletionContext.FRAME;
 	if (op == "res" && commas == 2) return CompletionContext.LAYOUT;
@@ -205,12 +269,15 @@ fn void on_completion(Object* id, Object* params) {
 		bool allow_field          = true;
 		CompletionContext context = completion_context(&pos, &allow_field);
 		switch (context) {
-			case CompletionContext.LAYOUT: completion_layouts(&writer, &pos);
+			case CompletionContext.LAYOUT:
+				completion_layouts(&writer, &pos);
+				completion_values(&writer, &pos, true);
 			case CompletionContext.FRAME:
 				completion_frames(&writer, &pos, allow_field);
 			case CompletionContext.CELL: completion_cells(&writer, &pos);
 			case CompletionContext.MED: completion_meds(&writer, &pos);
 			case CompletionContext.PROC: completion_procs(&writer, &pos);
+			case CompletionContext.VALUE: completion_values(&writer, &pos, false);
 			default: break;
 		}
 	}

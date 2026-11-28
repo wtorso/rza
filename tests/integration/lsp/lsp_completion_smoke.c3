@@ -165,6 +165,36 @@ fn int? completion_float_conversion_checks(Process* child) {
 	return expect_completion(child, 150, 5, 18, { "raw_m" }, false);
 }
 
+const String VALUE_COMPLETION_TEXT = "coptime LIMIT:i64 = 4\n"
+	"mov alpha, 1\n"
+	"print a\n"
+	"mov after, 2\n"
+	"mov constant, L\n"
+	"proc scoped:\n"
+	"    mov inside, 3\n"
+	"    print i\n"
+	"    ret\n"
+	"print i\n"
+	"ret\n";
+
+const String PARAM_COMPLETION_TEXT = "mov initial, 1\n"
+	"jmp loop(initial)\n"
+	"loop(current):\n"
+	"print c\n"
+	"ret\n";
+
+fn int? completion_value_checks(Process* child) {
+	Object* response = lsp_call_json(child, change_message(VALUE_COMPLETION_TEXT, 60))!;
+	(void)response;
+	if (expect_completion(child, 170, 2, 7, { "alpha" }, false)! != 0) return 1;
+	if (expect_completion(child, 171, 4, 15, { "LIMIT" }, false)! != 0) return 1;
+	if (expect_completion(child, 172, 7, 11, { "inside" }, false)! != 0) return 1;
+	if (expect_completion(child, 173, 9, 7, { }, false)! != 0) return 1;
+	response = lsp_call_json(child, change_message(PARAM_COMPLETION_TEXT, 61))!;
+	(void)response;
+	return expect_completion(child, 174, 3, 7, { "current" }, false);
+}
+
 fn int? completion_checks(Process* child) {
 	if (completion_name_checks(child)! != 0) return 1;
 	if (completion_scope_checks(child)! != 0) return 1;
@@ -173,6 +203,7 @@ fn int? completion_checks(Process* child) {
 	if (completion_type_detail_checks(child)! != 0) return 1;
 	if (completion_view_checks(child)! != 0) return 1;
 	if (completion_float_conversion_checks(child)! != 0) return 1;
+	if (completion_value_checks(child)! != 0) return 1;
 	return 0;
 }
 

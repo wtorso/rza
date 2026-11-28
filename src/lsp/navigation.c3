@@ -13,6 +13,7 @@ enum NavKind : char {
 	CELL,
 	MED,
 	PROC,
+	VALUE,
 	BUILTIN_FIELD
 }
 
@@ -182,6 +183,7 @@ fn String nav_symbol_name(NavSymbol symbol) {
 		case NavKind.CELL: return cells[symbol.index].name;
 		case NavKind.MED: return meds[symbol.index].name;
 		case NavKind.PROC: return procs[symbol.index].name;
+		case NavKind.VALUE: return values[symbol.index].source_name;
 		default: return "";
 	}
 }
@@ -194,6 +196,7 @@ fn int nav_symbol_column(NavSymbol symbol) {
 		case NavKind.CELL: return cells[symbol.index].name_column;
 		case NavKind.MED: return meds[symbol.index].name_column;
 		case NavKind.PROC: return procs[symbol.index].name_column;
+		case NavKind.VALUE: return symbol.aux;
 		default: return -1;
 	}
 }
@@ -292,6 +295,111 @@ fn CompletionContext nav_declaration_context(NavPosition* pos) {
 	return completion_context(pos, &allow_field);
 }
 
+fn int nav_current_block(NavPosition* pos) {
+	int scope = nav_current_proc(pos);
+	int block = scope > 0 ? procs[(sz)(scope - 1)].block : 0;
+	int source_line = pos.line + 1;
+	for (int i = 0; i < (int)instrs.len(); i++) {
+		Instr ins = instrs[i];
+		if (ins.line >= source_line) break;
+		if (ins.func != scope) continue;
+		if (ins.op == Op.CASC) block = cascades[ins.a].block;
+		if (ins.op == Op.ENDC) block = scope > 0 ? procs[(sz)(scope - 1)].block : 0;
+	}
+	return block;
+}
+
+fn int nav_word_column(String line, String name, int start) {
+	if (name.len == 0) return -1;
+	int cursor = start;
+	while (cursor < (int)line.len) {
+		if (!nav_word_char(line[cursor])) {
+			cursor++;
+			continue;
+		}
+		int word_start = cursor;
+		while (cursor < (int)line.len && nav_word_char(line[cursor])) cursor++;
+		if (nav_slice(line, (sz)word_start, (sz)cursor) == name) return word_start;
+	}
+	return -1;
+}
+
+fn int nav_value_model_line(int id) {
+	for (int i = 0; i < (int)block_params.len(); i++) {
+		if (block_params[i].value == id) return block_params[i].line;
+	}
+	for (int i = 0; i < (int)instrs.len(); i++) {
+		Instr ins = instrs[i];
+		if (ins.a != id) continue;
+		bool destination = ins.op == Op.LOAD || ins.op == Op.MOV || ins.op == Op.ALU3 ||
+			ins.op == Op.ALU1 || ins.op == Op.CVT || ins.op == Op.BITCAST || ins.op == Op.AWAIT;
+		if (destination) return ins.line;
+	}
+	return 0;
+}
+
+fn int nav_coptime_definition(NavPosition* pos, int id, int* column) {
+	String name = values[id].source_name;
+	String text = lsp_doc_text(pos.doc_index);
+	int line_number = 0;
+	int start = 0;
+	int end = 0;
+	while (nav_line_bounds(text, line_number, &start, &end)) {
+		String line = nav_slice(text, (sz)start, (sz)end);
+		int prefix = 0;
+		while (prefix < (int)line.len && (line[prefix] == ' ' || line[prefix] == '\t')) prefix++;
+		bool coptime = prefix + 7 <= (int)line.len && line[prefix:7] == "coptime" &&
+			(prefix + 7 == (int)line.len || line[prefix + 7] == ' ' || line[prefix + 7] == '\t');
+		int found = coptime ? nav_word_column(line, name, prefix + 7) : -1;
+		if (found >= 0) {
+			NavPosition at = { .doc_index = pos.doc_index, .line = line_number };
+			if (value_find(name, nav_current_block(&at)) == id) {
+				*column = found;
+				return line_number + 1;
+			}
+		}
+		line_number++;
+	}
+	return 0;
+}
+
+fn int nav_value_definition_column(String line, int id) {
+	int start = 0;
+	if (block_value_is_param(id)) {
+		sz? open = line.index_of_char('(');
+		if (catch open) return -1;
+		start = (int)open + 1;
+	} else {
+		while (start < (int)line.len && (line[start] == ' ' || line[start] == '\t')) start++;
+		while (start < (int)line.len && line[start] != ' ' && line[start] != '\t') start++;
+	}
+	return nav_word_column(line, values[id].source_name, start);
+}
+
+fn NavSymbol nav_value_symbol(NavPosition* pos, int id) {
+	int line = nav_value_model_line(id);
+	int column = -1;
+	if (line > 0) {
+		int start = 0;
+		int end = 0;
+		String text = lsp_doc_text(pos.doc_index);
+		if (!nav_line_bounds(text, line - 1, &start, &end)) return { };
+		column = nav_value_definition_column(nav_slice(text, (sz)start, (sz)end), id);
+	} else {
+		line = nav_coptime_definition(pos, id, &column);
+	}
+	if (line <= 0 || line > pos.line + 1 || column < 0) return { };
+	return { .kind = NavKind.VALUE, .index = id, .aux = column, .line = line };
+}
+
+fn NavSymbol nav_resolve_value(NavPosition* pos) {
+	String word = nav_word(pos);
+	if (word.len == 0) return { };
+	int id = value_find(word, nav_current_block(pos));
+	if (id < 0 || values[id].source_name != word) return { };
+	return nav_value_symbol(pos, id);
+}
+
 fn NavSymbol nav_resolve(NavPosition* pos) {
 	int ci = nav_typed_cell(pos);
 	if (ci >= 0) {
@@ -305,7 +413,14 @@ fn NavSymbol nav_resolve(NavPosition* pos) {
 	String word = nav_word(pos);
 	if (word.len == 0) return { };
 	CompletionContext context = nav_declaration_context(pos);
+	if (context == CompletionContext.VALUE || context == CompletionContext.NONE) {
+		return nav_resolve_value(pos);
+	}
 	if (context == CompletionContext.LAYOUT) {
+		NavSymbol value = nav_resolve_value(pos);
+		if (value.kind == NavKind.VALUE && values[value.index].kind == ValueKind.CONSTANT) {
+			return value;
+		}
 		int li = layout_map.get(word) ?? -1;
 		if (li >= 0) return { .kind = NavKind.LAYOUT, .index = li, .line = layouts[li].line };
 	} else if (context == CompletionContext.PROC) {
@@ -341,7 +456,38 @@ fn void nav_append_cell_summary(DString* out, int ci) {
 	}
 }
 
+fn String nav_value_hover(NavSymbol symbol) {
+	Value value = values[symbol.index];
+	DString out = dstring::new(workmem);
+	defer out.free();
+	out.append_string("```rza\n");
+	String name = clip_utf8(value.source_name, NAV_NAME_MAX);
+	if (value.kind == ValueKind.CONSTANT) {
+		TypeDesc* desc = scalar_type_desc(value.scalar_type);
+		assert(desc != null);
+		out.appendf("coptime %s:%s = ", name, desc.source_name);
+		if (desc.signedness == Signedness.SIGNED) {
+			out.appendf("%d", coptime_signed(value.scalar_type, value.immediate));
+		} else {
+			out.appendf("%d", value.immediate.bits);
+		}
+		out.append_string("\n```\nfolded coptime value.");
+		return out.copy_str(workmem);
+	}
+	out.appendf("%s\n```\n", name);
+	if (block_value_is_param(symbol.index)) {
+		out.append_string("block parameter");
+		if (value.scalar_type != ScalarType.NONE) {
+			out.appendf("; %s.", scalar_type_desc(value.scalar_type).source_name);
+		}
+		return out.copy_str(workmem);
+	}
+	out.appendf("%s runtime value.", scalar_type_desc(value.scalar_type).source_name);
+	return out.copy_str(workmem);
+}
+
 fn String nav_hover_text(NavSymbol symbol) {
+	if (symbol.kind == NavKind.VALUE) return nav_value_hover(symbol);
 	DString out = dstring::new(workmem);
 	defer out.free();
 	out.append_string("```rza\n");
