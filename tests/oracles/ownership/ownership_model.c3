@@ -169,12 +169,12 @@ fn String own_common() {
 
 fn OwnershipCase own_abort() {
     String source = "cav main, field\nres tmp, main, 8\nmed tmp_m, tmp, main\n"
-        "mov initial, 2\njmp loop(initial)\nloop(counter):\n"
-        "casc aborted: tmp_m -> out[main]\n"
-        "    load current, [tmp_m + 0]\n    inc next, current\n"
-        "    store [tmp_m + 0], next\nendc\ndecay main\n"
-        "dec following, counter\nbrnz following, loop(following)\nprint following\nret\n";
-    String diagnostic = "ABORT line 7: cascade aborted: dead mediator tmp_m";
+        "proc worker:\n    coptime ONE:i64 = 1\n"
+        "    casc aborted: tmp_m -> out[main]\n"
+        "    load current, [tmp_m + 0]\n    add next, current, ONE\n"
+        "    store [tmp_m + 0], next\nendc\ndecay main\nret\n"
+        "call worker\ncall worker\nmov result, 0\nprint result\nret\n";
+    String diagnostic = "ABORT line 6: cascade aborted: dead mediator tmp_m";
     return { source, "0", diagnostic, 0, false };
 }
 

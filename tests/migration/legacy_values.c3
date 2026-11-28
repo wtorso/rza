@@ -562,12 +562,200 @@ fn bool migration_input_supported() {
     return true;
 }
 
-fn bool migration_rewrite_source(String input, DString* output) {
-    output.clear();
+fn int migration_legacy_register(String text) {
+    sz? found = text.index_of("%r");
+    if (catch found) return -1;
+    sz first = (sz)found;
+    sz end = first + 2;
+    while (end < text.len && text[end] >= '0' && text[end] <= '9') end++;
+    if (end == first + 2) return -1;
+    if (end < text.len && (text[end] == '_' ||
+            (text[end] >= '0' && text[end] <= '9') ||
+            (text[end] >= 'A' && text[end] <= 'Z') ||
+            (text[end] >= 'a' && text[end] <= 'z'))) return -1;
+    int reg = text[first + 2..end - 1].to_int() ?? -1;
+    return reg >= 0 && reg <= 15 ? reg : -1;
+}
+
+fn int migration_legacy_arity(Op op) {
+    switch (op) {
+        case Op.MOV: case Op.LOAD: case Op.STORE: case Op.CVT: case Op.BITCAST:
+        case Op.BRZ: case Op.BRNZ:
+            return 2;
+        case Op.ALU3: return 3;
+        case Op.PRINT: case Op.AWAIT: return 1;
+        case Op.VIEW: return 4;
+        case Op.ALU1: return -1;
+        default: return 0;
+    }
+}
+
+fn void migration_legacy_operand(DString* line, String token, bool destination, int number) {
+    int reg = migration_legacy_register(token);
+    if (reg < 0) {
+        line.append_string(token);
+        return;
+    }
+    sz found = token.index_of("%r") ?? 0;
+    sz end = found + 2;
+    while (end < token.len && token[end] >= '0' && token[end] <= '9') end++;
+    line.append_string(token[:found]);
+    if (destination) {
+        line.appendf("_legacy_w%d_%d", reg, number);
+    } else {
+        line.appendf("_legacy_r%d", reg);
+    }
+    line.append_string(token[end..]);
+}
+
+fn void migration_legacy_transform_line(String raw, int number, DString* output) {
+    String op, rest;
+    migration_op_and_rest(raw, &op, &rest);
+    OpDesc desc;
+    if (op.len == 0 || !resolve_op_desc(op, &desc)) {
+        output.append_string(raw);
+        return;
+    }
+    int arity = migration_legacy_arity(desc.op);
+    String[4] operands;
+    int count = split_ops(rest, &operands);
+    if (arity == 0 || count != arity && desc.op != Op.ALU1) {
+        output.append_string(raw);
+        return;
+    }
+    DString line = dstring::new(workmem);
+    migration_indent(raw, &line);
+    if (desc.op == Op.ALU1) {
+        if (count != 1 || migration_legacy_register(operands[0]) < 0) {
+            output.append_string(raw);
+            return;
+        }
+        line.appendf("%s ", op);
+        migration_legacy_operand(&line, operands[0], true, number);
+        line.append_string(", ");
+        migration_legacy_operand(&line, operands[0], false, number);
+    } else {
+        line.appendf("%s ", op);
+        switch (desc.op) {
+            case Op.MOV: case Op.LOAD: case Op.CVT: case Op.BITCAST: case Op.ALU3:
+                migration_legacy_operand(&line, operands[0], true, number);
+                line.append_string(", ");
+                migration_legacy_operand(&line, operands[1], false, number);
+                if (desc.op == Op.ALU3) {
+                    line.append_string(", ");
+                    migration_legacy_operand(&line, operands[2], false, number);
+                }
+            case Op.AWAIT:
+                migration_legacy_operand(&line, operands[0], true, number);
+            case Op.VIEW:
+                line.appendf("%s, %s, ", operands[0], operands[1]);
+                migration_legacy_operand(&line, operands[2], false, number);
+                line.append_string(", ");
+                migration_legacy_operand(&line, operands[3], false, number);
+            default:
+                migration_legacy_operand(&line, operands[0], false, number);
+                if (desc.op == Op.STORE || desc.op == Op.BRZ || desc.op == Op.BRNZ) {
+                    line.append_string(", ");
+                    migration_legacy_operand(&line, operands[1], false, number);
+                }
+        }
+    }
+    migration_comment(raw, &line);
+    output.append_string(line.str_view());
+}
+
+fn bool migration_legacy_transform(String input, DString* output) {
+    String[] lines = input.split(workmem, "\n");
+    if (lines.len > NODE_MAX) return false;
+    for (sz i = 0; i < lines.len; i++) {
+        migration_legacy_transform_line(lines[i], (int)i + 1, output);
+        if (i + 1 < lines.len) output.append_char('\n');
+    }
+    return true;
+}
+
+fn void migration_legacy_bindings() {
+    for (int reg = 0; reg < 16; reg++) {
+        String name = string::tformat("_legacy_r%d", reg);
+        int id = value_new(ValueKind.RUNTIME, ScalarType.NONE, 0, name);
+        assert(id == reg);
+        value_names.set(name, id);
+    }
+}
+
+fn void migration_legacy_patch_instr(Instr* ins, OpDesc* desc, String[] operands) {
+    switch (desc.op) {
+        case Op.MOV:
+            ins.a = migration_legacy_register(operands[0]);
+            if (ins.operand_kind == OperandKind.REGISTER) {
+                ins.b = migration_legacy_register(operands[1]);
+            }
+        case Op.ALU3:
+            ins.a = migration_legacy_register(operands[0]);
+            ins.b = migration_legacy_register(operands[1]);
+            if (ins.operand_kind == OperandKind.REGISTER) {
+                ins.c = migration_legacy_register(operands[2]);
+            }
+        case Op.ALU1:
+            ins.a = migration_legacy_register(operands[0]);
+            ins.b = ins.a;
+        case Op.CVT: case Op.BITCAST:
+            ins.a = migration_legacy_register(operands[0]);
+            ins.b = migration_legacy_register(operands[1]);
+        case Op.PRINT: case Op.AWAIT:
+            ins.a = migration_legacy_register(operands[0]);
+        case Op.LOAD:
+            ins.a = migration_legacy_register(operands[0]);
+            ins.c = migration_legacy_register(operands[1]);
+        case Op.STORE:
+            ins.a = migration_legacy_register(operands[1]);
+            ins.c = migration_legacy_register(operands[0]);
+        case Op.VIEW:
+            Med* med = &meds[ins.x];
+            if (med.view_offset.operand_kind == OperandKind.REGISTER) {
+                med.view_offset.reg = migration_legacy_register(operands[2]);
+            }
+            if (med.view_length.operand_kind == OperandKind.REGISTER) {
+                med.view_length.reg = migration_legacy_register(operands[3]);
+            }
+        case Op.BRZ: case Op.BRNZ:
+            ins.a = migration_legacy_register(operands[0]);
+        default: break;
+    }
+}
+
+fn void migration_legacy_patch_model(String input) {
+    String[] lines = input.split(workmem, "\n");
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr* ins = &instrs[i];
+        if (ins.line <= 0 || ins.line > (int)lines.len) continue;
+        String op, rest;
+        migration_op_and_rest(lines[(sz)(ins.line - 1)], &op, &rest);
+        OpDesc desc;
+        if (!resolve_op_desc(op, &desc)) continue;
+        String[4] operands;
+        split_ops(rest, &operands);
+        migration_legacy_patch_instr(ins, &desc, operands[..]);
+    }
+}
+
+fn bool migration_legacy_parse(String input) {
     reset_state();
     g_lsp_mode = true;
-    run(input);
-    if (violations != 0 || !migration_input_supported()) return false;
+    DString transformed = dstring::new(workmem);
+    if (!migration_legacy_transform(input, &transformed)) return false;
+    migration_legacy_bindings();
+    run(transformed.str_view());
+    if (violations != 0) return false;
+    migration_legacy_patch_model(input);
+    values.clear();
+    value_names.clear();
+    return true;
+}
+
+fn bool migration_rewrite_source(String input, DString* output) {
+    output.clear();
+    if (!migration_legacy_parse(input) || !migration_input_supported()) return false;
     if (!migration_build_blocks() || !migration_connect_blocks() ||
             !migration_scan_blocks() || !migration_compute_liveness() ||
             !migration_plan_params() || !migration_assign_versions()) return false;

@@ -948,7 +948,7 @@ fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, S
 		viol(
 			line,
 			"STRUCT",
-			cat({ "bad memory operand ", tok, " (want [med + off] or [med + index].field)" })
+			cat({ "bad mem operand ", tok, " (want [med+off]/[med+i].field)" })
 		);
 		return false;
 	}
@@ -983,7 +983,7 @@ fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, S
 		viol(
 			line,
 			"STRUCT",
-			cat({ "bad memory operand ", tok, " (want [med + off] or [med + index].field)" })
+			cat({ "bad mem operand ", tok, " (want [med+off]/[med+i].field)" })
 		);
 		return false;
 	}
@@ -1093,7 +1093,7 @@ fn void op_store2(String rest, int line, OpDesc* desc) {
 	int off_reg = -1;
 	int field   = -1;
 	int mi      = resolve_mem_med(buf[0], line, desc, &off, &off_reg, &field);
-	int src     = parse_value(buf[1], line);
+	int src     = parse_constant_value(buf[1], desc.scalar_type, desc.typed, line);
 	if (mi < 0 || src < 0) return;
 	add_instr(
 		{
@@ -1167,7 +1167,7 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 	assert(rest.len <= SOURCE_BYTES_MAX);
 	String[3] buf;
 	if (!split_ops_exact(rest, 3, line, desc.source_name, &buf)) return;
-	int a = parse_value(buf[1], line);
+	int a = parse_constant_value(buf[1], desc.scalar_type, desc.typed, line);
 	if (a < 0) return;
 	Immediate value;
 	bool shift_count = desc.alu_op == AluOp.SHL || desc.alu_op == AluOp.SHR ||

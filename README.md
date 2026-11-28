@@ -65,26 +65,27 @@ with status 2.
 
 ## Language guide
 
-### Registers and memory
+### Values and memory
 
-Programs use sixteen 64-bit registers, `%r0` through `%r15`, as bit containers. Each
-instruction defines how their bits are interpreted. Memory is organized into cells and is
-never addressed through a raw pointer in RZA code.
+Programs use named 64-bit values as bit containers. A value is assigned once; loops pass
+current values through explicit block arguments. Each instruction defines how those bits are
+interpreted. Memory is organized into cells and is never addressed through a raw pointer in RZA
+code.
 
 The example compiled above reserves one eight-byte cell, reads and writes it through a
-checked reference, and prints a register:
+checked reference, and prints a value:
 
 ```asm
 res  acc, field, 8
 med  acc_m, acc, field
 
-mov  %r0, 0
-store [acc_m + 0], %r0
-mov  %r0, 41
-load %r1, [acc_m + 0]
-add  %r2, %r0, %r1
-store [acc_m + 0], %r2
-print %r2
+mov  zero, 0
+store [acc_m + 0], zero
+mov  answer, 41
+load loaded, [acc_m + 0]
+add  result, answer, loaded
+store [acc_m + 0], result
+print result
 ret
 ```
 
@@ -116,8 +117,8 @@ The runtime uses fixed storage. After initialization it does not call `malloc`, 
 
 ### Procedures and access contracts
 
-Procedures start with clean registers. Values are exchanged through cells, not parameter
-registers or a return register. Recursion is rejected.
+Named values have procedure scope. Values are exchanged through cells, not parameter or return
+registers. Recursion is rejected.
 
 A parenthesized procedure header optionally declares mediator capabilities:
 
@@ -151,8 +152,8 @@ types also support `shr` and `slt`; unsigned types support `ult`. The integer ma
 172 active operation/type spellings. Invalid operation/type pairs are rejected.
 `loadb` and `storeb` remain aliases only for `load.u8` and `store.u8`.
 
-Typed operations read only the low 8, 16, 32, or 64 bits of their register operands. Signed
-results sign-extend and unsigned results zero-extend into the 64-bit register. Typed stores
+Typed operations read only the low 8, 16, 32, or 64 bits of their value operands. Signed
+results sign-extend and unsigned results zero-extend into the 64-bit value container. Typed stores
 write exactly that low-width bit pattern; 64-bit values use the full container. A layout field
 requires the exact matching load/store type. Raw cells retain byte offsets; typed cells use
 element indices. Fields have alignment 2 for 16-bit, 4 for 32-bit, and 8 for 64-bit types.
@@ -182,7 +183,7 @@ otherwise produces the same result through a bitwise fallback.
 
 ### Floating-point values
 
-`f32` and `f64` are IEEE binary32 and binary64 values stored in the same 64-bit register
+`f32` and `f64` are IEEE binary32 and binary64 values stored in the same 64-bit value
 containers. An f32 result occupies the low 32 bits and has zero upper bits; f64 uses all 64
 bits. `print` remains signed i64 output, so it prints the container's bits rather than a
 floating-point rendering.
@@ -191,11 +192,11 @@ Floating immediates are representation literals: exactly eight hexadecimal digit
 16 for f64, after `0x` or `0X`. Signs and decimal floating syntax are rejected. For example:
 
 ```asm
-mov.f32 %r0, 0x3f800000
-add.f32 %r1, %r0, 0x40000000
-cvt.f64.f32 %r2, %r1
-bitcast.u64.f64 %r3, %r2
-print %r3
+mov.f32 single, 0x3f800000
+add.f32 sum, single, 0x40000000
+cvt.f64.f32 wide, sum
+bitcast.u64.f64 bits, wide
+print bits
 ```
 
 This prints `4613937818241073152`, the bits of `3.0` as a signed i64 container. Use raw stores
@@ -236,12 +237,12 @@ untested platforms.
 without allocating or copying cell data:
 
 ```asm
-view payload_m, input_m, %r2, %r3
-loadb %r0, [payload_m + %r1]
+view payload_m, input_m, offset, length
+loadb result, [payload_m + index]
 ```
 
 Offsets and lengths are bytes for raw cells and elements for typed cells. Each operand can be
-an i64 immediate or a register. Negative or impossible constant ranges are `VIOLATION`;
+an i64 immediate or a named value. Negative or impossible constant ranges are `VIOLATION`;
 dynamic failures and dead sources are `FAULT`. An immediate length fixes the destination
 extent for static access checks even when the offset or parent extent is dynamic. Dynamic
 lengths retain runtime bounds checks. Empty views, including one at the end of a cell, are
@@ -265,12 +266,12 @@ layout Entry: key:i64, value:i64
 res entries, field, Entry[2]
 med entries_m, entries, field
 
-mov %r0, 0
-mov %r1, 42
-store [entries_m + %r0].key, %r1
-store [entries_m + %r0].value, %r1
-load %r2, [entries_m + 0].value
-print %r2
+mov index, 0
+mov answer, 42
+store [entries_m + index].key, answer
+store [entries_m + index].value, answer
+load result, [entries_m + 0].value
+print result
 ret
 ```
 
@@ -479,7 +480,7 @@ establish a universal advantage over C or Rust.
 - Flat integer and f32/f64 records and fixed-size arrays are supported. Nested and packed layouts,
   unions, bitfields, and a portable wire ABI are not implemented.
 - Floating point is limited to strict f32/f64. There are no f16/bf16 types, decimal floating
-  literals, floating remainder, FMA opcode, floating formatter, or separate FP register file.
+  literals, floating remainder, FMA opcode, floating formatter, or separate FP value file.
 - There are no OS threads, garbage collection, recursion, physical memory moves, transactional
   rollback, or general-purpose networking primitives.
 - RZA has no general SIMD or intrinsic interface and no native optimizing backend. The fixed

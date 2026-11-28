@@ -149,7 +149,8 @@ TR="$RZA_COMPILER"
 
 run_removed_register_scan() {
     local matches
-    matches=$(git grep -n -E '%+r([0-9]+|%d)' -- src tests examples bench run_tests.sh \
+    matches=$(git grep --recurse-submodules -n -E '%+r([0-9]+|%d)' \
+        -- src tests examples bench editors README.md README.ru.md run_tests.sh \
         ':(exclude)tests/fixtures/values/viol_removed_register.rza' \
         ':(exclude)tests/migration/**' || true)
     if [ -n "$matches" ]; then
@@ -535,6 +536,7 @@ run_c3_unit() {
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
             tests/unit/coptime_test.c3 tests/unit/emitter_value_test.c3 \
+            tests/migration/legacy_values.c3 tests/migration/legacy_values_test.c3 \
             tests/unit/lsp_navigation_test.c3 \
             tests/support/harness.c3 tests/support/function_length.c3 \
             tests/support/source_style.c3 tests/unit/source_style_test.c3 \

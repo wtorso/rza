@@ -3,10 +3,9 @@ res entries, field, Entry[2]
 res raw, field, 8
 med entries_m, entries, field
 med raw_m, raw, field
-mov initial, 0
 load first, [entries_m + 0]
 load missing, [entries_m + 0].missing
 loadb key, [entries_m + 0].key
-storeb [entries_m + 0].value, initial
-store [raw_m + 0].key, initial
+storeb [entries_m + 0].value, 0
+store [raw_m + 0].key, 0
 load extra, [entries_m + 0].key.extra

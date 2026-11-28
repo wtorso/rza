@@ -12,7 +12,8 @@ fn bool line_style_path_allowed(String path) {
     if (path.starts_with("out/") || path.starts_with("build/")) return false;
     return path.ends_with(".c3") || path.ends_with(".c") || path.ends_with(".h") ||
         path.ends_with(".sh") || path.ends_with(".md") || path.ends_with(".rza") ||
-        path.ends_with(".expected") || path.ends_with(".yml") || path.ends_with(".yaml") ||
+        path.ends_with(".expected") || path.ends_with(".stderr") ||
+        path.ends_with(".yml") || path.ends_with(".yaml") ||
         path.ends_with(".gitignore") || path.ends_with(".gitmodules") || path == "LICENSE";
 }
 

@@ -139,8 +139,8 @@ fn void layout_access_diagnostics() @test {
     source = dstring::temp(prefix);
     source.append("load result, [entries_m + 0].key.extra\n");
     expect_layout_error(source.str_view(), 4, "STRUCT",
-        "bad memory operand [entries_m + 0].key.extra "
-        "(want [med + off] or [med + index].field)");
+        "bad mem operand [entries_m + 0].key.extra "
+        "(want [med+off]/[med+i].field)");
     expect_layout_error("res raw, field, 8\nmed raw_m, raw, field\n"
         "load result, [raw_m + 0].key\n", 3, "STRUCT",
         "field access requires typed cell");

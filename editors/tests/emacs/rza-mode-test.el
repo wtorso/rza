@@ -112,10 +112,10 @@
    (should (not (eq (rza-test-face-at 1 7)
                     (rza-test-face-at 1 18))))))
 
-(ert-deftest rza-test-registers-and-field-constant ()
+(ert-deftest rza-test-named-values-and-field-constant ()
   (rza-test-with-fixture
-   (should (eq (rza-test-face-at 4 4) 'font-lock-variable-name-face))
-   (should (eq (rza-test-face-at 5 4) 'font-lock-variable-name-face))
+   (should (null (rza-test-face-at 4 4)))
+   (should (null (rza-test-face-at 5 4)))
    (should (eq (rza-test-face-at 2 13) 'font-lock-constant-face))
    (should (eq (rza-test-face-at 3 25) 'font-lock-constant-face))
    (should (null (rza-test-face-at 11 4)))))
@@ -133,7 +133,7 @@
    (should (eq (rza-test-face-at 7 27) 'font-lock-builtin-face))
    (should (eq (rza-test-face-at 8 5) 'font-lock-function-name-face))))
 
-(ert-deftest rza-test-comments-mask-instructions-and-registers ()
+(ert-deftest rza-test-comments-mask-instructions-and-values ()
   (rza-test-with-fixture
    (should (eq (rza-test-face-at 10 0) 'font-lock-comment-delimiter-face))
    (should (eq (rza-test-face-at 10 2) 'font-lock-comment-face))

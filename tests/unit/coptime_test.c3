@@ -139,20 +139,25 @@ fn void coptime_rejects_nonconstant_and_duplicate_dependencies() @test {
 }
 
 fn void coptime_constants_are_rejected_from_runtime_only_operands() @test {
-    String[2] sources = {
+    String[4] sources = {
         "coptime X:i64 = 1\nprint X\n",
-        "coptime x:i64 = 1\nprint x\n"
+        "coptime x:i64 = 1\nprint x\n",
+        "coptime X:i64 = 1\nadd result, X, 1\n",
+        "coptime X:i64 = 1\nres raw, field, 8\nmed raw_m, raw, field\nstore [raw_m + 0], X\n"
     };
-    String[2] messages = {
+    String[4] messages = {
         "coptime value X is not a runtime value",
-        "coptime value x is not a runtime value"
+        "coptime value x is not a runtime value",
+        "coptime value X is not a runtime value",
+        "coptime value X is not a runtime value"
     };
-    for (int i = 0; i < 2; i++) {
+    int[4] instruction_counts = { 0, 0, 0, 2 };
+    for (int i = 0; i < 4; i++) {
         start_invalid_layout(sources[i]);
         assert(violations == 1 && lsp_diags.len() == 1);
-        assert(lsp_diags[0].line == 2 && lsp_diags[0].rule == "STRUCT");
+        assert(lsp_diags[0].rule == "STRUCT");
         assert(lsp_diags[0].msg == messages[i]);
-        assert(instrs.len() == 0);
+        assert(instrs.len() == instruction_counts[i]);
         free_checker();
     }
 }

@@ -2,6 +2,10 @@ module rza_tests;
 
 import std::core::dstring;
 
+fn void line_style_includes_stderr_expectations() @test {
+    assert(line_style_path_allowed("fixture.stderr"));
+}
+
 fn void line_style_ascii_boundaries() @test {
     DString text = dstring::temp();
     defer text.free();

@@ -18,7 +18,6 @@ syn match rzaKeyword "\v<cvt\.(f32\.(f64|i8|u8|i16|u16|i32|u32|i64|u64)|f64\.(f3
 syn match rzaKeyword "\v<bitcast\.(f32\.(i32|u32)|f64\.(i64|u64)|(i32|u32)\.f32|(i64|u64)\.f64)>"
 syn match rzaLayout "\v<[A-Z][A-Za-z0-9_]*>"
 syn keyword rzaConstant field
-syn match rzaRegister "\v[%%]r([0-9]|1[0-5])>"
 syn match rzaField "\]\.\zs[a-z_][a-z0-9_]*"
 syn match rzaLabel "\(proc\s\+\)\@<=[a-z_][a-z0-9_]*"
 syn match rzaLabel "^\s*\zs[a-z_][a-z0-9_]*\ze:"
@@ -30,7 +29,6 @@ hi def link rzaKeyword Keyword
 hi def link rzaScalarType Special
 hi def link rzaLayout Type
 hi def link rzaConstant Constant
-hi def link rzaRegister Identifier
 hi def link rzaField Special
 hi def link rzaLabel Function
 hi def link rzaNumber Number

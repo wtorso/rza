@@ -117,11 +117,15 @@ fn int migration_take_edge(Instr* ins, ulong[] regs) {
     return migration_target_pc(ins);
 }
 
-fn String migration_execute(String source) {
-    reset_state();
-    g_lsp_mode = true;
-    run(source);
-    assert(violations == 0);
+fn String migration_execute(String source, bool legacy) {
+    if (legacy) {
+        assert(migration_legacy_parse(source));
+    } else {
+        reset_state();
+        g_lsp_mode = true;
+        run(source);
+        assert(violations == 0);
+    }
     for (int i = 0; i < NODE_MAX; i++) migration_regs[i] = 0;
     DString result = dstring::new(workmem);
     int pc = 0;
@@ -150,8 +154,8 @@ fn String migration_assert_rewrite(String input, String expected) {
     assert(migration_rewrite_source(input, &rewritten));
     String migrated = rewritten.copy_str(workmem);
     assert(!migrated.contains("%r"));
-    String before = migration_execute(input);
-    String after = migration_execute(migrated);
+    String before = migration_execute(input, true);
+    String after = migration_execute(migrated, false);
     assert(before == expected);
     assert(after == expected);
     return migrated;

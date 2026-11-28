@@ -21,8 +21,28 @@ const String[16] C_VALUE_NAMES = {
 	"v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15"
 };
 
+fn String constant_value_cname(int value_id) {
+	Immediate immediate = values[value_id].immediate;
+	ScalarType scalar_type = values[value_id].scalar_type;
+	if (scalar_type == ScalarType.F32) {
+		return string::tformat("rez_f32_from_bits(0x%08xULL)", (uint)immediate.bits);
+	}
+	if (scalar_type == ScalarType.F64) {
+		return string::tformat("rez_f64_from_bits(0x%016xULL)", immediate.bits);
+	}
+	if (scalar_type == ScalarType.U64) {
+		return string::tformat("0x%016xULL", immediate.bits);
+	}
+	long value = immediate_i64(immediate);
+	if (value == -9223372036854775807 - 1) return "INT64_MIN";
+	return string::tformat("%dLL", value);
+}
+
 fn String value_cname(int value_id) {
 	assert(value_id >= 0 && value_id < (int)values.len());
+	if (values[value_id].kind == ValueKind.CONSTANT) {
+		return constant_value_cname(value_id);
+	}
 	assert(values[value_id].kind == ValueKind.RUNTIME);
 	if (value_id < 16) return C_VALUE_NAMES[value_id];
 	DString out = dstring::new_with_capacity(workmem, 16);

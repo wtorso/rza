@@ -27,6 +27,21 @@ fn int parse_destination(String token, int line, ScalarType scalar_type) {
 	return value_define(token, cur_block(), scalar_type, line);
 }
 
+fn int parse_constant_value(String token, ScalarType scalar_type, bool typed, int line) {
+    if (value_find(token, cur_block()) >= 0) return parse_value(token, line);
+    Immediate immediate;
+    int parsed = parse_immediate_operand(token, scalar_type, typed, line, &immediate);
+    if (parsed == 0) return parse_value(token, line);
+    if (parsed < 0) return -1;
+    int id = value_new(ValueKind.CONSTANT, scalar_type, cur_block(), token);
+    if (id < 0) {
+        viol(line, "STRUCT", "too many values");
+        return -1;
+    }
+    values[id].immediate = immediate;
+    return id;
+}
+
 fn bool typed_immediate_error(String text, ScalarType type, int line) {
 	TypeDesc* desc = scalar_type_desc(type);
 	assert(desc != null);

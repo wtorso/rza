@@ -48,7 +48,6 @@
     (,(regexp-opt rza-scalar-types 'symbols) . font-lock-builtin-face)
     ("\\<[A-Z][A-Za-z0-9_]*\\>" . font-lock-type-face)
     ("\\_<field\\_>" . font-lock-constant-face)
-    ("%r\\(?:[0-9]\\|1[0-5]\\)\\_>" . font-lock-variable-name-face)
     ("\\]\\.\\([a-z_][a-z0-9_]*\\)" 1 font-lock-builtin-face)
     ("\\_<proc[ \t]+\\([a-z_][a-z0-9_]*\\)" 1 font-lock-function-name-face)
     ("^[ \t]*\\([a-z_][a-z0-9_]*\\):" 1 font-lock-function-name-face)

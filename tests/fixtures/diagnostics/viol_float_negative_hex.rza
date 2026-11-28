@@ -1,3 +1,2 @@
-mov.f32 input, 0x3f800000
-add.f32 output, input, -0x3f800000
+add.f32 output, 0x3f800000, -0x3f800000
 ret

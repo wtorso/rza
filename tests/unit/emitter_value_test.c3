@@ -2,6 +2,16 @@ module rez3asm;
 
 import std::collections::list;
 
+fn void immediate_store_and_left_alu_emit_constant_operands() @test {
+    prepare_checker("res raw, field, 8\nmed raw_m, raw, field\n"
+        "store [raw_m + 0], 0\nadd.f32 result, 0x3f800000, 0x40000000\nret\n");
+    String code = emit();
+    assert(code.contains("memcpy((char*)p + 0, &0LL, 8);"));
+    assert(code.contains("rez_f32_add(rez_f32_from_bits(0x3f800000ULL), "
+        "rez_f32_from_bits(0x40000000ULL))"));
+    free_checker();
+}
+
 fn void runtime_values_emit_c_locals_without_register_storage() @test {
     prepare_checker("coptime ANSWER:i64 = 41\nmov answer, ANSWER\nprint answer\n");
     String code = emit();
