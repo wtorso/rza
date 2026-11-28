@@ -317,9 +317,19 @@ fn int? contract_erasure_case() {
     return contract_valid_case("erasure-modern.rza", modern.str_view(), "42");
 }
 
+fn int? contract_tabbed_proc_case() {
+    String[] parts = CONTRACT_VALID.tsplit("proc convert");
+    if (!expect(parts.len == 2, "tabbed contract source anchor")) return 1;
+    DString source = dstring::temp(parts[0]);
+    source.append("proc\tconvert");
+    source.append(parts[1]);
+    return contract_valid_case("tabbed-contract.rza", source.str_view(), "42");
+}
+
 fn int? proc_contracts_run() {
     reset_temp_dir()!;
     if (contract_valid_case("valid.rza", CONTRACT_VALID, "42")! != 0) return 1;
+    if (contract_tabbed_proc_case()! != 0) return 1;
     if (contract_valid_case("empty.rza", CONTRACT_EMPTY, "42")! != 0) return 1;
     if (proc_contracts_direct()! != 0) return 1;
     if (proc_contracts_direct_valid()! != 0) return 1;

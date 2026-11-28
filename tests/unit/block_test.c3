@@ -26,16 +26,19 @@ fn void block_loop_binds_parameters_and_edges() @test {
 
 fn void block_parameters_accept_mixed_integer_interpretations() @test {
     prepare_checker("mov.i8 signed, -1\nmov.u8 unsigned, 255\n"
-        "brnz signed, unsigned_edge(unsigned)\njmp join(signed)\n"
-        "unsigned_edge(other):\njmp join(other)\njoin(bits):\nprint bits\nret\n");
+        "brnz signed, join(unsigned)\njmp join(signed)\n"
+        "join(bits):\nprint bits\nret\n");
     ValueId signed = value_find("signed", 0);
     ValueId unsigned = value_find("unsigned", 0);
     ValueId bits = value_find("bits", 0);
     assert(values[signed].scalar_type == ScalarType.I8);
     assert(values[unsigned].scalar_type == ScalarType.U8);
     assert(values[bits].scalar_type == ScalarType.NONE);
-    assert(block_params.len() == 2);
-    assert(block_edge_count == 3);
+    assert(block_params.len() == 1);
+    assert(block_edge_count == 2);
+    assert(block_edges[0].successor == block_edges[1].successor);
+    assert(block_edge_args[block_edges[0].first_arg] == unsigned);
+    assert(block_edge_args[block_edges[1].first_arg] == signed);
     free_checker();
 }
 
@@ -53,6 +56,14 @@ fn void block_conditional_fallthrough_is_explicitly_rejected() @test {
     assert(violations == 1 && lsp_diags.len() == 1);
     assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "STRUCT");
     assert(lsp_diags[0].msg == "conditional fall-through into parameterized label loop");
+    free_checker();
+}
+
+fn void block_ordinary_fallthrough_is_explicitly_rejected() @test {
+    start_invalid_layout("mov flag, 0\nloop(current):\nret\n");
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 2 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == "implicit fall-through into parameterized label loop");
     free_checker();
 }
 

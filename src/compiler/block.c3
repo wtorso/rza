@@ -72,7 +72,7 @@ fn bool block_call_syntax(String text, String* name, String* arguments) {
 
 fn int block_parse_label(String line, String* name, String* arguments) {
 	if (line.len < 2 || line[line.len - 1] != ':') return 0;
-	if (line.starts_with("proc ")) return 0;
+	if (line.starts_with("proc ") || line.starts_with("proc\t")) return 0;
 	String header = line[:line.len - 1].trim();
 	if (block_call_syntax(header, name, arguments)) return 1;
 	if (@catch(header.index_of_char('(')) == NOT_FOUND) return 0;
