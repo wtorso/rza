@@ -155,6 +155,34 @@ fn int? completion_view_checks(Process* child) {
 	return expect_completion(child, 130, 3, 17, { "raw_m", "raw_v_m" }, false);
 }
 
+const String VIEW_VALUE_COMPLETION_TEXT = "coptime a_const:i64 = 4\n"
+	"res raw, field, 16\n"
+	"med raw_m, raw, field\n"
+	"mov alpha, 1\n"
+	"proc scoped:\n"
+	"    mov after_scope, 3\n"
+	"    ret\n"
+	"view slice_m, raw_m, a, a\n"
+	"mov after, 5\n"
+	"view other_m, raw_m, a, a\n"
+	"ret\n";
+
+fn int? completion_view_value_checks(Process* child) {
+	int status = 0;
+	Object* response = lsp_call_json(child, change_message(VIEW_VALUE_COMPLETION_TEXT, 64))!;
+	(void)response;
+	if (expect_completion(child, 187, 7, 18, { "raw_m" }, false)! != 0) status = 1;
+	if (expect_completion(child, 188, 7, 22, { "a_const", "alpha" }, false)! != 0) status = 1;
+	if (expect_completion(child, 189, 7, 25, { "a_const", "alpha" }, false)! != 0) status = 1;
+	if (expect_completion(child, 190, 9, 22, { "a_const", "after", "alpha" }, false)! != 0) {
+		status = 1;
+	}
+	if (expect_completion(child, 191, 9, 25, { "a_const", "after", "alpha" }, false)! != 0) {
+		status = 1;
+	}
+	return status;
+}
+
 fn int? completion_float_conversion_checks(Process* child) {
 	DString text = dstring::temp("res raw, field, 16\nmed raw_m, raw, field\n"
 		"mov.f64 vv0, 0x3ff0000000000000\ncvt.f32.f64 vv1, vv0\n"
@@ -240,6 +268,7 @@ fn int? completion_checks(Process* child) {
 	if (completion_regression_checks(child)! != 0) return 1;
 	if (completion_type_detail_checks(child)! != 0) return 1;
 	if (completion_view_checks(child)! != 0) return 1;
+	if (completion_view_value_checks(child)! != 0) return 1;
 	if (completion_float_conversion_checks(child)! != 0) return 1;
 	if (completion_value_checks(child)! != 0) return 1;
 	if (completion_value_kind_checks(child)! != 0) return 1;

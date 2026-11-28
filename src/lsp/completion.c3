@@ -203,6 +203,7 @@ fn CompletionContext completion_value_context(String op, int commas) {
 	}
 	OpDesc desc;
 	if (!resolve_op_desc(op, &desc) || commas == 0) return CompletionContext.NONE;
+	if (desc.op == Op.VIEW && commas >= 2) return CompletionContext.VALUE_NUMERIC;
 	bool runtime = desc.op == Op.CVT || desc.op == Op.BITCAST || desc.op == Op.ALU1;
 	if (runtime) return CompletionContext.VALUE_RUNTIME;
 	bool folded = desc.op == Op.MOV || desc.op == Op.ALU3 || desc.op == Op.STORE;
