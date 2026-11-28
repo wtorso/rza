@@ -195,6 +195,44 @@ fn int? completion_value_checks(Process* child) {
 	return expect_completion(child, 174, 3, 7, { "current" }, false);
 }
 
+const String KIND_COMPLETION_TEXT = "coptime a_const:i64 = 4\n"
+	"coptime f_const:i64 = 2\n"
+	"mov alpha, 1\n"
+	"mov folded, 3\n"
+	"print a\n"
+	"mov after, 5\n"
+	"coptime next:i64 = a\n"
+	"mov result, f\n"
+	"cvt.f64.i64 converted, a\n"
+	"brz a, done\n"
+	"done:\n"
+	"ret\n";
+
+const String PARAM_KIND_COMPLETION_TEXT = "coptime c_const:i64 = 1\n"
+	"mov current, 1\n"
+	"jmp loop(c)\n"
+	"loop(beta):\n"
+	"print b\n"
+	"ret\n";
+
+fn int? completion_value_kind_checks(Process* child) {
+	int status = 0;
+	Object* response = lsp_call_json(child, change_message(KIND_COMPLETION_TEXT, 62))!;
+	(void)response;
+	if (expect_completion(child, 180, 4, 7, { "alpha" }, false)! != 0) status = 1;
+	if (expect_completion(child, 181, 6, 20, { "a_const" }, false)! != 0) status = 1;
+	if (expect_completion(child, 182, 7, 13, { "f_const", "folded" }, false)! != 0) {
+		status = 1;
+	}
+	if (expect_completion(child, 183, 8, 24, { "alpha", "after" }, false)! != 0) status = 1;
+	if (expect_completion(child, 184, 9, 5, { "alpha", "after" }, false)! != 0) status = 1;
+	response = lsp_call_json(child, change_message(PARAM_KIND_COMPLETION_TEXT, 63))!;
+	(void)response;
+	if (expect_completion(child, 185, 2, 10, { "current" }, false)! != 0) status = 1;
+	if (expect_completion(child, 186, 4, 7, { "beta" }, false)! != 0) status = 1;
+	return status;
+}
+
 fn int? completion_checks(Process* child) {
 	if (completion_name_checks(child)! != 0) return 1;
 	if (completion_scope_checks(child)! != 0) return 1;
@@ -204,6 +242,7 @@ fn int? completion_checks(Process* child) {
 	if (completion_view_checks(child)! != 0) return 1;
 	if (completion_float_conversion_checks(child)! != 0) return 1;
 	if (completion_value_checks(child)! != 0) return 1;
+	if (completion_value_kind_checks(child)! != 0) return 1;
 	return 0;
 }
 

@@ -12,7 +12,9 @@ enum CompletionContext : char {
 	CELL,
 	MED,
 	PROC,
-	VALUE
+	VALUE_RUNTIME,
+	VALUE_CONSTANT,
+	VALUE_NUMERIC
 }
 
 struct CompletionWriter {
@@ -141,12 +143,15 @@ fn void completion_procs(CompletionWriter* writer, NavPosition* pos) {
 	}
 }
 
-fn void completion_values(CompletionWriter* writer, NavPosition* pos, bool constants_only) {
+fn void completion_values(CompletionWriter* writer, NavPosition* pos, CompletionContext context) {
 	String prefix = nav_prefix(pos);
 	int block = nav_current_block(pos);
 	for (int i = 0; i < (int)values.len(); i++) {
 		Value value = values[i];
-		if (constants_only && value.kind != ValueKind.CONSTANT) continue;
+		if (context == CompletionContext.VALUE_CONSTANT && value.kind != ValueKind.CONSTANT) {
+			continue;
+		}
+		if (context == CompletionContext.VALUE_RUNTIME && value.kind != ValueKind.RUNTIME) continue;
 		if (value_find(value.source_name, block) != i) continue;
 		NavSymbol symbol = nav_value_symbol(pos, i);
 		if (symbol.kind == NavKind.NONE) continue;
@@ -194,13 +199,14 @@ fn bool completion_block_argument(String op, String line, int relative) {
 
 fn CompletionContext completion_value_context(String op, int commas) {
 	if (op == "print" || (op == "brz" || op == "brnz") && commas == 0) {
-		return CompletionContext.VALUE;
+		return CompletionContext.VALUE_RUNTIME;
 	}
 	OpDesc desc;
 	if (!resolve_op_desc(op, &desc) || commas == 0) return CompletionContext.NONE;
-	bool source = desc.op == Op.MOV || desc.op == Op.CVT || desc.op == Op.BITCAST ||
-		desc.op == Op.ALU3 || desc.op == Op.ALU1 || desc.op == Op.STORE;
-	return source ? CompletionContext.VALUE : CompletionContext.NONE;
+	bool runtime = desc.op == Op.CVT || desc.op == Op.BITCAST || desc.op == Op.ALU1;
+	if (runtime) return CompletionContext.VALUE_RUNTIME;
+	bool folded = desc.op == Op.MOV || desc.op == Op.ALU3 || desc.op == Op.STORE;
+	return folded ? CompletionContext.VALUE_NUMERIC : CompletionContext.NONE;
 }
 
 fn CompletionContext completion_context(NavPosition* pos, bool* allow_field) {
@@ -217,11 +223,11 @@ fn CompletionContext completion_context(NavPosition* pos, bool* allow_field) {
 		if (line[i] == ';') break;
 	}
 	*allow_field = true;
-	if (completion_memory_value(line, relative)) return CompletionContext.VALUE;
-	if (completion_block_argument(op, line, relative)) return CompletionContext.VALUE;
+	if (completion_memory_value(line, relative)) return CompletionContext.VALUE_NUMERIC;
+	if (completion_block_argument(op, line, relative)) return CompletionContext.VALUE_RUNTIME;
 	if (op == "coptime") {
 		for (int i = end; i < relative; i++) {
-			if (line[i] == '=') return CompletionContext.VALUE;
+			if (line[i] == '=') return CompletionContext.VALUE_CONSTANT;
 		}
 	}
 	CompletionContext value = completion_value_context(op, commas);
@@ -271,13 +277,16 @@ fn void on_completion(Object* id, Object* params) {
 		switch (context) {
 			case CompletionContext.LAYOUT:
 				completion_layouts(&writer, &pos);
-				completion_values(&writer, &pos, true);
+				completion_values(&writer, &pos, CompletionContext.VALUE_CONSTANT);
 			case CompletionContext.FRAME:
 				completion_frames(&writer, &pos, allow_field);
 			case CompletionContext.CELL: completion_cells(&writer, &pos);
 			case CompletionContext.MED: completion_meds(&writer, &pos);
 			case CompletionContext.PROC: completion_procs(&writer, &pos);
-			case CompletionContext.VALUE: completion_values(&writer, &pos, false);
+			case CompletionContext.VALUE_RUNTIME:
+			case CompletionContext.VALUE_CONSTANT:
+			case CompletionContext.VALUE_NUMERIC:
+				completion_values(&writer, &pos, context);
 			default: break;
 		}
 	}

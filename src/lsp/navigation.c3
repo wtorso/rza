@@ -413,7 +413,8 @@ fn NavSymbol nav_resolve(NavPosition* pos) {
 	String word = nav_word(pos);
 	if (word.len == 0) return { };
 	CompletionContext context = nav_declaration_context(pos);
-	if (context == CompletionContext.VALUE || context == CompletionContext.NONE) {
+	if (context == CompletionContext.VALUE_RUNTIME || context == CompletionContext.VALUE_CONSTANT ||
+			context == CompletionContext.VALUE_NUMERIC || context == CompletionContext.NONE) {
 		return nav_resolve_value(pos);
 	}
 	if (context == CompletionContext.LAYOUT) {
