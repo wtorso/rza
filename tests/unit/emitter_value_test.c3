@@ -1,12 +1,46 @@
 module rez3asm;
 
 import std::collections::list;
+import rza_tests;
 
-fn void immediate_store_and_left_alu_emit_constant_operands() @test {
-    prepare_checker("res raw, field, 8\nmed raw_m, raw, field\n"
-        "store [raw_m + 0], 0\nadd.f32 result, 0x3f800000, 0x40000000\nret\n");
+fn void expect_emitted_execution(String source, String expected, String required) {
+    prepare_checker(source);
     String code = emit();
-    assert(code.contains("memcpy((char*)p + 0, &0LL, 8);"));
+    rza_tests::temp_root = "";
+    rza_tests::reset_temp_dir()!!;
+    defer {
+        rza_tests::temp_root = "";
+    }
+    String generated = rza_tests::temp_path("emitter-value.c");
+    String executable = rza_tests::temp_path("emitter-value.exe");
+    rza_tests::write_file(generated, code)!!;
+    rza_tests::ProcessResult compiled = rza_tests::compile_c(generated, executable)!!;
+    if (compiled.status != 0 || compiled.stderr_text.len > 0) {
+        rza_tests::print_result(compiled);
+    }
+    assert(compiled.status == 0 && compiled.stderr_text.len == 0);
+    assert(code.contains(required));
+    rza_tests::ProcessResult runtime = rza_tests::run_simple({ executable })!!;
+    assert(runtime.status == 0 && runtime.stderr_text.len == 0);
+    assert(rza_tests::normalize_lines(runtime.stdout_text) ==
+        rza_tests::normalize_lines(expected));
+    free_checker();
+}
+
+fn void immediate_i64_store_compiles_and_runs() @test {
+    expect_emitted_execution("res raw, field, 8\nmed raw_m, raw, field\n"
+        "store [raw_m + 0], 0\nload result, [raw_m + 0]\nprint result\nret\n",
+        "0\n", "int64_t value = 0LL;");
+}
+
+fn void u64_left_literal_uses_defined_conversion() @test {
+    expect_emitted_execution("add.u64 result, 0xffffffffffffffff, 0\nprint result\nret\n",
+        "-1\n", "rez_u64_from_bits(0xffffffffffffffffULL)");
+}
+
+fn void float_left_immediate_emits_constant_operands() @test {
+    prepare_checker("add.f32 result, 0x3f800000, 0x40000000\nret\n");
+    String code = emit();
     assert(code.contains("rez_f32_add(rez_f32_from_bits(0x3f800000ULL), "
         "rez_f32_from_bits(0x40000000ULL))"));
     free_checker();

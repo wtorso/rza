@@ -31,7 +31,7 @@ fn String constant_value_cname(int value_id) {
 		return string::tformat("rez_f64_from_bits(0x%016xULL)", immediate.bits);
 	}
 	if (scalar_type == ScalarType.U64) {
-		return string::tformat("0x%016xULL", immediate.bits);
+		return string::tformat("rez_u64_from_bits(0x%016xULL)", immediate.bits);
 	}
 	long value = immediate_i64(immediate);
 	if (value == -9223372036854775807 - 1) return "INT64_MIN";

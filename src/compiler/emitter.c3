@@ -511,6 +511,12 @@ fn void emit_store(Output* out, int ind, Instr* ins, bool in_casc) {
     } else if (ins.scalar_type != ScalarType.I64 && ins.scalar_type != ScalarType.U64) {
         out.appendf("*(unsigned char*)((char*)%s + %s) = (unsigned char)%s;",
             ptr, sex.str_view(), value_cname(ins.a));
+    } else if (values[ins.a].kind == ValueKind.CONSTANT) {
+        out.appendf("{ int64_t value = %s;\n", value_cname(ins.a));
+        pad(out, ind + 1);
+        out.appendf("memcpy((char*)%s + %s, &value, 8);\n", ptr, sex.str_view());
+        pad(out, ind);
+        out.append_string("}\n");
     } else {
         out.appendf("memcpy((char*)%s + %s, &%s, 8);",
             ptr, sex.str_view(), value_cname(ins.a));
