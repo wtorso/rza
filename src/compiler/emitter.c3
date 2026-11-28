@@ -114,6 +114,7 @@ fn void pad(Output* out, int ind) {
 
 fn void prepare_emit_info() {
     assert(procs.len() <= NODE_MAX);
+    prepare_value_scans();
     for (sz i = 0; i < procs.len(); i++) {
         proc_emit_info[i] = { .first_instr = -1, .last_instr = -1, .frame_free = true };
     }
@@ -164,113 +165,6 @@ fn void func_instr_bounds(int func, int* first, int* end) {
     assert(info.seen);
     *first = info.first_instr;
     *end = info.last_instr + 1;
-}
-
-fn uint scan_label_writes(Instr* ins, uint mask) {
-    int? found = label_map.get(label_key(ins.block, ins.s1));
-    if (catch found) return mask;
-    int successor = labels[found].param_block;
-    if (successor < 0) return mask;
-    Block block = blocks[successor];
-    for (int i = 0; i < block.param_count; i++) {
-        mask = mark_value_write(block_params[(sz)(block.first_param + i)].value, mask);
-    }
-    return mask;
-}
-
-fn uint scan_edge_reads(Instr* ins, uint mask) {
-    BlockEdge edge = block_edges[ins.x];
-    for (int i = 0; i < edge.arg_count; i++) {
-        mask = mark_value_read(block_edge_args[edge.first_arg + i], mask);
-    }
-    return mask;
-}
-
-// Legacy registers use masks; named values use fixed-storage read/write marks.
-fn void scan_regs(int func, uint* rd, uint* wr) {
-    *rd = 0; *wr = 0;
-    clear_value_marks();
-    int first, end;
-    func_instr_bounds(func, &first, &end);
-    for (int i = first; i < end; i++) {
-        Instr* ins = &instrs[i];
-        if (func == 0 && ins.func != 0) continue;
-        switch (ins.op) {
-            case Op.LOAD:
-                *wr = mark_value_write(ins.a, *wr);
-                if (ins.c >= 0) *rd = mark_value_read(ins.c, *rd);
-            case Op.STORE:
-                *rd = mark_value_read(ins.a, *rd);
-                if (ins.c >= 0) *rd = mark_value_read(ins.c, *rd);
-            case Op.VIEW:
-                if (meds[ins.x].view_offset.operand_kind == OperandKind.REGISTER) {
-                    *rd = mark_value_read(meds[ins.x].view_offset.reg, *rd);
-                }
-                if (meds[ins.x].view_length.operand_kind == OperandKind.REGISTER) {
-                    *rd = mark_value_read(meds[ins.x].view_length.reg, *rd);
-                }
-            case Op.MOV:
-                if (ins.operand_kind == OperandKind.REGISTER && ins.a == ins.b) break;
-                *wr = mark_value_write(ins.a, *wr);
-                if (ins.operand_kind == OperandKind.REGISTER) {
-                    *rd = mark_value_read(ins.b, *rd);
-                }
-            case Op.CVT: case Op.BITCAST:
-                *wr = mark_value_write(ins.a, *wr);
-                *rd = mark_value_read(ins.b, *rd);
-            case Op.ALU3:
-                *wr = mark_value_write(ins.a, *wr);
-                if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.REGISTER
-                        && ins.b == ins.c) break;
-                *rd = mark_value_read(ins.b, *rd);
-                if (ins.operand_kind == OperandKind.REGISTER) {
-                    *rd = mark_value_read(ins.c, *rd);
-                }
-            case Op.ALU1:
-                *rd = mark_value_read(ins.a, *rd);
-                *wr = mark_value_write(ins.a, *wr);
-            case Op.PRINT: *rd = mark_value_read(ins.a, *rd);
-            case Op.AWAIT: *wr = mark_value_write(ins.a, *wr);
-            case Op.LABEL: *wr = scan_label_writes(ins, *wr);
-            case Op.JMP:   *rd = scan_edge_reads(ins, *rd);
-            case Op.BRZ:
-                *rd = mark_value_read(ins.a, *rd);
-                *rd = scan_edge_reads(ins, *rd);
-            case Op.BRNZ:
-                *rd = mark_value_read(ins.a, *rd);
-                *rd = scan_edge_reads(ins, *rd);
-            default: break;
-        }
-    }
-}
-
-fn void emit_regs_decl(Output* out, int ind, uint mask) {
-    bool has_any = false;
-    for (int r = 0; r < 16; r++) {
-        if (mask & (1u << r)) has_any = true;
-    }
-    if (!has_any) return;
-    pad(out, ind);
-    out.append_string("int64_t ");
-    bool first = true;
-    for (int r = 0; r < 16; r++) {
-        if (mask & (1u << r)) {
-            if (!first) out.append_string(", ");
-            out.appendf("r%d = 0", r);
-            first = false;
-        }
-    }
-    out.append_string(";\n");
-}
-
-fn void emit_writeonly_silence(Output* out, int ind, uint rd, uint wr) {
-    for (int r = 0; r < 16; r++) {
-        if ((wr & (1u << r)) != 0 && (rd & (1u << r)) == 0) {
-            pad(out, ind);
-            out.appendf("(void)r%d;\n", r);
-        }
-    }
-    emit_marked_value_writeonly(out, ind);
 }
 
 // Полные глобальные медиаторы инициализируются при создании res или OUT.
@@ -1149,16 +1043,7 @@ fn void emit_acasc_enqueue(Output* out, int ind, Instr* ins) {
     pad(out, ind);
     out.appendf("memset(%s, 0, 8);\n", cells[ca.out_cell].cname);
     emit_clear_meds(out, ind, ca.out_cell);
-    uint rd, wr;
-    scan_regs(ins.func, &rd, &wr);
-    pad(out, ind);
-    out.appendf("rez_async_regs_clear(ac_state_%d.regs);\n", ca.seq);
-    for (int r = 0; r < 16; r++) {
-        if ((rd | wr) & (1u << r)) {
-            pad(out, ind);
-            out.appendf("ac_state_%d.regs[%d] = r%d;\n", ca.seq, r, r);
-        }
-    }
+    emit_async_value_capture(out, ca);
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         pad(out, ind);
@@ -1398,67 +1283,15 @@ fn void emit_async_publish(Output* out, int ind, int cell, int seq) {
     }
 }
 
-fn uint scan_casc_edge(Instr* ins, uint mask) {
-    BlockEdge edge = block_edges[ins.x];
-    for (int i = 0; i < edge.arg_count; i++) {
-        mask |= legacy_value_mask(block_edge_args[edge.first_arg + i]);
-    }
-    return mask;
-}
-
-fn uint scan_casc_regs(Cascade* ca) {
-    uint mask = 0;
-    for (sz i = 0; i < instrs.len(); i++) {
-        Instr* ins = &instrs[i];
-        if (ins.block != ca.block) continue;
-        switch (ins.op) {
-            case Op.LOAD:
-                mask |= legacy_value_mask(ins.a);
-                if (ins.c >= 0) mask |= legacy_value_mask(ins.c);
-            case Op.STORE:
-                mask |= legacy_value_mask(ins.a);
-                if (ins.c >= 0) mask |= legacy_value_mask(ins.c);
-            case Op.MOV:
-                if (ins.operand_kind == OperandKind.REGISTER && ins.a == ins.b) break;
-                mask |= legacy_value_mask(ins.a);
-                if (ins.operand_kind == OperandKind.REGISTER) mask |= legacy_value_mask(ins.b);
-            case Op.CVT: case Op.BITCAST:
-                mask |= legacy_value_mask(ins.a);
-                mask |= legacy_value_mask(ins.b);
-            case Op.ALU3:
-                mask |= legacy_value_mask(ins.a);
-                if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.REGISTER
-                        && ins.b == ins.c) break;
-                mask |= legacy_value_mask(ins.b);
-                if (ins.operand_kind == OperandKind.REGISTER) mask |= legacy_value_mask(ins.c);
-            case Op.ALU1: case Op.PRINT:
-                mask |= legacy_value_mask(ins.a);
-            case Op.JMP:
-                mask = scan_casc_edge(ins, mask);
-            case Op.BRZ: case Op.BRNZ:
-                mask |= legacy_value_mask(ins.a);
-                mask = scan_casc_edge(ins, mask);
-            default: break;
-        }
-    }
-    return mask;
-}
-
 fn void emit_async_callback(Output* out, int ci) {
     Cascade* ca = &cascades[ci];
-    out.appendf("typedef struct { RezCellMed meds[%d]; int64_t regs[16]; } AcState_%d;\n",
-                ca.med_count, ca.seq);
+    emit_async_state_decl(out, ca);
     out.appendf("static AcState_%d ac_state_%d;\n", ca.seq, ca.seq);
     out.appendf("static bool ac_pending_%d;\n", ca.seq);
     out.appendf("static uint32_t ac_out_gen_%d = 1;\n", ca.seq);
     out.appendf("static RzaResult ac_run_%d(void *context) {\n", ca.seq);
     out.append_string("    (void)context;\n");
-    uint mask = scan_casc_regs(ca);
-    for (int r = 0; r < 16; r++) {
-        if (mask & (1u << r)) {
-            out.appendf("    int64_t r%d = ac_state_%d.regs[%d];\n", r, ca.seq, r);
-        }
-    }
+    emit_async_callback_values(out, ca);
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         out.appendf("    void *p_%s = rez_deref_cell(ac_state_%d.meds[%d]);\n",
@@ -1471,6 +1304,7 @@ fn void emit_async_callback(Output* out, int ci) {
         out.append_string("    }\n");
     }
     emit_casc_instructions(out, 1, ca);
+    emit_async_callback_writeonly(out);
     out.appendf("    ac_pending_%d = false;\n", ca.seq);
     emit_async_publish(out, 1, ca.out_cell, ca.seq);
     emit_drain_result_check(out);
@@ -1778,14 +1612,12 @@ fn void emit_cancel_on_fault(Output* out, int ind) {
 
 fn void emit_proc_body(Output* out, int pi, bool lifecycle) {
     Proc* p = &procs[pi];
-    uint rd, wr;
-    scan_regs(pi + 1, &rd, &wr);
-    emit_regs_decl(out, 1, rd | wr);
-    emit_marked_value_decls(out, 1);
+    scan_live_values(pi + 1, &function_live_values);
+    emit_value_decls(out, 1, &function_live_values);
     if (lifecycle) emit_proc_frame_reset(out, p);
     emit_body(out, pi + 1);
     emit_proc_drain(out, lifecycle);
-    emit_writeonly_silence(out, 1, rd, wr);
+    emit_value_writeonly(out, 1, &function_live_values);
     emit_drain_result_check(out);
     if (lifecycle) emit_proc_frame_decay(out, p);
     out.append_string("    return true;\n");
@@ -1866,13 +1698,10 @@ fn void emit_proc(Output* out, int pi) {
 
 fn void emit_top_core(Output* out, String name) {
     out.appendf("static bool %s(void) {\n", name);
-    uint rd, wr;
-    scan_regs(0, &rd, &wr);
+    scan_live_values(0, &function_live_values);
     assert(frames[0].is_field);
     assert(frames[0].cap >= 64 && frames[0].cap <= ARENA_FRAME_MAX);
-    assert(rd <= 0xFFFF && wr <= 0xFFFF);
-    emit_regs_decl(out, 1, rd | wr);
-    emit_marked_value_decls(out, 1);
+    emit_value_decls(out, 1, &function_live_values);
     out.appendf("    if (!rez_frame_reset(f_field, NULL, A_field, %d)) {\n",
                 frames[0].cap);
     emit_coded_fault(out, 2, "RZA_FAULT_FRAME", 0, "frame allocation", "field");
@@ -1883,7 +1712,7 @@ fn void emit_top_core(Output* out, String name) {
     } else {
         emit_async_drain(out);
     }
-    emit_writeonly_silence(out, 1, rd, wr);
+    emit_value_writeonly(out, 1, &function_live_values);
     emit_drain_result_check(out);
     out.append_string("    return true;\n");
     out.append_string("rza_fault:\n");

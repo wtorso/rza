@@ -516,7 +516,8 @@ run_c3_unit() {
             tests/unit/numeric64_test.c3 tests/unit/float_test.c3 \
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
-            tests/unit/coptime_test.c3 tests/unit/lsp_navigation_test.c3 \
+            tests/unit/coptime_test.c3 tests/unit/emitter_value_test.c3 \
+            tests/unit/lsp_navigation_test.c3 \
             tests/support/harness.c3 tests/support/function_length.c3 \
             tests/support/source_style.c3 tests/unit/source_style_test.c3 \
             tests/unit/function_length_test.c3 \
@@ -776,6 +777,7 @@ DIR=tests/fixtures/values run_good named_basic
 DIR=tests/fixtures/values run_good named_float
 DIR=tests/fixtures/values run_good named_loop
 DIR=tests/fixtures/values run_good coptime_wrap
+DIR=tests/fixtures/values run_good async_values
 DIR=tests/fixtures/cascades run_good back_button
 DIR=tests/fixtures/cascades run_good cascade
 DIR=tests/fixtures/ownership run_good decay_subtree
@@ -1226,7 +1228,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=344
+EXPECTED_PASS=345
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1236,7 +1238,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=343; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=344; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

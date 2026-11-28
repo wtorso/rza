@@ -119,11 +119,11 @@ fn int? check_paths_and_indexed() {
     String second_c = emit_artifact("tests/fixtures/core/indexed.rza",
         temp_path("indexed-second.c"))!;
     if (!expect(first_c == second_c, "indexed emit is not deterministic")) return 1;
-    if (!expect(first_c.contains("if ((uint64_t)r2 > 56) {") &&
+    if (!expect(first_c.contains("if ((uint64_t)v2 > 56) {") &&
             !first_c.contains("rez_cell_bounds("), "constant raw cell bounds")) return 1;
     String casc_c = emit_artifact("tests/fixtures/core/bounds_casc_dynamic.rza",
         temp_path("bounds-casc.c"))!;
-    if (!expect(casc_c.contains("if ((uint64_t)r0 > 0) {") &&
+    if (!expect(casc_c.contains("if ((uint64_t)v0 > 0) {") &&
             !casc_c.contains("rez_cell_bounds("), "constant cascade bounds")) return 1;
     return 0;
 }
@@ -170,7 +170,7 @@ fn int? check_crc_dispatch_artifact() {
         temp_path("crc-dispatch.c"))!;
     if (!expect(generated.contains("static bool p_checksum_crc0_portable(void)") &&
             generated.contains("static bool p_checksum_crc0_sse42(void)") &&
-            generated.contains("rez_crc32c_u64_x86(r0"),
+            generated.contains("rez_crc32c_u64_x86(v0"),
             "CRC procedure has portable and hardware variants")) return 1;
     return 0;
 }
@@ -284,7 +284,7 @@ fn int? check_frame_free_artifact() {
 fn int? check_self_move_artifact() {
     String generated = emit_artifact("tests/fixtures/core/mov_self.rza",
         temp_path("self-move.c"))!;
-    if (!expect(!generated.contains("r0 = r0;"),
+    if (!expect(!generated.contains("v0 = v0;"),
             "self move is omitted from generated C")) return 1;
     return 0;
 }
@@ -389,7 +389,7 @@ fn int? check_numeric16_artifact() {
             "numeric16 artifact repeat/path hash")) return 1;
     String[] required = {
         "memcpy(&value, (char*)p + 1, 2)", "memcpy((char*)p + 1, &value, 2)",
-        "r1 = rez_i16_from_bits(value)",
+        "v1 = rez_i16_from_bits(value)",
         "rez_i16_add", "rez_u16_cadd", "rez_i16_div_invalid",
         "rez_shift16_invalid", "rez_u16_shl",
     };
@@ -418,7 +418,7 @@ fn int? check_numeric32_artifact() {
             "numeric32 artifact repeat/path hash")) return 1;
     String[] exact_access = {
         "memcpy(&value, (char*)p + 1, 4)", "memcpy((char*)p + 1, &value, 4)",
-        "r1 = rez_i32_from_bits(value)",
+        "v1 = rez_i32_from_bits(value)",
     };
     foreach (needle : exact_access) {
         if (!expect(first.contains(needle), "numeric32 artifact exact four-byte access")) {
@@ -453,8 +453,8 @@ fn int? check_numeric64_artifact() {
     if (!expect(first == second && first.starts_with(source_prefix(source.str_view())),
             "numeric64 artifact repeat/path hash")) return 1;
     String[] exact_access = {
-        "memcpy(&value, (char*)p + 1, 8)", "memcpy((char*)p + 1, &r0, 8)",
-        "r1 = rez_u64_from_bits(value)",
+        "memcpy(&value, (char*)p + 1, 8)", "memcpy((char*)p + 1, &v0, 8)",
+        "v1 = rez_u64_from_bits(value)",
     };
     foreach (needle : exact_access) {
         if (!expect(first.contains(needle), "numeric64 artifact exact eight-byte access")) {
@@ -640,17 +640,17 @@ fn int? check_float_memory_artifact() {
     String library = emit_lib_artifact(source, temp_path("float-memory.c"))!;
     if (run_float_memory_driver(library, "float-memory-clean", "")! != 0) return 1;
     if (check_float_memory_mutation(library, "float-memory-upper",
-            "r1 = rez_f32_from_bits((uint64_t)r0);", "r1 = r0;",
+            "v1 = rez_f32_from_bits((uint64_t)v0);", "v1 = v0;",
             "F32_UPPER\n")! != 0) return 1;
-    String f32_before = "{ uint32_t value = (uint32_t)rez_i64_bits(r2);\n"
+    String f32_before = "{ uint32_t value = (uint32_t)rez_i64_bits(v2);\n"
         "        memcpy((char*)p_data_m + 8, &value, 4);";
-    String f32_after = "{ uint64_t value[2] = { rez_i64_bits(r2), 0 };\n"
+    String f32_after = "{ uint64_t value[2] = { rez_i64_bits(v2), 0 };\n"
         "        memcpy((char*)p_data_m + 8, &value, 8);";
     if (check_float_memory_mutation(library, "float-memory-wide32", f32_before,
             f32_after, "F32_CANARY\n")! != 0) return 1;
-    String f64_before = "{ uint64_t value = (uint64_t)rez_i64_bits(r3);\n"
+    String f64_before = "{ uint64_t value = (uint64_t)rez_i64_bits(v3);\n"
         "        memcpy((char*)p_data_m + 16, &value, 8);";
-    String f64_after = "{ uint64_t value[2] = { rez_i64_bits(r3), 0 };\n"
+    String f64_after = "{ uint64_t value[2] = { rez_i64_bits(v3), 0 };\n"
         "        memcpy((char*)p_data_m + 16, &value, 16);";
     if (check_float_memory_mutation(library, "float-memory-wide64", f64_before,
             f64_after, "F64_CANARY\n")! != 0) return 1;
@@ -890,7 +890,7 @@ fn int? check_float_profile_artifact() {
             "float strict profile or exact-width access")) return 1;
     String conversion = emit_artifact("tests/fixtures/core/float_cvt_invalid.rza",
         temp_path("float-conversion-guard.c"))!;
-    if (!expect(conversion.contains("if (rez_f32_to_i32(r0, &r1))") &&
+    if (!expect(conversion.contains("if (rez_f32_to_i32(v0, &v1))") &&
             conversion.contains("\"invalid conversion\""),
             "float conversion guard artifact")) return 1;
     io::printn("FLOAT_ARTIFACT_PROFILE OK");

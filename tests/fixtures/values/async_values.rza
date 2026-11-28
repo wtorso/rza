@@ -1,0 +1,27 @@
+res state, field, 8
+med state_m, state, field
+mov seed, 40
+store [state_m + 0], seed
+proc worker:
+    coptime ONE:i64 = 1
+    mov unused, 99
+    load outer, [state_m + 0]
+    acasc bump: state_m -> out
+        load current, [state_m + 0]
+        add next, current, ONE
+        store [state_m + 0], next
+        add observed, next, outer
+        print observed
+        mov discarded, ONE
+    endc
+    med out_m, out, field
+    probe out_m
+    await completed
+    print completed
+    probe out_m
+    ret
+call worker
+call worker
+load final, [state_m + 0]
+print final
+ret

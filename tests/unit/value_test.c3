@@ -160,8 +160,8 @@ fn void strict_values_emit_distinct_zero_initialized_locals() @test {
     prepare_checker("mov answer, 41\nprint answer\n");
     ValueId answer = value_find("answer", 0);
     assert(answer == 16);
-    assert(value_cname(0) == "r0");
-    assert(value_cname(15) == "r15");
+    assert(value_cname(0) == "v0");
+    assert(value_cname(15) == "v15");
     assert(value_cname(answer) == "v16");
     Output out;
     out.init(64, 64);

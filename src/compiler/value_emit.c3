@@ -1,67 +1,217 @@
 module rez3asm;
 
-bool[NODE_MAX] value_read_marks;
-bool[NODE_MAX] value_write_marks;
+import std::collections::list;
 
-const String[16] LEGACY_C_VALUE_NAMES = {
-	"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7",
-	"r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
+struct ValueScan {
+	bool[NODE_MAX] reads;
+	bool[NODE_MAX] writes;
+}
+
+ValueScan function_value_scan;
+ValueScan async_value_scan;
+int[NODE_MAX] function_live_storage;
+int[NODE_MAX] async_live_storage;
+int[NODE_MAX] async_capture_storage;
+List{int} function_live_values;
+List{int} async_live_values;
+List{int} async_capture_values;
+
+const String[16] C_VALUE_NAMES = {
+	"v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
+	"v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15"
 };
 
 fn String value_cname(int value_id) {
 	assert(value_id >= 0 && value_id < (int)values.len());
 	assert(values[value_id].kind == ValueKind.RUNTIME);
-	if (value_id < 16) return LEGACY_C_VALUE_NAMES[value_id];
+	if (value_id < 16) return C_VALUE_NAMES[value_id];
 	DString out = dstring::new_with_capacity(workmem, 16);
 	defer out.free();
-	out.appendf(value_id < 16 ? "r%d" : "v%d", value_id);
+	out.appendf("v%d", value_id);
 	return out.copy_str(workmem);
 }
 
 fn void emit_value_decl(Output* out, int indent, int value_id) {
-	assert(value_id >= 16 && value_id < (int)values.len());
+	assert(value_id >= 0 && value_id < (int)values.len());
 	assert(values[value_id].kind == ValueKind.RUNTIME);
 	pad(out, indent);
 	out.appendf("int64_t %s = 0;\n", value_cname(value_id));
 }
 
-fn uint legacy_value_mask(int value_id) {
-	if (value_id < 0) return 0;
-	assert(value_id < (int)values.len());
-	if (value_id >= 16) return 0;
-	return 1u << value_id;
+fn void prepare_value_scans() {
+	function_live_values = {};
+	async_live_values = {};
+	async_capture_values = {};
+	function_live_values.init_wrapping_array(workmem, function_live_storage[..]);
+	async_live_values.init_wrapping_array(workmem, async_live_storage[..]);
+	async_capture_values.init_wrapping_array(workmem, async_capture_storage[..]);
 }
 
-fn void clear_value_marks() {
-	for (int id = 16; id < (int)values.len(); id++) {
-		value_read_marks[id] = false;
-		value_write_marks[id] = false;
+fn void clear_value_scan(ValueScan* scan) {
+	for (int id = 0; id < (int)values.len(); id++) {
+		scan.reads[id] = false;
+		scan.writes[id] = false;
 	}
 }
 
-fn uint mark_value_read(int value_id, uint mask) {
-	if (value_id >= 16) value_read_marks[value_id] = true;
-	return mask | legacy_value_mask(value_id);
+fn void mark_value(ValueScan* scan, int value_id, bool write) {
+	assert(value_id >= 0 && value_id < (int)values.len());
+	if (values[value_id].kind != ValueKind.RUNTIME) return;
+	if (write) {
+		scan.writes[value_id] = true;
+	} else {
+		scan.reads[value_id] = true;
+	}
 }
 
-fn uint mark_value_write(int value_id, uint mask) {
-	if (value_id >= 16) value_write_marks[value_id] = true;
-	return mask | legacy_value_mask(value_id);
+fn void scan_label_writes(Instr* ins, ValueScan* scan) {
+	int? found = label_map.get(label_key(ins.block, ins.s1));
+	if (catch found) return;
+	int successor = labels[found].param_block;
+	if (successor < 0) return;
+	Block block = blocks[successor];
+	for (int i = 0; i < block.param_count; i++) {
+		mark_value(scan, block_params[(sz)(block.first_param + i)].value, true);
+	}
 }
 
-fn void emit_marked_value_decls(Output* out, int indent) {
-	for (int id = 16; id < (int)values.len(); id++) {
-		if (value_read_marks[id] || value_write_marks[id]) {
-			emit_value_decl(out, indent, id);
+fn void scan_edge_reads(Instr* ins, ValueScan* scan) {
+	BlockEdge edge = block_edges[ins.x];
+	for (int i = 0; i < edge.arg_count; i++) {
+		mark_value(scan, block_edge_args[edge.first_arg + i], false);
+	}
+}
+
+fn void scan_value_instruction(Instr* ins, ValueScan* scan) {
+	switch (ins.op) {
+		case Op.LOAD:
+			mark_value(scan, ins.a, true);
+			if (ins.c >= 0) mark_value(scan, ins.c, false);
+		case Op.STORE:
+			mark_value(scan, ins.a, false);
+			if (ins.c >= 0) mark_value(scan, ins.c, false);
+		case Op.VIEW:
+			if (meds[ins.x].view_offset.operand_kind == OperandKind.REGISTER) {
+				mark_value(scan, meds[ins.x].view_offset.reg, false);
+			}
+			if (meds[ins.x].view_length.operand_kind == OperandKind.REGISTER) {
+				mark_value(scan, meds[ins.x].view_length.reg, false);
+			}
+		case Op.MOV:
+			if (ins.operand_kind == OperandKind.REGISTER && ins.a == ins.b) break;
+			mark_value(scan, ins.a, true);
+			if (ins.operand_kind == OperandKind.REGISTER) mark_value(scan, ins.b, false);
+		case Op.CVT: case Op.BITCAST:
+			mark_value(scan, ins.a, true);
+			mark_value(scan, ins.b, false);
+		case Op.ALU3:
+			mark_value(scan, ins.a, true);
+			if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.REGISTER
+					&& ins.b == ins.c) break;
+			mark_value(scan, ins.b, false);
+			if (ins.operand_kind == OperandKind.REGISTER) mark_value(scan, ins.c, false);
+		case Op.ALU1:
+			mark_value(scan, ins.a, false);
+			mark_value(scan, ins.a, true);
+		case Op.PRINT: mark_value(scan, ins.a, false);
+		case Op.AWAIT: mark_value(scan, ins.a, true);
+		case Op.LABEL: scan_label_writes(ins, scan);
+		case Op.JMP: scan_edge_reads(ins, scan);
+		case Op.BRZ: case Op.BRNZ:
+			mark_value(scan, ins.a, false);
+			scan_edge_reads(ins, scan);
+		default: break;
+	}
+}
+
+fn bool value_is_async_local(int value_id) {
+	int block = values[value_id].block;
+	if (blocks[block].kind != 2) return false;
+	int cascade = blocks[block].aux - 1;
+	assert(cascade >= 0 && cascade < (int)cascades.len());
+	return cascades[cascade].is_async;
+}
+
+fn bool value_belongs_to_cascade(int value_id, Cascade* cascade) {
+	int block = values[value_id].block;
+	return blocks[block].kind == 2 && blocks[block].aux == blocks[cascade.block].aux;
+}
+
+fn void scan_live_values(int func, List{int}* live) {
+	live.clear();
+	clear_value_scan(&function_value_scan);
+	int first, end;
+	func_instr_bounds(func, &first, &end);
+	for (int i = first; i < end; i++) {
+		Instr* ins = &instrs[i];
+		if (func == 0 && ins.func != 0) continue;
+		scan_value_instruction(ins, &function_value_scan);
+	}
+	for (int id = 0; id < (int)values.len(); id++) {
+		bool used = function_value_scan.reads[id] || function_value_scan.writes[id];
+		if (used && !value_is_async_local(id)) live.push(id);
+	}
+}
+
+fn void scan_async_values(Cascade* cascade) {
+	async_live_values.clear();
+	async_capture_values.clear();
+	clear_value_scan(&async_value_scan);
+	foreach (ins : instrs) {
+		if (ins.block != cascade.block) continue;
+		scan_value_instruction(&ins, &async_value_scan);
+	}
+	for (int id = 0; id < (int)values.len(); id++) {
+		if (async_value_scan.reads[id] || async_value_scan.writes[id]) {
+			async_live_values.push(id);
+		}
+		if (async_value_scan.reads[id] && !value_belongs_to_cascade(id, cascade)) {
+			async_capture_values.push(id);
 		}
 	}
 }
 
-fn void emit_marked_value_writeonly(Output* out, int indent) {
-	for (int id = 16; id < (int)values.len(); id++) {
-		if (value_write_marks[id] && !value_read_marks[id]) {
-			pad(out, indent);
-			out.appendf("(void)%s;\n", value_cname(id));
-		}
+fn void emit_value_decls(Output* out, int indent, List{int}* live) {
+	foreach (id : *live) emit_value_decl(out, indent, id);
+}
+
+fn void emit_value_writeonly(Output* out, int indent, List{int}* live) {
+	foreach (id : *live) {
+		if (!function_value_scan.writes[id] || function_value_scan.reads[id]) continue;
+		pad(out, indent);
+		out.appendf("(void)%s;\n", value_cname(id));
+	}
+}
+
+fn void emit_async_value_capture(Output* out, Cascade* cascade) {
+	scan_async_values(cascade);
+	foreach (i, id : async_capture_values) {
+		pad(out, 2);
+		out.appendf("ac_state_%d.values[%d] = %s;\n",
+			cascade.seq, i, value_cname(id));
+	}
+}
+
+fn void emit_async_state_decl(Output* out, Cascade* cascade) {
+	scan_async_values(cascade);
+	out.appendf("typedef struct { RezCellMed meds[%d];", cascade.med_count);
+	if (async_capture_values.len() > 0) {
+		out.appendf(" int64_t values[%d];", async_capture_values.len());
+	}
+	out.appendf(" } AcState_%d;\n", cascade.seq);
+}
+
+fn void emit_async_callback_values(Output* out, Cascade* cascade) {
+	foreach (id : async_live_values) emit_value_decl(out, 1, id);
+	foreach (i, id : async_capture_values) {
+		out.appendf("    %s = ac_state_%d.values[%d];\n",
+			value_cname(id), cascade.seq, i);
+	}
+}
+
+fn void emit_async_callback_writeonly(Output* out) {
+	foreach (id : async_live_values) {
+		if (!async_value_scan.writes[id] || async_value_scan.reads[id]) continue;
+		out.appendf("    (void)%s;\n", value_cname(id));
 	}
 }

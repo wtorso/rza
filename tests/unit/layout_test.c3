@@ -70,7 +70,7 @@ fn void layout_offset_expression_capacity() @test {
     DString out = dstring::new(workmem);
     defer out.free();
     append_access_offset(&out, &ins);
-    assert(out.str_view() == "(uint64_t)r15 * 2147483632 + 8");
+    assert(out.str_view() == "(uint64_t)v15 * 2147483632 + 8");
     assert(out.len() < OFFSET_STRING_BYTES);
     free_checker();
 }

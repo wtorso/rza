@@ -1191,13 +1191,13 @@ fn void float_mutate_fma(String* text, FloatCase item) {
     String helper = float_fma_helper(item.width);
     float_replace_required(text, "static bool rez3asm_main(void) {",
         float_concat(helper, "static bool rez3asm_main(void) {"));
-    String before_mul = single ? "r2 = rez_f32_mul(r0, r1);" : "r2 = rez_f64_mul(r0, r1);";
-    String after_mul = single ? "r2 = rez_f32_fma_probe(r0, r1, rez_f32_from_bits(0xbf800000ULL));"
-        : "r2 = rez_f64_fma_probe(r0, r1, rez_f64_from_bits(0xbff0000000000000ULL));";
+    String before_mul = single ? "v2 = rez_f32_mul(v0, v1);" : "v2 = rez_f64_mul(v0, v1);";
+    String after_mul = single ? "v2 = rez_f32_fma_probe(v0, v1, rez_f32_from_bits(0xbf800000ULL));"
+        : "v2 = rez_f64_fma_probe(v0, v1, rez_f64_from_bits(0xbff0000000000000ULL));";
     float_replace_required(text, before_mul, "");
     String before_add = single
-        ? "r2 = rez_f32_add(r2, rez_f32_from_bits(0xbf800000ULL));"
-        : "r2 = rez_f64_add(r2, rez_f64_from_bits(0xbff0000000000000ULL));";
+        ? "v2 = rez_f32_add(v2, rez_f32_from_bits(0xbf800000ULL));"
+        : "v2 = rez_f64_add(v2, rez_f64_from_bits(0xbff0000000000000ULL));";
     float_replace_required(text, before_add, after_mul);
 }
 

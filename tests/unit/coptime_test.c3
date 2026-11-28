@@ -1,5 +1,7 @@
 module rez3asm;
 
+import std::collections::list;
+
 fn void coptime_evaluates_wrapping_comparisons_and_shifts() @test {
     prepare_checker("");
     Immediate result;
@@ -186,14 +188,12 @@ fn void coptime_folds_all_immediate_consumers() @test {
     assert(instrs[5].operand_kind == OperandKind.IMMEDIATE);
     assert(instrs[5].immediate.bits == 0);
     assert(instrs[6].b == 1 && instrs[6].c == -1);
-    uint read;
-    uint written;
-    scan_regs(0, &read, &written);
-    int x = value_find("X", 0);
-    assert(!value_read_marks[x] && !value_write_marks[x]);
-    Output out;
-    out.init(1024, 1024);
-    emit_marked_value_decls(&out, 1);
-    assert(!out.str_view().contains("v21"));
+    int[NODE_MAX] storage;
+    List{int} live;
+    live.init_wrapping_array(workmem, storage[..]);
+    live.clear();
+    prepare_emit_info();
+    scan_live_values(0, &live);
+    assert(!live.contains(value_find("X", 0)));
     free_checker();
 }
