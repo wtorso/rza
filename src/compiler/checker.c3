@@ -20,6 +20,7 @@ fn void init_state_lists() {
 	labels.init(list_mem, NODE_MAX);
 	instrs.init(list_mem, NODE_MAX);
 	values.init(list_mem, NODE_MAX);
+	block_params.init(list_mem, NODE_MAX);
 	lsp_diags.init(list_mem, LSP_DIAG_MAX + 1);
 	g_state_inited = true;
 }
@@ -37,6 +38,8 @@ fn void reset_state() {
 	blocks.clear();
 	labels.clear();
 	instrs.clear();
+	block_params.clear();
+	reset_block_edges();
 	lsp_diags.clear();
 	frame_map.clear();
 	cell_map.clear();
@@ -468,18 +471,39 @@ fn String label_key(int block, String name) {
 	return key.str_view();
 }
 
-fn void add_label(String name, int line) {
+fn bool block_needs_fallthrough(int block) {
+	if (instrs.len() == 0) return true;
+	Instr previous = instrs[instrs.len() - 1];
+	if (previous.block != block) return true;
+	return previous.op != Op.JMP && previous.op != Op.RET;
+}
+
+fn void add_label(String name, String arguments, int line) {
+	if (!check_name(name, line)) return;
 	if (at_capacity(labels.len(), line, "labels")) return;
 	int bid = cur_block();
 	if (label_map.has_key(label_key(bid, name))) {
 		viol(line, "DUP", cat({ "duplicate label ", name }));
 		return;
 	}
-	labels.push({ .name = name, .line = line, .block = bid, .referenced = false });
+	int param_block = -1;
+	if (block_argument_count(arguments) > 0) {
+		if (at_capacity(blocks.len(), line, "blocks")) return;
+		param_block = (int)blocks.len();
+		blocks.push({
+			.kind = blocks[bid].kind, .aux = blocks[bid].aux,
+			.first_param = (int)block_params.len()
+		});
+	}
+	labels.push({
+		.name = name, .line = line, .block = bid,
+		.param_block = param_block, .referenced = false
+	});
 	label_map.set(label_key(bid, name), (int)labels.len() - 1);
 	label_names.set(name, 1);
-	Instr ins = { .op = Op.LABEL, .line = line, .s1 = name };
-	add_instr(ins);
+	if (param_block >= 0 && !block_define_params(name, arguments, line)) return;
+	if (block_needs_fallthrough(bid) && !block_bind_edge(name, "", line, true)) return;
+	add_instr({ .op = Op.LABEL, .line = line, .s1 = name });
 }
 
 // --- операции владения -------------------------------------------------------------
@@ -1226,18 +1250,35 @@ fn void op_await(String rest, int line) {
 fn void op_jmp(String rest, int line) {
 	assert(line > 0);
 	assert(rest.len <= SOURCE_BYTES_MAX);
-	String tgt = rest.trim();
-	if (!check_name(tgt, line)) return;
-	add_instr({ .op = Op.JMP, .line = line, .s1 = tgt });
+	String target, arguments;
+	if (!block_parse_target(rest, &target, &arguments)) {
+		viol(line, "STRUCT", cat({ "bad jump target ", rest }));
+		return;
+	}
+	if (!block_bind_edge(target, arguments, line, false)) return;
+	add_instr({
+		.op = Op.JMP, .line = line, .s1 = target, .x = block_edge_count - 1
+	});
 }
 
 fn void op_br(String rest, int line, bool is_brz) {
-	String[2] buf;
-	if (!split_ops_exact(rest, 2, line, is_brz ? "brz" : "brnz", &buf)) return;
-	int r = parse_value(buf[0], line);
-	if (r < 0) return;
-	if (!check_name(buf[1], line)) return;
-	add_instr({ .op = is_brz ? Op.BRZ : Op.BRNZ, .line = line, .a = r, .s1 = buf[1] });
+	sz? comma = rest.index_of_char(',');
+	if (catch comma) {
+		viol(line, "STRUCT", cat({ "bad operands for ", is_brz ? "brz" : "brnz" }));
+		return;
+	}
+	String condition = rest[:comma].trim();
+	String target, arguments;
+	if (!block_parse_target(rest[comma + 1..], &target, &arguments)) {
+		viol(line, "STRUCT", cat({ "bad operands for ", is_brz ? "brz" : "brnz" }));
+		return;
+	}
+	int r = parse_value(condition, line);
+	if (r < 0 || !block_bind_edge(target, arguments, line, false)) return;
+	add_instr({
+		.op = is_brz ? Op.BRZ : Op.BRNZ, .line = line,
+		.a = r, .s1 = target, .x = block_edge_count - 1
+	});
 }
 
 fn bool check_proc_call(int caller_index, int callee_index, int line) {
@@ -1692,6 +1733,18 @@ fn void open_proc_line(String line, int n, int sp) {
 	}
 }
 
+fn bool parse_label_line(String line, int line_number) {
+	String name, arguments;
+	int parsed = block_parse_label(line, &name, &arguments);
+	if (parsed < 0) {
+		viol(line_number, "STRUCT", "malformed label");
+		return true;
+	}
+	if (parsed == 0) return false;
+	add_label(name, arguments, line_number);
+	return true;
+}
+
 fn void run(String text) {
 	source_hash = sha256::hash(text);
 	String[] lines = text.split(workmem, "\n");
@@ -1712,10 +1765,7 @@ fn void run(String text) {
 				end_casc(n);
 				continue;
 			}
-			if (line.len > 1 && line[line.len - 1] == ':' && is_name(line[:line.len - 1])) {
-				add_label(line[:line.len - 1], n);
-				continue;
-			}
+			if (parse_label_line(line, n)) continue;
 			parse_instr(line, n, true);
 			continue;
 		}
@@ -1723,10 +1773,7 @@ fn void run(String text) {
 			viol(n, "STRUCT", "endc without casc");
 			continue;
 		}
-		if (line.len > 1 && line[line.len - 1] == ':' && is_name(line[:line.len - 1])) {
-			add_label(line[:line.len - 1], n);
-			continue;
-		}
+		if (parse_label_line(line, n)) continue;
 		// служебные слова
 		sz sp = (sz)line.len;
 		for (sz j = 0; j < line.len; j++) {
@@ -1781,30 +1828,7 @@ fn void finish_run() {
 }
 
 fn void check_jumps() {
-	for (sz i = 0; i < instrs.len(); i++) {
-		Instr* ins = &instrs[i];
-		if (ins.op != Op.JMP && ins.op != Op.BRZ && ins.op != Op.BRNZ) continue;
-		if (try li = label_map.get(label_key(ins.block, ins.s1))) {
-			labels[li].referenced = true;
-			continue;
-		}
-		if (label_names.has_key(ins.s1)) {
-			viol(
-				ins.line,
-				"STRUCT",
-				cat(
-					{
-						"jump to label ",
-						ins.s1,
-						" of another lexical block ",
-						"(cross-block jumps are forbidden)"
-					}
-				)
-			);
-		} else {
-			viol(ins.line, "STRUCT", cat({ "jump to unknown label ", ins.s1 }));
-		}
-	}
+	block_resolve_edges();
 }
 
 fn void compute_caps() {

@@ -23,6 +23,7 @@ fn void free_checker() {
     labels.free();
     instrs.free();
     values.free();
+    block_params.free();
     lsp_diags.free();
     g_state_inited = false;
     g_lsp_mode = false;

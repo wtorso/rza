@@ -5,7 +5,14 @@ fn int parse_value(String token, int line) {
 	if (!check_name(token, line)) return -1;
 	int id = value_find(token, cur_block());
 	if (id < 0) {
-		viol(line, "STRUCT", cat({ "unknown value ", token }));
+		int hidden = value_find_in_scope(token, cur_block());
+		if (hidden >= 0 && blocks[values[hidden].block].kind == 2) {
+			viol(line, "SCOPE", cat({
+				"value ", token, " is not visible outside its cascade"
+			}));
+		} else {
+			viol(line, "STRUCT", cat({ "unknown value ", token }));
+		}
 	}
 	return id;
 }

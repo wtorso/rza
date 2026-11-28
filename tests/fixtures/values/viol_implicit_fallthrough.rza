@@ -1,0 +1,6 @@
+mov flag, 0
+brz flag, done
+loop(current):
+jmp done
+done:
+ret

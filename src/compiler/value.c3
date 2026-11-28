@@ -33,7 +33,8 @@ fn int value_scope(int block) {
 	int cascade_index = current.aux - 1;
 	assert(cascade_index >= 0 && cascade_index < (int)cascades.len());
 	Cascade owner = cascades[cascade_index];
-	assert(owner.seq == current.aux && owner.block == block);
+	assert(owner.seq == current.aux);
+	assert(owner.block == block || blocks[owner.block].aux == current.aux);
 	return owner.scope;
 }
 
@@ -51,7 +52,7 @@ fn int value_new(ValueKind kind, ScalarType scalar_type, int block, String sourc
 	return id;
 }
 
-fn int value_find(String name, int block) {
+fn int value_find_in_scope(String name, int block) {
 	assert(name.len > 0);
 	assert(block >= 0 && block < (int)blocks.len());
 	int? found = value_names.get(name);
@@ -66,8 +67,23 @@ fn int value_find(String name, int block) {
 	return -1;
 }
 
+fn int value_find(String name, int block) {
+	int id = value_find_in_scope(name, block);
+	while (id >= 0) {
+		int defining_block = values[id].block;
+		bool same_cascade = blocks[block].kind == 2 &&
+			blocks[block].aux == blocks[defining_block].aux;
+		if (blocks[defining_block].kind != 2 || same_cascade) return id;
+		id = values[id].next_name;
+		while (id >= 0 && value_scope(values[id].block) != value_scope(block)) {
+			id = values[id].next_name;
+		}
+	}
+	return -1;
+}
+
 fn int value_define(String name, int block, ScalarType scalar_type, int line) {
-	if (value_find(name, block) >= 0) {
+	if (value_find_in_scope(name, block) >= 0) {
 		viol(line, "DUP", cat({ "duplicate value ", name }));
 		return -1;
 	}

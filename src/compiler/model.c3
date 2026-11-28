@@ -162,12 +162,15 @@ struct Cascade {
 struct Block {
 	int kind;
 	int aux;
+	int first_param;
+	int param_count;
 } // 0 top, 1 proc (aux=idx), 2 casc (aux=seq)
 
 struct LabelDef {
 	String name;
 	int line;
 	int block;
+	int param_block;
 	bool referenced;
 }
 

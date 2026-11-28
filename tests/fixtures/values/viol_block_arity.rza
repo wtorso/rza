@@ -1,0 +1,5 @@
+mov acc, 0
+jmp loop()
+loop(current):
+print current
+ret

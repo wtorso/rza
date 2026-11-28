@@ -166,6 +166,26 @@ fn void func_instr_bounds(int func, int* first, int* end) {
     *end = info.last_instr + 1;
 }
 
+fn uint scan_label_writes(Instr* ins, uint mask) {
+    int? found = label_map.get(label_key(ins.block, ins.s1));
+    if (catch found) return mask;
+    int successor = labels[found].param_block;
+    if (successor < 0) return mask;
+    Block block = blocks[successor];
+    for (int i = 0; i < block.param_count; i++) {
+        mask = mark_value_write(block_params[(sz)(block.first_param + i)].value, mask);
+    }
+    return mask;
+}
+
+fn uint scan_edge_reads(Instr* ins, uint mask) {
+    BlockEdge edge = block_edges[ins.x];
+    for (int i = 0; i < edge.arg_count; i++) {
+        mask = mark_value_read(block_edge_args[edge.first_arg + i], mask);
+    }
+    return mask;
+}
+
 // Legacy registers use masks; named values use fixed-storage read/write marks.
 fn void scan_regs(int func, uint* rd, uint* wr) {
     *rd = 0; *wr = 0;
@@ -211,8 +231,14 @@ fn void scan_regs(int func, uint* rd, uint* wr) {
                 *wr = mark_value_write(ins.a, *wr);
             case Op.PRINT: *rd = mark_value_read(ins.a, *rd);
             case Op.AWAIT: *wr = mark_value_write(ins.a, *wr);
-            case Op.BRZ:   *rd = mark_value_read(ins.a, *rd);
-            case Op.BRNZ:  *rd = mark_value_read(ins.a, *rd);
+            case Op.LABEL: *wr = scan_label_writes(ins, *wr);
+            case Op.JMP:   *rd = scan_edge_reads(ins, *rd);
+            case Op.BRZ:
+                *rd = mark_value_read(ins.a, *rd);
+                *rd = scan_edge_reads(ins, *rd);
+            case Op.BRNZ:
+                *rd = mark_value_read(ins.a, *rd);
+                *rd = scan_edge_reads(ins, *rd);
             default: break;
         }
     }
@@ -1255,6 +1281,37 @@ fn void emit_mov(Output* out, int ind, Instr* ins) {
     }
 }
 
+fn void emit_edge_arguments(Output* out, int ind, Instr* ins) {
+    block_emit_edge = ins.x;
+    block_emit_indent = ind;
+    emit_block_arguments(out, ins.block, block_edges[ins.x].successor);
+    block_emit_edge = -1;
+}
+
+fn void emit_jump(Output* out, int ind, Instr* ins) {
+    emit_edge_arguments(out, ind, ins);
+    pad(out, ind);
+    out.appendf("goto %s;\n", label_cname(ins.block, ins.s1));
+}
+
+fn void emit_branch(Output* out, int ind, Instr* ins) {
+    String condition = ins.op == Op.BRZ ? "==" : "!=";
+    int successor = block_edges[ins.x].successor;
+    if (successor < 0) {
+        pad(out, ind);
+        out.appendf("if (%s %s 0) goto %s;\n",
+            value_cname(ins.a), condition, label_cname(ins.block, ins.s1));
+        return;
+    }
+    pad(out, ind);
+    out.appendf("if (%s %s 0) {\n", value_cname(ins.a), condition);
+    emit_edge_arguments(out, ind + 1, ins);
+    pad(out, ind + 1);
+    out.appendf("goto %s;\n", label_cname(ins.block, ins.s1));
+    pad(out, ind);
+    out.append_string("}\n");
+}
+
 fn void emit_casc_instructions(Output* out, int ind, Cascade* ca) {
     for (sz i = 0; i < instrs.len(); i++) {
         Instr* ins = &instrs[i];
@@ -1280,17 +1337,8 @@ fn void emit_casc_instructions(Output* out, int ind, Cascade* ca) {
             case Op.PRINT:
                 pad(out, ind);
                 out.appendf("printf(\"%%lld\\n\", (long long)%s);\n", value_cname(ins.a));
-            case Op.JMP:
-                pad(out, ind);
-                out.appendf("goto %s;\n", label_cname(ins.block, ins.s1));
-            case Op.BRZ:
-                pad(out, ind);
-                out.appendf("if (%s == 0) goto %s;\n",
-                    value_cname(ins.a), label_cname(ins.block, ins.s1));
-            case Op.BRNZ:
-                pad(out, ind);
-                out.appendf("if (%s != 0) goto %s;\n",
-                    value_cname(ins.a), label_cname(ins.block, ins.s1));
+            case Op.JMP: emit_jump(out, ind, ins);
+            case Op.BRZ: case Op.BRNZ: emit_branch(out, ind, ins);
             default: break;
         }
     }
@@ -1350,6 +1398,14 @@ fn void emit_async_publish(Output* out, int ind, int cell, int seq) {
     }
 }
 
+fn uint scan_casc_edge(Instr* ins, uint mask) {
+    BlockEdge edge = block_edges[ins.x];
+    for (int i = 0; i < edge.arg_count; i++) {
+        mask |= legacy_value_mask(block_edge_args[edge.first_arg + i]);
+    }
+    return mask;
+}
+
 fn uint scan_casc_regs(Cascade* ca) {
     uint mask = 0;
     for (sz i = 0; i < instrs.len(); i++) {
@@ -1375,8 +1431,13 @@ fn uint scan_casc_regs(Cascade* ca) {
                         && ins.b == ins.c) break;
                 mask |= legacy_value_mask(ins.b);
                 if (ins.operand_kind == OperandKind.REGISTER) mask |= legacy_value_mask(ins.c);
-            case Op.ALU1: case Op.PRINT: case Op.BRZ: case Op.BRNZ:
+            case Op.ALU1: case Op.PRINT:
                 mask |= legacy_value_mask(ins.a);
+            case Op.JMP:
+                mask = scan_casc_edge(ins, mask);
+            case Op.BRZ: case Op.BRNZ:
+                mask |= legacy_value_mask(ins.a);
+                mask = scan_casc_edge(ins, mask);
             default: break;
         }
     }
@@ -1648,17 +1709,8 @@ fn void emit_body(Output* out, int func) {
             case Op.PRINT:
                 pad(out, ind);
                 out.appendf("printf(\"%%lld\\n\", (long long)%s);\n", value_cname(ins.a));
-            case Op.JMP:
-                pad(out, ind);
-                out.appendf("goto %s;\n", label_cname(ins.block, ins.s1));
-            case Op.BRZ:
-                pad(out, ind);
-                out.appendf("if (%s == 0) goto %s;\n",
-                            value_cname(ins.a), label_cname(ins.block, ins.s1));
-            case Op.BRNZ:
-                pad(out, ind);
-                out.appendf("if (%s != 0) goto %s;\n",
-                            value_cname(ins.a), label_cname(ins.block, ins.s1));
+            case Op.JMP: emit_jump(out, ind, ins);
+            case Op.BRZ: case Op.BRNZ: emit_branch(out, ind, ins);
             case Op.CALL: emit_call(out, ind, ins);
             case Op.AWAIT: emit_await(out, ind, ins);
             case Op.RET: case Op.LAYOUT:

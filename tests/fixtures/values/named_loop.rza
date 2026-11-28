@@ -1,0 +1,22 @@
+mov acc, 0
+mov index, 0
+jmp loop(acc, index)
+loop(current, i):
+add next, current, i
+inc following, i
+slt again, following, 4
+brnz again, loop(next, following)
+jmp done
+done:
+mov left, 1
+mov right, 2
+mov steps, 0
+jmp exchange(left, right, steps)
+exchange(a, b, n):
+inc next_n, n
+slt more, next_n, 3
+brnz more, exchange(b, a, next_n)
+print a
+print b
+print next
+ret
