@@ -124,6 +124,13 @@ fn void coptime_rejects_type_mismatches() @test {
         "unsupported coptime type f32");
 }
 
+fn void coptime_rejects_whitespace_before_type_colon() @test {
+    expect_coptime_error("coptime ANSWER :i64 = 41\n", 1,
+        "malformed coptime declaration");
+    expect_coptime_error("coptime ANSWER\t:i64 = 41\n", 1,
+        "malformed coptime declaration");
+}
+
 fn void coptime_rejects_nonconstant_and_duplicate_dependencies() @test {
     expect_coptime_error("coptime X:u8 = LATER\ncoptime LATER:u8 = 1\n", 1,
         "unknown coptime value LATER");

@@ -469,6 +469,11 @@ fn bool coptime_define(String declaration, int line) {
         viol(line, "STRUCT", "malformed coptime declaration");
         return false;
     }
+    if (colon > 0 && (binding[colon - 1] == ' ' || binding[colon - 1] == '\t' ||
+            binding[colon - 1] == '\r' || binding[colon - 1] == '\n')) {
+        viol(line, "STRUCT", "malformed coptime declaration");
+        return false;
+    }
     String name = binding[:colon].trim();
     String type_name = binding[colon + 1..].trim();
     if (!coptime_name(name)) {
