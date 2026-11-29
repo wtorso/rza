@@ -197,30 +197,24 @@ The C23 backend emits a zero-initialized `int64_t` local for each live runtime `
 emits folded constants as immediates. Block arguments lower to parallel copies with bounded
 temporaries when needed. Generated async state captures only live outer runtime values in a
 compile-time-sized `values[N]` array. The C toolchain performs physical register allocation and
-spilling; RZA does not add a custom register allocator or native optimizing backend in this
-stage.
+spilling.
 
 These are generated-C implementation details, not public ABI changes. `REZ3EXT_ABI` remains 5,
 public runtime layouts are unchanged, and generated async-state layouts remain internal. Fixed
 storage, no post-initialization heap allocation, bounds and lifetime checks, generation checks,
 checked arithmetic, async cancellation, diagnostics, and CRC behavior are preserved.
 
-### One-time migration from physical registers
+### Migrating from physical registers
 
 `%rN` physical-register syntax is removed. The compiler reports a removed-physical-register
 diagnostic; there are no `%rN` aliases, compatibility lowering, hidden legacy mode, or parallel
 legacy compiler pipeline.
 
-Migrate old source once before compiling it: give values meaningful unique names, create a fresh
+Migrate old source before compiling it: give values meaningful unique names, create a fresh
 name for every reassignment, split one-operand read-modify-write instructions into separate output
 and input operands, and make loop or join state explicit with label parameters and positional
 jump or taken-branch arguments. Replace implicit entry to a parameterized label with an explicit
 `jmp`. Pure integer constants can move to `coptime` declarations with explicit types.
-
-The repository's fixtures and examples underwent this migration once. A C3 codemod in the test
-infrastructure handled only transformations it could prove; ambiguous control flow was migrated
-and reviewed explicitly, and pre-migration expected outputs and fault behavior were retained.
-That test-only utility is not a production compatibility frontend.
 
 ### Procedures and access contracts
 

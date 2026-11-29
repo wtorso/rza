@@ -16,8 +16,8 @@ runs the eight execution, ownership, and numeric oracles. The `execution`, `inte
 `floats` groups select two, four, and two of those oracles respectively. Individual
 `numeric8`/`numeric16`/`numeric32`/`numeric64` and `float32`/`float64` groups select one.
 The default `all` runs everything and is required for target evidence. `RZA_EXPECTED_PASS`
-optionally enforces the expected count; aggregate CI totals remain 331 on Windows and 332 on
-POSIX.
+optionally enforces the expected count; aggregate CI totals are 345 on Windows Zig and 346 on
+POSIX and Windows MSVC.
 
 ## Directory guide
 
@@ -31,6 +31,7 @@ POSIX.
   numeric64, and exact-rational float32/float64 differential oracles with closed coverage masks.
 - `fixtures/`: RZA programs and their expected diagnostics or output, grouped by language area.
 - `host/`: C drivers for public ABI, fault, canary, runtime-safety, and architecture-vector checks.
+- `migration/`: the test-only legacy semantic adapter and strict migration codemod tests.
 - `reference/`: the C23 reference checker and static reference program.
 
 ## Fixture categories
@@ -43,6 +44,8 @@ POSIX.
 - `async/`: cooperative asynchronous cascades, queueing, OUT publication, and async failures.
 - `library/`: generated-library programs and their C harnesses.
 - `diagnostics/`: static violations and exact compiler diagnostics.
+- `values/`: named runtime values, block arguments, coptime declarations, and removed-register
+  diagnostics.
 - `numeric8/`, `numeric16/`, `numeric32/`, `numeric64/`: fixed-width typed operations, boundary
   cases, exact-width memory access, and checked-index contexts.
 

@@ -38,74 +38,13 @@ when RZA itself is built with Zig.
 
 The RZA call, ring, parser, and protocol variants use minimal typed `ro`/`rw`
 procedure contracts. Static contract checking is part of every build; expected
-outputs and attack variants remain identical to their pre-migration equivalents.
+outputs and attack variants are checked across all implementations.
 
-## Named values, coptime, and lowering
+## Source conventions
 
-Benchmark sources use the same final language model as the compiler fixtures and examples.
-Runtime values are named 64-bit bit containers, not physical registers or nominally typed
-variables. Strict single assignment permits one definition of each source name per procedure,
-including block parameters and cascade-local values. Procedures have fresh value environments
-on each call, cascade locals do not escape `endc`, and cells remain the procedure exchange
-mechanism. The strict forms `inc next, current`, `dec next, current`, `cinc next, current`, and
-`cdec next, current` have separate output and input operands.
-
-Joining labels declare ordered parameters, and jumps or taken conditional branches supply
-positional arguments with exactly matching arity:
-
-```asm
-coptime LIMIT:i64 = 4
-mov acc, 0
-mov index, 0
-jmp loop(acc, index)
-
-loop(current, i):
-    add next, current, i
-    inc following, i
-    slt again, following, LIMIT
-    brnz again, loop(next, following)
-
-print next
-ret
-```
-
-Plain labels remain valid. No implicit fall-through can enter a parameterized label and no
-name-based argument mapping exists. Consumers apply their instruction-specific interpretation
-to argument bits rather than nominal cross-edge type equality. Edge copies preserve all pre-edge
-values, including swaps and cycles between parameters. Async callbacks capture required live
-outer runtime values at enqueue; existing OUT, cancellation, and generation behavior remains
-intact.
-
-Coptime declarations use `coptime NAME:TYPE = expression` with no space before `:`. They support
-`i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, and `u64`, are ordered, and may reference only
-earlier coptime values. The pure integer grammar includes literals, parentheses, unary `+`, `-`,
-and `~`, arithmetic, bitwise operations, comparisons, shifts, and explicit `as<T>` conversions.
-It excludes runtime values, memory, calls, cascades, I/O, floats, and `crc32c`. Wrapping `+`, `-`,
-and `*` follow runtime rules; checked `c+`, `c-`, and `c*` overflow, invalid division or
-remainder, and invalid shifts are static violations. For example, `coptime X:u8 = 255 + 1`
-folds to zero. Comparisons produce `i64` `0` or `1`, and shift counts must be `i64`; other type
-combinations need explicit conversion.
-
-Folded constants are used only as immediates of the same semantic type in accepted positions,
-including typed arithmetic, layout sizes, and view bounds. They are not runtime values and get
-no C local, runtime storage, or async snapshot entry.
-
-RZIR is the shared semantic model used by the parser, checker, C23 backend, execution oracles,
-and LSP, not another source language or a stable serialization. It identifies constant and
-runtime values with program-unique `ValueId`s and represents ordered block parameters and
-explicit successor edges without a physical-register namespace. The C23 backend emits
-zero-initialized C locals for live runtime values, bounded temporaries for parallel edge copies,
-and compile-time-sized async `values[N]` snapshots. The C toolchain handles physical registers
-and spills; no custom register allocator is introduced. Generated-C changes do not alter
-`REZ3EXT_ABI=5` or public runtime layouts, and preserve fixed storage, no post-initialization
-heap allocation, bounds, lifetimes, generations, and checked arithmetic.
-
-The `%rN` physical-register syntax is fully removed, with a removed-syntax diagnostic and no
-production compatibility mode. Migration is one-time: use unique names, fresh names for
-reassignment, two-operand read-modify-write forms, and explicit label parameters and edge
-arguments. The repository used a test-only C3 codemod for transformations it could prove and
-explicit review for ambiguous control flow, preserving expected outputs and faults. That utility
-is not a production legacy frontend.
+Benchmark sources use named runtime values, strict single assignment, explicit block arguments,
+and typed coptime constants. See the [language guide](../README.md#language-guide) for syntax
+and semantics; benchmark-specific workloads and correctness checks are documented below.
 
 - CRC32C processes 4096 deterministic input bytes with the reflected Castagnoli
   polynomial. It compares RZA inside a cascade, RZA with a lifetime check on each

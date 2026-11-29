@@ -77,7 +77,7 @@ repository and in the main integration job.
 
 ## Placement rule
 
-Future lightweight syntax-only modes, such as Sublime Text highlighting, belong in this
-repository. Full LSP clients with their own API, dependencies, tests, or release lifecycle
-belong in dedicated repositories pinned by gitlinks, following Neovim and VS Code. Highlighting
-must not require the compiler; LSP always uses `rez3asm --lsp`.
+Lightweight syntax-only modes live in this repository. Full LSP clients with their own API,
+dependencies, tests, or release lifecycle live in dedicated repositories pinned by gitlinks,
+as Neovim and VS Code do. Highlighting does not require the compiler; LSP always uses
+`rez3asm --lsp`.
