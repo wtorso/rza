@@ -73,22 +73,22 @@ fn int? navigation_hover_definition_checks(Process* child) {
 	if (!expect(json_diagnostics(response)!.len() == 0, "navigation ring document")) {
 		return 1;
 	}
-	response = position_call(child, "textDocument/hover", 90, GOOD_URI, 1, 8)!;
+	response = position_call(child, "textDocument/hover", 90, GOOD_URI, 3, 8)!;
 	String markdown = hover_markdown(response);
 	if (!expect(markdown.contains("Ring") && markdown.contains("40"), "layout hover")) return 1;
-	response = position_call(child, "textDocument/definition", 91, GOOD_URI, 3, 18)!;
-	if (!expect(location_matches(response, GOOD_URI, 1, 7, 11), "layout definition")) return 1;
-	response = position_call(child, "textDocument/definition", 92, GOOD_URI, 9, 28)!;
-	if (!expect(location_matches(response, GOOD_URI, 1, 27, 32), "field definition")) return 1;
-	response = position_call(child, "textDocument/hover", 93, GOOD_URI, 6, 5)!;
+	response = position_call(child, "textDocument/definition", 91, GOOD_URI, 5, 18)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 7, 11), "layout definition")) return 1;
+	response = position_call(child, "textDocument/definition", 92, GOOD_URI, 22, 29)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 27, 32), "field definition")) return 1;
+	response = position_call(child, "textDocument/hover", 93, GOOD_URI, 8, 5)!;
 	markdown = hover_markdown(response);
 	if (!expect(
 		markdown.contains("Slot[4]") && markdown.contains("32"),
 		"mediator hover"
 	)) return 1;
-	response = position_call(child, "textDocument/definition", 94, GOOD_URI, 56, 6)!;
-	if (!expect(location_matches(response, GOOD_URI, 8, 5, 9), "procedure definition")) return 1;
-	response = position_call(child, "textDocument/hover", 95, GOOD_URI, 7, 0)!;
+	response = position_call(child, "textDocument/definition", 94, GOOD_URI, 77, 6)!;
+	if (!expect(location_matches(response, GOOD_URI, 21, 5, 9), "procedure definition")) return 1;
+	response = position_call(child, "textDocument/hover", 95, GOOD_URI, 8, 0)!;
 	if (!expect(response.get("result")!.is_null(), "unknown hover")) return 1;
 	response = position_call(child, "textDocument/hover", 96, GOOD_URI, 999, 0)!;
 	if (!expect(response.get("result")!.is_null(), "position outside document")) return 1;
@@ -100,7 +100,7 @@ fn int? navigation_document_switch_checks(Process* child) {
 	if (!expect(json_diagnostics(response)!.len() == 0, "second navigation document")) {
 		return 1;
 	}
-	response = position_call(child, "textDocument/hover", 97, GOOD_URI, 1, 8)!;
+	response = position_call(child, "textDocument/hover", 97, GOOD_URI, 3, 8)!;
 	if (!expect(hover_markdown(response)
 		.contains("Ring"), "first document model restored")) return 1;
 	response = position_call(child, "textDocument/hover", 98, BAD_URI, 0, 8)!;

@@ -1,4 +1,6 @@
-; status: 0 = accepted, 1 = rejected; capacity: four i64 slots.
+; res storage starts zeroed, so initially read_pos = count = 0 and the ring is empty.
+; Therefore the first pop takes the empty-queue rejection path.
+; capacity in push/pop must match the Slot[4] declaration.
 layout Ring: read_pos:i64, count:i64, input:i64, output:i64, status:i64
 layout Slot: value:i64
 res ring, field, Ring
@@ -6,46 +8,65 @@ res slots, field, Slot[4]
 med ring_m, ring, field
 med slots_m, slots, field
 
+; push reads its argument from Ring.input; pop publishes Ring.output.
+; status describes the latest operation: 0 = accepted, 1 = rejected.
+; Rejected operations leave read_pos, count, and all slots unchanged.
+; A rejected pop also leaves Ring.output unchanged.
+
+; [ring_m + 0].count selects Ring element 0, then its count field.
+; [slots_m + index].value uses a checked Slot index, not a byte offset.
+; These mediators are checked references with lifetimes, not raw pointers.
+
+; Both procedures operate on this single global ring, not independent instances.
+; Labels such as push_full are control-flow targets, not procedure calls.
 proc push:
-    load vv0, [ring_m + 0].count
+    load count, [ring_m + 0].count
     mov capacity, 4
-    sub remaining, capacity, vv0
-    brz remaining, push_full()
+    sub remaining, capacity, count
+    brz remaining, push_full
     load read_pos, [ring_m + 0].read_pos
-    add slot, read_pos, vv0
-    mod wrapped, slot, capacity
+
+    ; read_pos points to the oldest live element; count is the number of live elements.
+    ; The physical write index is (read_pos + count) % capacity.
+    ; Therefore no separate write_pos needs to be stored.
+    add logical_write_pos, read_pos, count
+    mod write_index, logical_write_pos, capacity
     load input, [ring_m + 0].input
-    store [slots_m + wrapped].value, input
-    inc next_count, vv0
+    store [slots_m + write_index].value, input
+    inc next_count, count
     store [ring_m + 0].count, next_count
     mov accepted, 0
     store [ring_m + 0].status, accepted
-    jmp push_done()
-push_full():
+
+    ; Skip rejection; labels do not create call/return boundaries.
+    jmp push_done
+push_full:
     mov rejected, 1
     store [ring_m + 0].status, rejected
-push_done():
+push_done:
     ret
 
 proc pop:
     load count, [ring_m + 0].count
-    brz count, pop_empty()
+    brz count, pop_empty
     load read_pos, [ring_m + 0].read_pos
+
+    ; No need to clear the slot: read_pos/count define which slots are live.
     load output, [slots_m + read_pos].value
     store [ring_m + 0].output, output
     inc next_pos, read_pos
     mov capacity, 4
-    mod wrapped, next_pos, capacity
-    store [ring_m + 0].read_pos, wrapped
+    mod next_read_pos, next_pos, capacity
+    store [ring_m + 0].read_pos, next_read_pos
     dec next_count, count
     store [ring_m + 0].count, next_count
     mov accepted, 0
     store [ring_m + 0].status, accepted
-    jmp pop_done()
-pop_empty():
+    jmp pop_done
+pop_empty:
     mov rejected, 1
     store [ring_m + 0].status, rejected
-pop_done():
+pop_done:
     ret
 
 call pop
@@ -80,6 +101,8 @@ call pop
 load output20, [ring_m + 0].output
 print output20
 
+; Now read_pos = 2 and count = 2: push(50) writes Slot[(2 + 2) % 4] = Slot[0],
+; then push(60) writes Slot[(2 + 3) % 4] = Slot[1]. This is the wrap-around.
 mov input50_again, 50
 store [ring_m + 0].input, input50_again
 call push
