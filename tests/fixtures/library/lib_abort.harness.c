@@ -1,5 +1,5 @@
-/* lib_abort_harness.c — прогон runtime-abort каскада.
- * Ожидаемый вывод: "1\n2\n2\n" (второй worker: блок каскада пропущен). */
+/* lib_abort_harness.c — exercise runtime cascade abort.
+ * Expected output: "1\n2\n2\n" (second worker: cascade body skipped). */
 #include <stdint.h>
 #include <stdio.h>
 #include "rez3ext.h"

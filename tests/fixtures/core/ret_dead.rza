@@ -1,10 +1,10 @@
-; ret разрушает рамку proc и в runtime: load по медиатору на
-; её ячейку статически легален, в runtime — FAULT.
+; ret destroys the proc frame at runtime: load through a mediator to
+; its cell is statically legal but produces FAULT at runtime.
 proc p:
     res  x, p, 8
     ret
 med  x_m, x, field
 call p
-load _mr0, [x_m + 0]; runtime FAULT: рамка p разрушена ret-ом
+load _mr0, [x_m + 0]; runtime FAULT: frame p was destroyed by ret
 print _mr0
 ret

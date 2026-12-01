@@ -1,4 +1,4 @@
-; STRUCT: рекурсивный call (frame_reset освобождает арену живого кадра)
+; STRUCT: recursive call (frame_reset frees the arena of a live frame)
 proc p:
     call p              ; VIOLATION [STRUCT]: recursive call
     ret

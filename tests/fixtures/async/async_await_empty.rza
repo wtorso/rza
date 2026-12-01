@@ -1,3 +1,3 @@
 await _mr0
-print _mr0 ; 0: пустая очередь не выполняет работу
+print _mr0 ; 0: empty queue performs no work
 ret

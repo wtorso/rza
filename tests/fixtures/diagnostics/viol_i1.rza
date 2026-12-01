@@ -1,4 +1,4 @@
-; I1: ячейка/рамка в неизвестной или мёртвой рамке
+; I1: cell/frame in an unknown or dead frame
 cav  main, field
 cav  sub, main
 decay sub

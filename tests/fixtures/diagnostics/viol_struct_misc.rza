@@ -1,4 +1,4 @@
-; STRUCT: call неизвестной процедуры; неизвестная инструкция; endc без casc
+; STRUCT: call to unknown procedure; unknown instruction; endc without casc
 call nosuch       ; VIOLATION [STRUCT]: call of unknown procedure
 frob value        ; VIOLATION [STRUCT]: unknown op
 endc              ; VIOLATION [STRUCT]: endc without casc

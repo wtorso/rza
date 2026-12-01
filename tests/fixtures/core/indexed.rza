@@ -1,26 +1,26 @@
-; Индексная адресация: load/loadb/store с динамическим смещением.
-; [med + value]. Таблицы в ячейках — единственный способ адресации данных.
+; Indexed addressing: load/loadb/store with a dynamic offset.
+; [med + value]. Tables in cells are the only data addressing mechanism.
 cav  main, field
 res  tab, main, 64
 med  tab_m, tab, main
 
-; --- store/load с динамическим смещением: tab[i] = (i+1)*10, i=0..3
+; --- store/load with dynamic offset: tab[i] = (i+1)*10, i=0..3
 mov  initial_index, 0          ; i
 mov  initial_value, 10         ; value
 mov  initial_countdown, 4      ; countdown
-mov  stride, 8                 ; 8 байт на элемент i64
-mov  value_step, 10            ; шаг значения
+mov  stride, 8                 ; 8 bytes per i64 element
+mov  value_step, 10            ; value step
 jmp fill(initial_index, initial_value, initial_countdown, stride, value_step)
 fill(index, value, countdown, fill_stride, fill_step):
     mov  fill_offset, index
-    mul  fill_byte_offset, fill_offset, fill_stride ; смещение = i*8
+    mul  fill_byte_offset, fill_offset, fill_stride ; offset = i*8
     store [tab_m + fill_byte_offset], value
     add  next_value, value, fill_step
     inc  next_index, index
     dec  next_countdown, countdown
     brnz next_countdown, fill(next_index, next_value, next_countdown, fill_stride, fill_step)
 
-; --- сумма: 10+20+30+40 = 100
+; --- sum: 10+20+30+40 = 100
 mov  initial_sum_index, 0
 mov  initial_sum, 0
 mov  initial_sum_countdown, 4
@@ -35,11 +35,11 @@ sum(sum_index, total, sum_countdown, sum_stride):
     brnz next_sum_countdown, sum(next_sum_index, next_total, next_sum_countdown, sum_stride)
 print next_total               ; 100 = 10+20+30+40
 
-; --- loadb: байты из i32-слова 0x44434241 (LE: 41 42 43 44)
+; --- loadb: bytes from i32 word 0x44434241 (LE: 41 42 43 44)
 mov  bits, 1145258561
 store [tab_m + 0], bits
-loadb low, [tab_m + 0]          ; 0x41 = 65 (младший байт)
-loadb high, [tab_m + 3]         ; 0x44 = 68 (старший байт слова)
+loadb low, [tab_m + 0]          ; 0x41 = 65 (low byte)
+loadb high, [tab_m + 3]         ; 0x44 = 68 (high byte of the word)
 add  combined, low, high
 print combined                 ; 133 = 65 + 68
 

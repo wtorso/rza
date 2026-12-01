@@ -1,7 +1,7 @@
-; I4: raise в мёртвую рамку (цель — строгий предок, но убита decay-ом)
+; I4: raise to a dead frame (target is a strict ancestor but was killed by decay)
 cav  a, field
 cav  b, a
 res  x, b, 8
-decay a            ; a и всё поддерево (b, x) мертвы
+decay a            ; a and the entire subtree (b, x) are dead
 raise x, a         ; VIOLATION [I4]: raise into dead frame
 ret

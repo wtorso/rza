@@ -1,4 +1,4 @@
-; DUP: медиатор дважды во входном списке каскада.
+; DUP: mediator appears twice in the cascade input list.
 cav  main, field
 res  a, main, 16
 med  a_m, a, main

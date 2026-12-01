@@ -18,7 +18,7 @@ min_yes():
 mov min_yes_result, 1
 jmp min_done(min_yes_result)
 min_done(min_result):
-print min_result             ; 1: INT64_MIN < 1, знаки различаются
+print min_result             ; 1: INT64_MIN < 1, signs differ
 
 mov max_left, -1
 mov max_right, 1
@@ -41,5 +41,5 @@ max_yes():
 mov max_yes_result, 1
 jmp max_done(max_yes_result)
 max_done(max_result):
-print max_result             ; 1: -1 < INT64_MAX, значит INT64_MAX > -1
+print max_result             ; 1: -1 < INT64_MAX, so INT64_MAX > -1
 ret

@@ -1,5 +1,5 @@
-; lib-режим: proc экспортируется как rza_greet, верхний уровень — rza_boot.
-; Харнес (tests/lib_harness.c) зовёт rza_boot(); rza_greet(); печатает своё.
+; Library mode: proc is exported as rza_greet, top level as rza_boot.
+; Harness (tests/lib_harness.c) calls rza_boot(); rza_greet(); prints its own output.
 res  hello, field, 16
 med  hello_m, hello, field
 

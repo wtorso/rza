@@ -1,4 +1,4 @@
-; STRUCT: префиксы frame_/med_ зарезервированы функциями host API.
+; STRUCT: frame_/med_ prefixes are reserved for host API functions.
 proc frame_x:              ; VIOLATION [STRUCT]: collides with host API
     ret
 proc med_x_m:              ; VIOLATION [STRUCT]: collides with host API

@@ -1,18 +1,18 @@
-; Рамки и ячейки — общая хроника между proc для --emit-lib:
-; каждая proc — точка входа host, времена жизни рамок пересекают процедуры.
+; Frames and cells share history between procs in --emit-lib mode:
+; each proc is a host entry point, and frame lifetimes cross procedure boundaries.
 proc game_boot:
     cav  session, field
     res  assets, session, 64
     ret
 
 proc run_begin:
-    cav  run, session          ; рамка от другого proc — легально
+    cav  run, session          ; frame from another proc — legal
     res  grid, run, 256
     med  grid_m, grid, run
     ret
 
 proc run_end:
-    decay run                  ; run мертва; grid и медиаторы на ней — тоже
+    decay run                  ; run is dead; grid and its mediators are dead too
     ret
 
 ret

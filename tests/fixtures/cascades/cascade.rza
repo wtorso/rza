@@ -1,5 +1,5 @@
-; cascade: sync-каскад (стирание проверок на входе), acasc (field-only),
-; raise к строгому предку — легальные пути.
+; cascade: synchronous cascade (input checks erased), acasc (field-only),
+; raise to a strict ancestor — legal paths.
 cav  main, field
 res  a, main, 16
 res  b, main, 16
@@ -22,9 +22,9 @@ casc addup: a_m,b_m -> total[main]
 endc
 
 load _mr5_2, [a_m + 8]
-print _mr5_2; 42 = 20 + 22 (a + b, sync-каскад addup)
+print _mr5_2; 42 = 20 + 22 (a + b, synchronous cascade addup)
 
-; acasc: все медиаторы и OUT — только field
+; acasc: all mediators and OUT must be in field
 res  g, field, 8
 med  g_m, g, field
 mov _mr0_1, 5
@@ -38,17 +38,17 @@ endc
 await _mr2_1
 
 load _mr2_2, [g_m + 0]
-print _mr2_2; 6 = 5 + 1 после await acasc bump
+print _mr2_2; 6 = 5 + 1 after await acasc bump
 
-; raise: новый текущий владелец; память остаётся в домашней рамке tmp
+; raise: new current owner; memory remains in home frame tmp
 cav  tmp, main
 res  lifted, tmp, 8
 raise lifted, main
 med  lifted_m, lifted, main
 mov _mr6, 77
-store [lifted_m + 0], _mr6; память физически в tmp — tmp ещё жив
+store [lifted_m + 0], _mr6; memory is physically in tmp — tmp is still alive
 load _mr7, [lifted_m + 0]
-print _mr7; 77 — константа, записанная в lifted после raise
+print _mr7; 77 — constant written to lifted after raise
 decay tmp
 decay main
 ret

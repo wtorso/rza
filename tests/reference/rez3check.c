@@ -63,7 +63,7 @@ static_assert(NAMESZ == 64);
 static_assert(LINE_TEXT_MAX + 1 == 512);
 static_assert(SOURCE_BYTES_MAX > LINE_TEXT_MAX);
 
-// Annex K сохраняет строгие clang/MSVC warnings без глобального CRT define.
+// Annex K preserves strict clang/MSVC warnings without a global CRT define.
 static FILE *open_input(const char *path) {
     assert(path != NULL);
 #if defined(_WIN32)

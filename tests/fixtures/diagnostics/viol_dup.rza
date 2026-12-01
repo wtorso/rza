@@ -1,8 +1,8 @@
-; DUP: повторное имя рамки, ячейки и медиатора в одном скоупе
+; DUP: duplicate frame, cell, and mediator names in one scope
 cav  main, field
-cav  main, field        ; VIOLATION [DUP]: duplicate name (рамка)
+cav  main, field        ; VIOLATION [DUP]: duplicate name (frame)
 res  y, main, 8
-res  y, main, 8         ; VIOLATION [DUP]: duplicate name (ячейка)
+res  y, main, 8         ; VIOLATION [DUP]: duplicate name (cell)
 med  y_m, y, main
-med  y_m, y, main       ; VIOLATION [DUP]: duplicate name (медиатор)
+med  y_m, y, main       ; VIOLATION [DUP]: duplicate name (mediator)
 ret

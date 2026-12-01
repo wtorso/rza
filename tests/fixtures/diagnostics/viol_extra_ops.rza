@@ -1,4 +1,4 @@
-; STRUCT: лишний операнд отклоняется явно.
+; STRUCT: an extra operand is rejected explicitly.
 cav  main, field
 mov _mr0, 1, 2; VIOLATION [STRUCT]: bad operands for mov
 ret

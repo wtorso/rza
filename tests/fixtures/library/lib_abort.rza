@@ -1,6 +1,6 @@
-; lib: runtime-ABORT каскада — мёртвый медиатор на входе в RUNTIME
-; (статически легально: хронология живая; хост убивает рамку между вызовами).
-; Харнес: lib_abort_harness.c.
+; lib: runtime cascade ABORT — dead input mediator at RUNTIME
+; (statically legal: history is alive; host kills the frame between calls).
+; Harness: lib_abort_harness.c.
 proc setup:
     cav  tmp, field
     res  t, tmp, 8
@@ -12,9 +12,9 @@ proc worker:
     mov _mr1, 2
     casc  w: t_m -> o[field]
         mov _mr0, 1
-        print _mr0; только при живом t_m
+        print _mr0; only while t_m is alive
     endc
-    print _mr1; всегда
+    print _mr1; always
     ret
 
 proc killer:

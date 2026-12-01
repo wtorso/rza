@@ -1,13 +1,13 @@
-; «кнопка назад»: дочерняя рамка screen умирает,
-; опора draft в родителе session переживает её и умирает с session.
+; Back button: child frame screen dies,
+; draft support in parent session survives it and dies with session.
 cav  session, field
 cav  screen, session
 res  draft, session, 16
 med  draft_m, draft, session
 
-probe draft_m          ; ALIVE: screen жив, draft жив
-decay screen           ; «назад»: экран мёртв
-probe draft_m          ; ALIVE: draft пережил screen
+probe draft_m          ; ALIVE: screen is alive, draft is alive
+decay screen           ; Back: screen is dead
+probe draft_m          ; ALIVE: draft survived screen
 decay session
-probe draft_m          ; DEAD: владелец мёртв
+probe draft_m          ; DEAD: owner is dead
 ret

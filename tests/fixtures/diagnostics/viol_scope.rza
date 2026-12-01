@@ -1,17 +1,17 @@
-; SCOPE: медиатор, созданный внутри proc, виден только ему;
-; из другого proc — [SCOPE]. Глобальные медиаторы на ячейки обычных
-; глобальных рамок (field/session/archive) — легальны в любом proc.
+; SCOPE: mediator created inside proc is visible only to it;
+; from another proc — [SCOPE]. Global mediators to cells in ordinary
+; global frames (field/session/archive) are legal in any proc.
 proc p1:
     res  x, p1, 8
     med  x_m, x, p1
-    load _mr0, [x_m + 0]; легально: свой скоуп
+    load _mr0, [x_m + 0]; legal: own scope
     ret
 
 proc p2:
-    load _mr0, [x_m + 0]; VIOLATION [SCOPE]: x_m создан в p1
-    probe x_m                ; VIOLATION [SCOPE]: probe — та же изоляция
-    casc c: x_m -> o[field]  ; VIOLATION [SCOPE]: вход каскада — та же
-        load _mr0_1, [x_m + 0]; VIOLATION [SCOPE]: и в теле
+    load _mr0, [x_m + 0]; VIOLATION [SCOPE]: x_m was created in p1
+    probe x_m                ; VIOLATION [SCOPE]: probe has the same isolation
+    casc c: x_m -> o[field]  ; VIOLATION [SCOPE]: cascade input has the same
+        load _mr0_1, [x_m + 0]; VIOLATION [SCOPE]: and in the body
     endc
     ret
 

@@ -11,10 +11,10 @@ proc worker:
         load _mr0_2, [out_m + 0]
     endc
     med blocked_out_m, blocked_out, field
-    probe blocked_out_m          ; DEAD: abort не публикует OUT
+    probe blocked_out_m          ; DEAD: abort does not publish OUT
     await _mr0_3
-    print _mr0_3; 1: bump завершён, blocked пропущен
-    probe blocked_out_m          ; DEAD: после abort тоже нет публикации
+    print _mr0_3; 1: bump completed, blocked was skipped
+    probe blocked_out_m          ; DEAD: no publication after abort either
     ret
 call worker
 ret

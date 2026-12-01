@@ -1,4 +1,4 @@
-; DUP: proc с именем существующей рамки.
+; DUP: proc has the name of an existing frame.
 cav  main, field
 proc main:              ; VIOLATION [DUP]: procedure shadows frame
     ret

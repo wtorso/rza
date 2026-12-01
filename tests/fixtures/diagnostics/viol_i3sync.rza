@@ -1,12 +1,12 @@
-; I3 sync: каскад по мёртвому на входе медиатору; неизвестный медиатор
-; во входном списке; OUT-ячейка в неизвестной рамке
+; I3 sync: cascade with a dead input mediator; unknown mediator
+; in the input list; OUT cell in an unknown frame
 cav  main, field
 res  a, main, 8
 med  a_m, a, main
 cav  tmp, main
 res  t, tmp, 8
 med  t_m, t, tmp
-decay tmp               ; t_m мёртв
+decay tmp               ; t_m is dead
 casc  work: a_m,t_m -> out1[main]   ; VIOLATION [I3]: dead link on entry
     load _mr0, [a_m + 0]
 endc

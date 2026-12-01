@@ -6,7 +6,7 @@ store [old_m + 0], _mr0
 raise x, field
 casc use_old: old_m -> out[field]
     load _mr1, [old_m + 0]
-    print _mr1; 42: сохранённые owner/home старого медиатора живы после raise
+    print _mr1; 42: saved owner/home of the old mediator remain alive after raise
 endc
 decay child
 ret

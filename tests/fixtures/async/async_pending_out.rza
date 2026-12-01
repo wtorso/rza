@@ -8,6 +8,6 @@ acasc bump: x_m -> out
     store [x_m + 0], _mr0_2
 endc
 med out_m, out, field
-probe out_m                  ; DEAD: OUT ещё не опубликован
-load _mr0_3, [out_m + 0]; FAULT line 12: обращение до await
+probe out_m                  ; DEAD: OUT is not published yet
+load _mr0_3, [out_m + 0]; FAULT line 12: access before await
 ret

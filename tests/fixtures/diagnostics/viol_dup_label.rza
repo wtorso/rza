@@ -1,4 +1,4 @@
-; DUP: повторная метка в одном лексическом блоке
+; DUP: duplicate label in one lexical block
 x:
 x:           ; VIOLATION [DUP]: duplicate label
 ret

@@ -1,6 +1,6 @@
-// LSP 3.17 поверх stdio, Full sync. Чекер работает из памяти.
-// stdout — протокол; stderr — логи.
-// shutdown → null; exit → 0 после shutdown, иначе 1; EOF → 0.
+// LSP 3.17 over stdio, Full sync. The checker runs in memory.
+// stdout is protocol; stderr is logs.
+// shutdown → null; exit → 0 after shutdown, otherwise 1; EOF → 0.
 module rez3asm;
 
 import std::io;
@@ -23,7 +23,7 @@ const int LSP_ID_MAX         = 256;
 const int LSP_READ_CHUNK     = 16384;
 const int LSP_INPUT_MAX      = LSP_BODY_MAX + LSP_HEADER_MAX + LSP_READ_CHUNK;
 
-// Бинарный stdio сохраняет Content-Length на Windows.
+// Binary stdio preserves Content-Length on Windows.
 extern fn CInt _read(CInt fd, void* buffer, CUInt size) @feat(WIN32);
 extern fn long platform_read(CInt fd, void* buffer, ulong size) @cname("read") @feat(!WIN32);
 
@@ -79,7 +79,7 @@ fn String lsp_doc_text(int index) {
 	return (String)lsp_docs[index].text[:lsp_docs[index].text_len];
 }
 
-// --- JSON-сериализация (руками: ответы маленькие и фиксированной формы) ------
+// --- JSON serialization (manual: responses are small and fixed-shape) ------
 fn void json_str(DString* d, String s) {
 	d.append_char('"');
 	foreach (c : s) {
@@ -147,7 +147,7 @@ fn void lsp_write(String s) {
 		s = s[n..];
 	}
 	assert(s.len == 0);
-	// C3 File.flush скрывает ошибку, поэтому результат fflush проверяется напрямую.
+	// C3 File.flush hides errors, so the fflush result is checked directly.
 	if (libc::fflush(libc::stdout()) != 0) lsp_fatal("stdout write failed");
 }
 
@@ -185,7 +185,7 @@ fn void lsp_respond_error(Object* id, int code, String message) {
 	lsp_send_body(d.str_view());
 }
 
-// --- диагностика -----------------------------------------------------------------
+// --- diagnostics -------------------------------------------------------------
 fn void publish_diagnostics(String uri, bool empty) {
 	assert(uri.len <= (sz)LSP_URI_MAX);
 	assert(lsp_diags.len() <= LSP_DIAG_MAX + 1);
@@ -238,7 +238,7 @@ fn void validate(String uri, String text) {
 	publish_diagnostics(uri, false);
 }
 
-// --- обработчики textDocument/* ----------------------------------------------------
+// --- textDocument/* handlers -------------------------------------------------
 fn Object* lsp_text_document(Object* params) {
 	if (params == null || !params.is_keyable()) return null;
 	Object* td = params.get("textDocument") ?? null;
@@ -320,7 +320,7 @@ fn void on_did_close(Object* params) {
 	publish_diagnostics(uri, true);
 }
 
-// --- диспетчер ----------------------------------------------------------------------
+// --- dispatcher ------------------------------------------------------------------
 fn void handle_message(Object* msg) {
 	if (msg == null || !msg.is_keyable()) return;
 	Object* id = null;
@@ -337,7 +337,7 @@ fn void handle_message(Object* msg) {
 	assert(lsp_id_valid(id));
 	String method = msg.get_string("method") ?? "";
 	if (method.len
-		== 0) return; // ответ клиента: мы не шлём server->client запросов
+		== 0) return; // client response: we do not send server->client requests
 	assert(method.len > 0);
 	Object* params = null;
 	if (try p = msg.get("params")) params = p;
@@ -357,7 +357,7 @@ fn void handle_message(Object* msg) {
 		case "initialized":
 			break;
 		case "textDocument/didSave":
-			break; // валидация и так на change
+			break; // validation already happens on change
 		case "shutdown":
 			lsp_shutdown = true;
 			lsp_respond(id, "null");
@@ -425,7 +425,7 @@ fn int header_content_length(String header) {
 	return result;
 }
 
-// Ограничиваем дерево до вызова parser, который разворачивает OUT_OF_MEMORY.
+// Cap the tree before calling parser, which maps OUT_OF_MEMORY.
 fn bool lsp_json_size_ok(String body) {
 	int commas         = 0;
 	bool in_string     = false;

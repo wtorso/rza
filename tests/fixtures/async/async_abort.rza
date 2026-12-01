@@ -13,6 +13,6 @@ acasc blocked: out_m -> blocked_out
 endc
 med blocked_out_m, blocked_out, field
 await _mr0_4
-print _mr0_4; 1: blocked не запущен, bump выполнен
-probe blocked_out_m        ; DEAD: OUT abort не публикуется
+print _mr0_4; 1: blocked did not run, bump completed
+probe blocked_out_m        ; DEAD: abort does not publish OUT
 ret

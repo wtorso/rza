@@ -38,24 +38,24 @@ fn void init_workmem() {
 	list_mem = &list_guard;
 }
 
-// --- модель ------------------------------------------------------------------
+// --- model ------------------------------------------------------------------
 struct Frame {
 	String name;
-	int parent; // индекс в frames, -1 = нет
+	int parent; // index in frames, -1 = none
 	int first_child;
 	int next_sibling;
 	int line;
 	int name_column;
 	bool alive;
 	uint gen;
-	uint decay_id; // первый decay, убивший рамку; 0 = жива
+	uint decay_id; // first decay that killed the frame; 0 = alive
 	String cname;
-	int scope; // 0 = global, иначе индекс proc (1-based)
-	int res_bytes; // сумма align16(size) всех res
-	int outs; // out-ячейки каскадов в этой рамке
+	int scope; // 0 = global, otherwise proc index (1-based)
+	int res_bytes; // sum of align16(size) over all res
+	int outs; // cascade OUT cells in this frame
 	int cap;
 	bool is_field;
-	bool is_procframe; // рамка процедуры (by value, &f_P_x)
+	bool is_procframe; // procedure frame (by value, &f_P_x)
 }
 
 enum ScalarType : char {
@@ -93,8 +93,8 @@ struct Cell {
 	String name;
 	int line;
 	int name_column;
-	int owner; // текущий владелец после raise
-	int home; // рамка, которой принадлежит физическая память
+	int owner; // current owner after raise
+	int home; // frame that owns physical memory
 	int size;
 	String cname;
 	int scope;
@@ -115,17 +115,17 @@ struct Med {
 	String name;
 	int line;
 	int name_column;
-	int cell; // индекс Cell
-	int owner; // владелец на момент объявления медиатора
-	int issuer; // рамка, выдавшая медиатор
+	int cell; // Cell index
+	int owner; // owner when the mediator was declared
+	int issuer; // frame that issued the mediator
 	uint gen;
 	uint home_gen;
 	String cname;
 	int scope;
-	int view_source; // исходный медиатор, -1 = полная ячейка
-	int cascade; // блок sync-каскада, -1 = видимость по обычному scope
+	int view_source; // source mediator, -1 = whole cell
+	int cascade; // sync cascade block, -1 = ordinary scope visibility
 	bool read_only;
-	int extent; // байты или элементы; -1 = динамическая длина
+	int extent; // bytes or elements; -1 = dynamic length
 	ViewOperand view_offset;
 	ViewOperand view_length;
 }
@@ -135,7 +135,7 @@ struct Proc {
 	int line;
 	int name_column;
 	int end_line;
-	int frame; // индекс Frame (рамка процедуры)
+	int frame; // Frame index (procedure frame)
 	int block;
 	String cname;
 	bool called;
@@ -155,7 +155,7 @@ struct Cascade {
 	int[CASC_MED_MAX] med_idxs;
 	String[CASC_MED_MAX] med_names;
 	int med_count;
-	int out_cell; // -1 = нет
+	int out_cell; // -1 = none
 	int out_frame;
 }
 
@@ -207,10 +207,10 @@ alias ValueId = int;
 struct Instr {
 	Op op;
 	int line;
-	int func; // 0 = main, иначе индекс proc (1-based)
+	int func; // 0 = main, otherwise proc index (1-based)
 	int block;
 	ValueId a, b, c; // value ids / imm / off / size / casc idx
-	int x, y; // индексы frame/cell/med/proc
+	int x, y; // frame/cell/med/proc indices
 	String s1;
 	Immediate immediate;
 	AluOp alu_op;
@@ -267,7 +267,7 @@ fn void NameMap.set(NameMap* map, String key, int value) {
 	unreachable("name map capacity exceeded");
 }
 
-// --- глобальное состояние ------------------------------------------------------
+// --- global state ---------------------------------------------------------------
 List{Frame} frames;
 List{Layout} layouts;
 List{LayoutField} layout_fields;
@@ -286,24 +286,24 @@ NameMap proc_map;
 NameMap label_map;
 NameMap label_names;
 
-// диагностика для LSP-режима (--lsp, src/lsp/server.c3): те же нарушения, что
-// viol() печатает в CLI, но собранные в список вместо stderr
+// Diagnostics for LSP mode (--lsp, src/lsp/server.c3): the same violations
+// printed by viol() in CLI, collected in a list instead of stderr
 struct Diag {
-	int line; // 1-based, как в CLI
+	int line; // 1-based, same as CLI
 	String rule;
 	String msg;
 }
 List{Diag} lsp_diags;
-bool g_lsp_mode = false; // --lsp: viol() не печатает, процесс не умирает
+bool g_lsp_mode = false; // --lsp: viol() does not print and the process does not exit
 String source_line_raw;
 
 uint gencnt     =  1;
 int violations  =  0;
-int cur_proc    =  0;    // 0 = верхний уровень
-int cur_casc    = -1;    // индекс каскада или -1
+int cur_proc    =  0;    // 0 = top level
+int cur_casc    = -1;    // cascade index or -1
 int top_ret     =  0;
 int casc_seq    =  0;
-bool g_lib_mode =  false; // --emit-lib: C23 без main, proc → rza_NAME
+bool g_lib_mode =  false; // --emit-lib: C23 without main, proc → rza_NAME
 char[32] source_hash;
 
 bool g_state_inited = false;

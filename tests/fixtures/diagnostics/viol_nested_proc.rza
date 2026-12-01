@@ -1,4 +1,4 @@
-; STRUCT: вложенный proc запрещён
+; STRUCT: nested proc is forbidden
 proc p:
 proc q:           ; VIOLATION [STRUCT]: nested proc
     ret

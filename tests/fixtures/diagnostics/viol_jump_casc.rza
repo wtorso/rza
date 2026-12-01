@@ -1,4 +1,4 @@
-; STRUCT: jmp из тела каскада наружу (выход только через endc или abort).
+; STRUCT: jmp from a cascade body outside (exit only through endc or abort).
 cav  main, field
 res  acc, main, 16
 med  acc_m, acc, main
@@ -6,7 +6,7 @@ med  acc_m, acc, main
 mov _mr0, 7
 casc step: acc_m -> out[main]
     store [acc_m + 0], _mr0
-    jmp done(_mr0)            ; запрещённый выход из каскада
+    jmp done(_mr0)            ; forbidden exit from cascade
 endc
 jmp done(_mr0)
 done(_mr0_1):

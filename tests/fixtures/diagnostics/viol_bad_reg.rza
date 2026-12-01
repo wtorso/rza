@@ -1,4 +1,4 @@
-; STRUCT: физические регистры удалены; используйте именованные значения
+; STRUCT: physical registers are removed; use named values
 mov  value, 1
 mov  %rx, 2         ; VIOLATION [STRUCT]: physical register syntax was removed
 ret

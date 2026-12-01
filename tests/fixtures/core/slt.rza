@@ -10,5 +10,5 @@ mov _mr5, 9223372036854775807
 slt _mr6, _mr5, -9223372036854775808
 print _mr6 ; 0: INT64_MAX >= INT64_MIN
 slt _mr7, _mr5, _mr3
-print _mr7 ; 0: INT64_MAX >= INT64_MIN по регистрам
+print _mr7 ; 0: INT64_MAX >= INT64_MIN as signed values
 ret

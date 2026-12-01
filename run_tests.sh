@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# run_tests.sh — полный прогон REZ3-ASM: сборка транспайлера (C3), трансляция,
-# компиляция C23 с compiler-specific warnings/sanitizers, запуск и сверка exit/stdout,
-# негативные тесты, LSP и fuzz. exit 0 только если всё зелёное.
+# run_tests.sh — full REZ3-ASM run: build the transpiler (C3), translate,
+# compile C23 with compiler-specific warnings/sanitizers, execute and compare exit/stdout,
+# run negative tests, LSP, and fuzz. Exit 0 only when everything passes.
 set -o nounset
 cd "$(dirname "$0")"
 . ./cc.sh
 
-# компилятор C23 для сгенерированного кода
+# C23 compiler for generated code
 if [ -z "${CC:-}" ]; then
     if   command -v gcc   >/dev/null 2>&1; then CC="gcc"
     elif command -v zig   >/dev/null 2>&1; then CC="zig cc"
@@ -171,8 +171,8 @@ compare_text() {
     diff --unified "$BUILD/expected.lf" "$actual"
 }
 
-# легальная программа: транслируется, компилируется без warnings,
-# stdout совпадает с соседним $dir/$1.expected
+# Valid program: translates and compiles without warnings,
+# and stdout matches adjacent $dir/$1.expected
 run_good() {
     local t=$1
     local dir=${DIR:-tests/fixtures/core}
@@ -203,7 +203,7 @@ run_good() {
     ok "$t"
 }
 
-# Runtime-fault: $2 — substring диагностики, а при $3=exact — полный stderr.
+# Runtime fault: $2 is a diagnostic substring; with $3=exact, compare full stderr.
 run_dead() {
     local t=${1:-dead_link}
     local want=${2:-FAULT}
@@ -295,7 +295,7 @@ run_abort() {
     ok "$t"
 }
 
-# незаконная программа: exit 1, stderr содержит [$2]; $3 — полный golden (опционально)
+# Invalid program: exit 1, stderr contains [$2]; optional $3 is a complete golden file
 run_viol() {
     local t=$1 rule=$2 expected=${3:-} status
     local dir=${DIR:-tests/fixtures/diagnostics}
@@ -548,8 +548,8 @@ run_c3_unit() {
     ok c3_unit
 }
 
-# lib-режим: $1.rza --emit-lib + компиляция с tests/fixtures/library/lib_harness.c, запуск,
-# сверка с соседним $dir/$1.expected
+# Library mode: $1.rza --emit-lib, compile with tests/fixtures/library/lib_harness.c, run,
+# and compare with adjacent $dir/$1.expected
 run_lib() {
     local t=$1
     local dir=${DIR:-tests/fixtures/library}
@@ -593,7 +593,7 @@ run_lib() {
     ok "$t"
 }
 
-# lib-режим, только трансляция + компиляция (без запуска)
+# Library mode: translate and compile only (no execution)
 run_lib_compile() {
     local t=$1
     local dir=${DIR:-tests/fixtures/library}
@@ -684,7 +684,7 @@ run_reference() {
     : >"$BUILD/deep.rz3"
     echo "frame f0 -" >>"$BUILD/deep.rz3"
     i=1
-    # MAXF=256 включает field, поэтому f0..f254 — предел без LIMIT.
+    # MAXF=256 includes field, so f0..f254 is the limit without LIMIT.
     while [ "$i" -lt 255 ]; do
         echo "frame f$i f$((i - 1))" >>"$BUILD/deep.rz3"
         i=$((i + 1))
@@ -698,7 +698,7 @@ run_reference() {
         bad reference "unexpected violations"; cat "$BUILD/deep.ref.out"
         return
     fi
-    # Старый link после raise остаётся жив: его owner/home не менялись.
+    # Old link after raise remains alive: its owner/home did not change.
     printf 'frame A -\nframe B A\ncell X B\nlink M X B\nraise X A\ncasc C M > OUT A\n' \
         >"$BUILD/raise_old.ref.rz3"
     if ! rza_run "$BUILD/rez3check.exe" "$BUILD/raise_old.ref.rz3" \
@@ -1119,7 +1119,7 @@ run_reference
 run_reference_invalid
 run_build_parallel
 
-# примеры с независимо вычисленным ожидаемым выводом
+# Examples with independently derived expected output
 for t in hello ring_buffer shop; do
     DIR=examples run_good "$t"
 done
@@ -1147,7 +1147,7 @@ run_viol viol_extra_ops STRUCT
 DIR=tests/fixtures/cascades run_viol viol_casc_dup  DUP
 run_viol viol_recursive STRUCT
 run_viol viol_shadow    DUP
-# Покрытие веток чекера.
+# Checker branch coverage.
 run_viol viol_res_overflow STRUCT
 run_viol viol_ret_casc I3
 run_viol viol_bad_name  STRUCT
@@ -1187,7 +1187,7 @@ DIR=tests/fixtures/cascades run_viol viol_casc_header STRUCT
 DIR=tests/fixtures/cascades run_viol viol_casc_suffix STRUCT
 run_viol viol_acasc_out STRUCT
 run_viol viol_proc_header STRUCT
-# Переполнение смещений и коллизии host API.
+# Offset overflows and host API collisions.
 run_viol viol_mem_overflow STRUCT
 run_viol viol_host_boot   STRUCT
 run_viol viol_host_prefix STRUCT tests/fixtures/diagnostics/viol_host_prefix.stderr

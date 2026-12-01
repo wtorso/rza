@@ -1,4 +1,4 @@
-; DUP: повторная процедура
+; DUP: duplicate procedure
 proc p:
     ret
 proc p:              ; VIOLATION [DUP]: duplicate procedure

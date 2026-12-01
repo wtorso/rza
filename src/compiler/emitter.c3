@@ -167,7 +167,7 @@ fn void func_instr_bounds(int func, int* first, int* end) {
     *end = info.last_instr + 1;
 }
 
-// Полные глобальные медиаторы инициализируются при создании res или OUT.
+// Full global mediators are initialized when res or OUT is created.
 fn void emit_hoisted_meds(Output* out, int ind, int cell) {
     for (int i = 0; i < cells[cell].med_count; i++) {
         int mi = cells[cell].med_idxs[i];
@@ -179,7 +179,7 @@ fn void emit_hoisted_meds(Output* out, int ind, int cell) {
     }
 }
 
-// Потомок может не создаться в этом проходе: guard обязателен.
+// A descendant may not be created in this pass: guard is required.
 fn void emit_decay_subtree(Output* out, int ind, int f) {
     uint decay_id = frames[f].decay_id;
     int cur = subtree_next(f, f);
@@ -1554,9 +1554,9 @@ fn void emit_body(Output* out, int func) {
             case Op.CALL: emit_call(out, ind, ins);
             case Op.AWAIT: emit_await(out, ind, ins);
             case Op.RET: case Op.LAYOUT:
-                // Общий epilogue сначала делает drain, возврат происходит
-                // только после него: top-level ret не обходит очередь.
-                // ret процедуры закрывается emit_proc.
+                // Shared epilogue drains first; return happens
+                // only afterward: top-level ret cannot bypass the queue.
+                // Procedure ret is closed by emit_proc.
         }
     }
 }

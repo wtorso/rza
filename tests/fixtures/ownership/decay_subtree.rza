@@ -1,9 +1,9 @@
-; decay обязан убить всё поддерево, не только саму рамку.
+; decay must kill the entire subtree, not only the frame itself.
 cav  a, field
 cav  b, a
 res  y, b, 8
 med  y_m, y, field
-probe y_m          ; ALIVE: b жива, медиатор жив
-decay a            ; поддерево (b, y, y_m) мертво рекурсивно
-probe y_m          ; DEAD: владелец b убит decay-ом предка a
+probe y_m          ; ALIVE: b is alive, mediator is alive
+decay a            ; subtree (b, y, y_m) is recursively dead
+probe y_m          ; DEAD: owner b was killed by decay of ancestor a
 ret

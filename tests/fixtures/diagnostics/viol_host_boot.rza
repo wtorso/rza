@@ -1,4 +1,4 @@
-; STRUCT: boot, arena_alloc и deref_cell зарезервированы host API.
+; STRUCT: boot, arena_alloc, and deref_cell are reserved for host API.
 proc boot:                 ; VIOLATION [STRUCT]: collides with host API
     ret
 ret

@@ -5,13 +5,13 @@ print _mr0_2 ; (2^31-1)^4 mod 2^64 = 9223372028264841217
 mov _mr1, 0
 dec _mr1_1, _mr1
 shr _mr1_2, _mr1_1, 1
-print _mr1_2 ; -1: арифметический -1 >> 1 сохраняет знак
+print _mr1_2 ; -1: arithmetic -1 >> 1 preserves the sign
 mov _mr2, 1
 shl _mr2_1, _mr2, 63
-print _mr2_1 ; 2^63 со знаком i64 = -9223372036854775808
+print _mr2_1 ; 2^63 as signed i64 = -9223372036854775808
 inc _mr2_2, _mr2_1
 print _mr2_2 ; INT64_MIN + 1 = -9223372036854775807
 dec _mr2_3, _mr2_2
 dec _mr2_4, _mr2_3
-print _mr2_4 ; INT64_MIN - 1 по mod 2^64 = INT64_MAX
+print _mr2_4 ; INT64_MIN - 1 modulo 2^64 = INT64_MAX
 ret

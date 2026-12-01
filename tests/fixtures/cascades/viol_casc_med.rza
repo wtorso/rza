@@ -1,4 +1,4 @@
-; STRUCT: тело каскада адресует только медиаторы из входного списка
+; STRUCT: cascade body accesses only mediators from the input list
 cav  main, field
 res  a, main, 8
 res  b, main, 8

@@ -1,5 +1,5 @@
-; counter: proc вызывается 3 раза; field-ячейка и её медиатор
-; доступны из proc (SCOPE).
+; counter: proc is called 3 times; the field cell and its mediator
+; are accessible from proc (SCOPE).
 res  counter, field, 8
 med  counter_m, counter, field
 
@@ -11,7 +11,7 @@ proc tick:
     inc   _mr0_1, _mr0
     store [counter_m + 0], _mr0_1
     load _mr1, [counter_m + 0]
-    print _mr1; вызовы 1..3: каждый +1 к field-ячейке → 1, 2, 3
+    print _mr1; calls 1..3: each adds 1 to the field cell → 1, 2, 3
     ret
 
 call tick

@@ -1,4 +1,4 @@
-; STRUCT: каскад без входных медиаторов
+; STRUCT: cascade without input mediators
 casc c: -> o[field]    ; VIOLATION [STRUCT]: cascade without input mediators
 endc
 ret

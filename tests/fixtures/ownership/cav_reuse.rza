@@ -5,7 +5,7 @@ cav f, field
 res x, f, 8
 med x_m, x, f
 load current, [x_m + 0]
-print current             ; 0: каждый enter после decay даёт свежую нулевую арену
+print current             ; 0: each enter after decay gets a fresh zeroed arena
 decay f
 dec following, counter
 brnz following, loop(following)

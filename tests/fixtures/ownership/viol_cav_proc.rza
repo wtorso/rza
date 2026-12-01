@@ -1,4 +1,4 @@
-; DUP: рамка и proc с одним именем дали бы один host-геттер.
+; DUP: a frame and proc with the same name would produce one host getter.
 proc k:
     ret
 cav  k, field              ; VIOLATION [DUP]: frame shadows procedure

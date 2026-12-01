@@ -3,9 +3,9 @@ print _mr0 ; INT64_MAX
 mov _mr1, -9223372036854775808
 print _mr1 ; INT64_MIN
 mov _mr2, 0xffffffffffffffff
-print _mr2 ; -1: все 64 бита установлены
+print _mr2 ; -1: all 64 bits are set
 mov _mr3, 0x8000000000000000
-print _mr3 ; INT64_MIN как битовый образ
+print _mr3 ; INT64_MIN as a bit pattern
 add _mr4, _mr0, -9223372036854775808
 print _mr4 ; -1: INT64_MAX + INT64_MIN
 ret

@@ -1,4 +1,4 @@
-; DUP: host API экспортирует каждый медиатор, поэтому scope не различает имена.
+; DUP: host API exports every mediator, so scope does not distinguish names.
 cav  a, field
 res  x, a, 8
 res  y, a, 8

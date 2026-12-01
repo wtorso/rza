@@ -1,4 +1,4 @@
-; Метка c1_x наверху и x в каскаде №1 имеют разные C-имена.
+; Top-level label c1_x and x in cascade 1 have different C names.
 cav  a, field
 res  x, a, 8
 med  x_m, x, a
@@ -11,6 +11,6 @@ jmp  c1_x(first)
 mov  discarded, 0
 jmp  c1_x(discarded)
 c1_x(current):
-print current        ; 7: jmp c1_x пропустил mov discarded, 0 — осталась константа
-                     ; первого mov
+print current        ; 7: jmp c1_x skipped mov discarded, 0 — the constant remains
+                     ; from the first mov
 ret

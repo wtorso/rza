@@ -12,7 +12,7 @@ proc worker:
     ret
 call worker
 load _mr0_1, [x_m + 0]
-print _mr0_1; 1: ret процедуры уже сделал drain
+print _mr0_1; 1: procedure ret already drained the queue
 await _mr1
-print _mr1; 0: очередь после drain пуста
+print _mr1; 0: queue is empty after drain
 ret

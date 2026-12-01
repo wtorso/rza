@@ -1,4 +1,4 @@
-; DECAY: двойной decay одной рамки; decay неизвестной рамки
+; DECAY: double decay of one frame; decay of an unknown frame
 cav  main, field
 decay main
 decay main              ; VIOLATION [DECAY]: double leave

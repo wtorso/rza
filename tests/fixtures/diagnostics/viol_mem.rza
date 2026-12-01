@@ -1,5 +1,5 @@
-; STRUCT: адресация — только [med + off]; load/store по неизвестному
-; медиатору — тоже ошибка разбора
+; STRUCT: addressing is [med + off] only; load/store through an unknown
+; mediator is also a parse error
 cav  main, field
 res  x, main, 8
 med  x_m, x, main

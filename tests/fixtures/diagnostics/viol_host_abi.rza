@@ -1,3 +1,3 @@
-proc rez3ext_abi:       ; STRUCT: имя уже занято функцией проверки ABI host API
+proc rez3ext_abi:       ; STRUCT: name is already used by the host API ABI check function
     ret
 ret

@@ -1,4 +1,4 @@
-; Медиатор на OUT инициализируется при создании ячейки каскада.
+; The OUT mediator is initialized when the cascade cell is created.
 cav  main, field
 res  a, main, 8
 med  a_m, a, main
@@ -11,8 +11,8 @@ casc bump: a_m -> o[main]
 endc
 med  o_m, o, main
 load _mr2, [o_m + 0]
-print _mr2; 0: OUT-ячейка нуле-инициализирована (rez_cell_z),
-                   ; каскад в неё не пишет (тело адресует только входы)
+print _mr2; 0: the OUT cell is zero-initialized (rez_cell_z),
+                   ; the cascade does not write it (the body accesses inputs only)
 load _mr3, [a_m + 0]
-print _mr3; 42 = 41 + 1 (каскад bump инкрементировал a)
+print _mr3; 42 = 41 + 1 (cascade bump incremented a)
 ret

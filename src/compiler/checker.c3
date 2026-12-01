@@ -25,8 +25,8 @@ fn void init_state_lists() {
 	g_state_inited = true;
 }
 
-// полный сброс состояния чекера: CLI зовёт один раз, LSP — на каждую
-// валидацию (документ проверяется целиком, Full sync)
+// Full checker state reset: CLI calls once, LSP on every
+// validation (whole document checked, Full sync)
 fn void reset_state() {
 	init_state_lists();
 	frames.clear();
@@ -56,7 +56,7 @@ fn void reset_state() {
 	g_lib_mode = false;
 	blocks.push({ .kind = 0, .aux = 0 }); // block 0 = top
 	reset_values();
-	// field — frames[0], бессмертен
+	// field — frames[0], immortal
 	frames.push(
 		{
 			.name = "field",
@@ -96,7 +96,7 @@ fn void reset_state() {
 	assert(frames[0].gen == 1);
 }
 
-// --- утилиты -------------------------------------------------------------------
+// --- utilities -------------------------------------------------------------------
 fn uint nextgen() {
 	uint g = gencnt;
 	gencnt++;
@@ -256,8 +256,8 @@ fn int parse_removed_register(int line) {
 	return -1;
 }
 
-// разбить операнды по запятым в buf; возвращает ЧИСЛО токенов
-// (считаются все, даже за пределами buf — лишние ловит split_ops_exact)
+// Split operands on commas into buf; return the token COUNT
+// (counts all tokens, even beyond buf; extras are caught by split_ops_exact)
 fn int split_ops(String rest, String[] buf) {
 	int n    = 0;
 	String r = rest;
@@ -290,9 +290,9 @@ fn bool split_ops_exact(String rest, int want, int line, String opname, String[]
 	return true;
 }
 
-// --- скоупы ----------------------------------------------------------------------
-// возврат: >=0 индекс, -1 unknown. Рамки и ячейки — общая хроника,
-// SCOPE для них нет (только медиаторы, find_med)
+// --- scopes ----------------------------------------------------------------------
+// Return: >=0 index, -1 unknown. Frames and cells use shared history,
+// no SCOPE for them (mediators only, find_med)
 fn int find_frame(String name, int scope) {
 	assert(name.len > 0);
 	assert(scope >= 0);
@@ -441,7 +441,7 @@ fn void kill(int f) {
 	}
 }
 
-// --- блоки -----------------------------------------------------------------------
+// --- blocks -----------------------------------------------------------------------
 fn int cur_block() {
 	if (cur_casc >= 0) return cascades[cur_casc].block;
 	if (cur_proc > 0) return procs[(sz)(cur_proc - 1)].block;
@@ -506,8 +506,8 @@ fn void add_label(String name, String arguments, int line) {
 	add_instr({ .op = Op.LABEL, .line = line, .s1 = name });
 }
 
-// --- операции владения -------------------------------------------------------------
-// Заглавные разделители не встречаются в именах языка и не дают коллизий.
+// --- ownership operations ----------------------------------------------------------
+// Uppercase separators cannot occur in language names and cannot collide.
 fn String cname_for(String prefix, String name) {
 	return cur_proc > 0 ? cat({ prefix, "P_", procs[(sz)(cur_proc - 1)].name, "X", name })
 		: cat({ prefix, name });
@@ -541,12 +541,12 @@ fn void op_cav(String rest, int line) {
 		return;
 	}
 	if (!check_dup(name, line, 0)) return;
-	// Рамка proc живёт в другом scope, но делит host API с новой рамкой.
+	// Proc frame lives in another scope but shares host API with the new frame.
 	if (find_proc(name) >= 0) {
 		viol(line, "DUP", cat({ "frame shadows procedure ", name }));
 		return;
 	}
-	// Рамки глобальны, включая созданные в proc.
+	// Frames are global, including those created in proc.
 	if (at_capacity(frames.len(), line, "frames")) return;
 	Frame f = { .name = name, .parent = pf, .first_child = -1,
 		.next_sibling = -1, .line = line, .name_column = source_column(name), .alive = true,
@@ -669,7 +669,7 @@ fn void op_med(String rest, int line) {
 		return;
 	}
 	if (!check_dup(name, line, cur_proc)) return;
-	// Host API экспортирует каждый медиатор: имя глобально уникально.
+	// Host API exports every mediator: names are globally unique.
 	if (med_map.has_key(name)) {
 		viol(line, "DUP", cat({ "duplicate mediator ", name }));
 		return;
@@ -852,7 +852,7 @@ fn void op_raise(String rest, int line) {
 		);
 		return;
 	}
-	cells[ci].owner = f; // Новые медиаторы используют нового владельца.
+	cells[ci].owner = f; // New mediators use the new owner.
 	add_instr({ .op = Op.RAISE, .line = line, .x = ci, .y = f });
 }
 
@@ -935,8 +935,8 @@ fn int parse_mem_offset(String offset, int line, int* off, int* off_reg) {
 	return 1;
 }
 
-// --- память через медиатор -------------------------------------------------------
-// разбор "[med + off]" или "[med + index].field"
+// --- memory through mediator ----------------------------------------------------
+// Parse "[med + off]" or "[med + index].field"
 fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, String* field_name) {
 	String t = tok.trim();
 	*off = 0;
@@ -1002,7 +1002,7 @@ fn bool cascade_input_ok(String mname) {
 	return false;
 }
 
-// разрешение медиатора для load/store; -1 = ошибка (violation записано)
+// Resolve mediator for load/store; -1 = error (violation recorded)
 fn int resolve_mem_med(
 	String tok,
 	int line,
@@ -1109,7 +1109,7 @@ fn void op_store2(String rest, int line, OpDesc* desc) {
 	);
 }
 
-// --- данные и поток ----------------------------------------------------------------
+// --- data and flow -----------------------------------------------------------------
 fn void op_conversion(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
@@ -1462,7 +1462,7 @@ fn void open_proc(String name, int line) {
 fn void do_ret(int line) {
 	if (cur_proc > 0) {
 		add_instr({ .op = Op.RET, .line = line });
-		// Чекер и runtime разрушают рамку proc и её поддерево.
+		// Checker and runtime destroy the proc frame and its subtree.
 		procs[(sz)(cur_proc - 1)].end_line = line;
 		kill(procs[(sz)(cur_proc - 1)].frame);
 		cur_proc = 0;
@@ -1648,7 +1648,7 @@ fn void end_casc(int line) {
 	cur_casc = -1;
 }
 
-// --- диспетчер инструкций -------------------------------------------------------------
+// --- instruction dispatcher ----------------------------------------------------------
 fn void cascade_op_viol(String op, int n) {
 	String kind = cascades[cur_casc].is_async ? "async cascade body" : "cascade body";
 	viol(
@@ -1707,7 +1707,7 @@ fn void parse_instr(String line, int n, bool in_casc) {
 	}
 }
 
-// --- главный цикл разбора -----------------------------------------------------------------
+// --- main parse loop ------------------------------------------------------------------
 fn void open_proc_line(String line, int n, int sp) {
 	if (cur_proc > 0) {
 		viol(n, "STRUCT", cat({ "nested proc ", line[sp..].trim() }));
@@ -1771,7 +1771,7 @@ fn void run(String text) {
 		String line = raw.trim();
 		if (try sci) line = raw[:sci].trim();
 		if (line.len == 0) continue;
-		// код после верхнеуровневого ret — violation (каждая строка)
+		// Code after top-level ret is a violation (every line)
 		if (cur_proc == 0 && cur_casc < 0 && top_ret > 0) {
 			viol(n, "STRUCT", "code after top-level ret");
 		}
@@ -1796,7 +1796,7 @@ fn void run(String text) {
 			continue;
 		}
 		if (parse_label_line(line, n)) continue;
-		// служебные слова
+		// Keywords
 		sz sp = (sz)line.len;
 		for (sz j = 0; j < line.len; j++) {
 			if (line[j] == ' ' || line[j] == '\t') {
@@ -1884,4 +1884,4 @@ fn void compute_caps() {
 	}
 }
 
-// --- генерация C23 ------------------------------------------------------------------
+// --- C23 generation ------------------------------------------------------------------

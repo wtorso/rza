@@ -1,3 +1,3 @@
-; STRUCT: probe по неизвестному медиатору
+; STRUCT: probe of an unknown mediator
 probe nosuch_m    ; VIOLATION [STRUCT]: probe of unknown mediator
 ret

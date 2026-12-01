@@ -7,13 +7,13 @@ proc worker:
         store [x_m + 0], _mr0_1
     endc
     med out_m, out, field
-    probe out_m                  ; DEAD: прошлый OUT не протекает в новый вызов
+    probe out_m                  ; DEAD: previous OUT does not leak into a new call
     await _mr0_2
-    print _mr0_2; 1: один bump за вызов
-    probe out_m                  ; ALIVE: новый OUT опубликован
+    print _mr0_2; 1: one bump per call
+    probe out_m                  ; ALIVE: new OUT is published
     ret
 call worker
 call worker
 load _mr0, [x_m + 0]
-print _mr0; 2: два вызова дали два increment
+print _mr0; 2: two calls produced two increments
 ret

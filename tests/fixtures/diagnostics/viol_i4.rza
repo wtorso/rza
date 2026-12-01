@@ -1,9 +1,9 @@
-; I4: raise в соседнюю ветку (не к строгому предку), неизвестная ячейка,
-; неизвестная целевая рамка
+; I4: raise to a sibling branch (not a strict ancestor), unknown cell,
+; unknown target frame
 cav  a, field
 cav  b, field
 res  x, a, 16
-raise x, b              ; VIOLATION [I4]: b — не предок a
+raise x, b              ; VIOLATION [I4]: b is not an ancestor of a
 raise nosuch, field     ; VIOLATION [I4]: raise of unknown cell
 raise x, nosuch         ; VIOLATION [I4]: raise to unknown frame
 ret

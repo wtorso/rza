@@ -5,15 +5,15 @@ med tab_m, tab, field
 mov _mr0, 7
 storeb [one_m + 0], _mr0
 loadb _mr0_1, [one_m + 0]
-print _mr0_1; 7: однобайтовая ячейка допускает storeb
+print _mr0_1; 7: one-byte cell permits storeb
 mov _mr0_2, 9
 storeb [tab_m + 15], _mr0_2
 loadb _mr0_3, [tab_m + 15]
-print _mr0_3; 9: storeb разрешён в последний байт ячейки
+print _mr0_3; 9: storeb is permitted in the last byte of the cell
 mov _mr0_4, -1
 storeb [tab_m + 0], _mr0_4
 loadb _mr1, [tab_m + 0]
-print _mr1; 255: low 8 бит of -1
+print _mr1; 255: low 8 bits of -1
 mov _mr0_5, 300
 storeb [tab_m + 1], _mr0_5
 loadb _mr2, [tab_m + 1]

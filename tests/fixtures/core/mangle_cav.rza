@@ -1,4 +1,4 @@
-; k_a наверху и a внутри proc k — разные рамки и разные C-имена.
+; Top-level k_a and a inside proc k are different frames with different C names.
 cav  k_a, field
 res  x, k_a, 8
 med  x_m, x, k_a
@@ -9,7 +9,7 @@ proc k:
 med  y_m, y, field
 call k
 decay k_a
-probe y_m          ; ALIVE: a (создана в proc k) — не k_a; decay k_a её
-                   ; не трогает
-probe x_m          ; DEAD: k_a убита decay-ом
+probe y_m          ; ALIVE: a (created in proc k) is not k_a; decay k_a
+                   ; does not affect it
+probe x_m          ; DEAD: k_a was killed by decay
 ret

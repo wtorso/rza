@@ -7,12 +7,12 @@ proc worker:
         store [x_m + 0], _mr0_1
     endc
     med out_m, out, field
-    probe out_m                  ; DEAD: OUT ещё не опубликован
+    probe out_m                  ; DEAD: OUT is not published yet
     await _mr0_2
-    print _mr0_2; 1: bump выполнен
-    probe out_m                  ; ALIVE: OUT опубликован после await
+    print _mr0_2; 1: bump completed
+    probe out_m                  ; ALIVE: OUT is published after await
     ret
 call worker
 load _mr0, [x_m + 0]
-print _mr0; 1: x увеличен ровно один раз
+print _mr0; 1: x was incremented exactly once
 ret

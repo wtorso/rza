@@ -1,6 +1,6 @@
-; hello.rza — счётчик в field-ячейке: 41 = 41 + 0.
-res  acc, field, 8          ; ячейка 8 байт (один i64) в корневой рамке
-med  acc_m, acc, field      ; проход к ней выдаёт field (владелец)
+; hello.rza — counter in a field cell: 41 = 41 + 0.
+res  acc, field, 8          ; 8-byte cell (one i64) in the root frame
+med  acc_m, acc, field      ; field (the owner) issues a mediator to it
 
 mov _mr0, 0
 store [acc_m + 0], _mr0; acc = 0
@@ -8,5 +8,5 @@ mov _mr0_1, 41
 load _mr1, [acc_m + 0]
 add _mr2, _mr0_1, _mr1; 41 + 0
 store [acc_m + 0], _mr2; acc = 41
-print _mr2; 41 = 41 + 0 (константа + acc)
+print _mr2; 41 = 41 + 0 (constant + acc)
 ret

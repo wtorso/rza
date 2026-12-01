@@ -1,11 +1,11 @@
-; Рамка proc_k и рамка процедуры k имеют разные C-имена и типы.
+; The proc_k frame and procedure k frame have different C names and types.
 cav  proc_k, field
 res  x, proc_k, 8
 med  x_m, x, proc_k
 proc k:
     ret
 call k
-probe x_m          ; ALIVE: proc_k — обычная рамка, вызов k её не трогает
+probe x_m          ; ALIVE: proc_k is an ordinary frame; calling k does not affect it
 decay proc_k
-probe x_m          ; DEAD: владелец мёртв
+probe x_m          ; DEAD: owner is dead
 ret
