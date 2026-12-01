@@ -447,8 +447,8 @@ fn int? response_envelope_boundary_checks(Process* child) {
 	return 0;
 }
 
-const String VALUE_REF_TEXT = "coptime BASE:i64 = 40\n"
-	"coptime ANSWER:i64 = BASE + 2\n"
+const String VALUE_REF_TEXT = "comptime BASE:i64 = 40\n"
+	"comptime ANSWER:i64 = BASE + 2\n"
 	"mov shared, BASE\n"
 	"add sum, shared, 2\n"
 	"print sum\n"
@@ -467,9 +467,9 @@ fn int? reference_value_checks(Process* child) {
 	if (expect_references(child, 530, GOOD_URI, 3, 10, true,
 			{ { 2, 4, 10 }, { 3, 9, 15 } },
 			"runtime value references stay in procedure")! != 0) status = 1;
-	if (expect_references(child, 531, GOOD_URI, 1, 22, true,
-			{ { 0, 8, 12 }, { 1, 21, 25 }, { 2, 12, 16 } },
-			"coptime declaration and folded uses")! != 0) status = 1;
+	if (expect_references(child, 531, GOOD_URI, 1, 23, true,
+			{ { 0, 9, 13 }, { 1, 22, 26 }, { 2, 12, 16 } },
+			"comptime declaration and folded uses")! != 0) status = 1;
 	if (expect_references(child, 532, GOOD_URI, 11, 8, true,
 			{ { 10, 5, 12 }, { 11, 6, 13 } },
 			"block parameter references")! != 0) status = 1;
@@ -915,9 +915,9 @@ fn int? rename_value_checks(Process* child) {
 	if (expect_value_rename(child, 541, 3, 10, "renamed",
 			{ { 2, 4, 10 }, { 3, 9, 15 } },
 			"runtime value rename is procedure-local")! != 0) status = 1;
-	if (expect_value_rename(child, 542, 1, 22, "ORIGIN",
-			{ { 0, 8, 12 }, { 1, 21, 25 }, { 2, 12, 16 } },
-			"coptime value rename")! != 0) status = 1;
+	if (expect_value_rename(child, 542, 1, 23, "ORIGIN",
+			{ { 0, 9, 13 }, { 1, 22, 26 }, { 2, 12, 16 } },
+			"comptime value rename")! != 0) status = 1;
 	if (expect_value_rename(child, 543, 11, 8, "accumulator",
 			{ { 10, 5, 12 }, { 11, 6, 13 } },
 			"block parameter rename")! != 0) status = 1;

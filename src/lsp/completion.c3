@@ -157,7 +157,7 @@ fn void completion_values(CompletionWriter* writer, NavPosition* pos, Completion
 		if (symbol.kind == NavKind.NONE) continue;
 		String detail = "block parameter";
 		if (value.kind == ValueKind.CONSTANT) {
-			detail = cat({ scalar_type_desc(value.scalar_type).source_name, " coptime" });
+			detail = cat({ scalar_type_desc(value.scalar_type).source_name, " comptime" });
 		} else if (!block_value_is_param(i)) {
 			detail = cat({ scalar_type_desc(value.scalar_type).source_name, " value" });
 		}
@@ -226,7 +226,7 @@ fn CompletionContext completion_context(NavPosition* pos, bool* allow_field) {
 	*allow_field = true;
 	if (completion_memory_value(line, relative)) return CompletionContext.VALUE_NUMERIC;
 	if (completion_block_argument(op, line, relative)) return CompletionContext.VALUE_RUNTIME;
-	if (op == "coptime") {
+	if (op == "comptime") {
 		for (int i = end; i < relative; i++) {
 			if (line[i] == '=') return CompletionContext.VALUE_CONSTANT;
 		}

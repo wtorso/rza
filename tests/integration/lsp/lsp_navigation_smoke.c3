@@ -155,8 +155,8 @@ fn int? navigation_view_checks(Process* child) {
 	return 0;
 }
 
-const String VALUE_NAV_TEXT = "coptime BASE:i64 = 40\n"
-	"coptime ANSWER:i64 = BASE + 2\n"
+const String VALUE_NAV_TEXT = "comptime BASE:i64 = 40\n"
+	"comptime ANSWER:i64 = BASE + 2\n"
 	"mov first, 1\n"
 	"add second, first, 1\n"
 	"print second\n"
@@ -175,13 +175,13 @@ fn int? navigation_value_checks(Process* child) {
 	response = position_call(child, "textDocument/definition", 170, GOOD_URI, 4, 8)!;
 	if (!expect(location_matches(response, GOOD_URI, 3, 4, 10),
 			"runtime value definition")) return 1;
-	response = position_call(child, "textDocument/definition", 171, GOOD_URI, 1, 22)!;
-	if (!expect(location_matches(response, GOOD_URI, 0, 8, 12),
-			"coptime value definition")) return 1;
+	response = position_call(child, "textDocument/definition", 171, GOOD_URI, 1, 23)!;
+	if (!expect(location_matches(response, GOOD_URI, 0, 9, 13),
+			"comptime value definition")) return 1;
 	response = position_call(child, "textDocument/hover", 172, GOOD_URI, 1, 10)!;
 	String markdown = hover_markdown(response);
 	if (!expect(markdown.contains("ANSWER") && markdown.contains("i64") &&
-			markdown.contains("42"), "coptime folded hover")) return 1;
+			markdown.contains("42"), "comptime folded hover")) return 1;
 	response = position_call(child, "textDocument/definition", 173, GOOD_URI, 11, 8)!;
 	if (!expect(location_matches(response, GOOD_URI, 10, 5, 12),
 			"block parameter definition")) return 1;

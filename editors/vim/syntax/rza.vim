@@ -4,7 +4,7 @@ endif
 
 syn match rzaKeyword "\v<(cav|res|med|view|raise|decay|probe|load|loadb|store|storeb)(\.)@!>"
 syn match rzaKeyword "\v<(mov|slt|inc|dec|await|print)(\.)@!>"
-syn match rzaKeyword "\v<(jmp|brz|brnz|call|proc|casc|acasc|endc|ret|layout|coptime)(\.)@!>"
+syn match rzaKeyword "\v<(jmp|brz|brnz|call|proc|casc|acasc|endc|ret|layout|comptime)(\.)@!>"
 syn match rzaKeyword "\v<(add|sub|mul|div|mod|and|or|xor|shl|shr|ushr)(\.)@!>"
 syn match rzaKeyword "\v<(cadd|csub|cmul|cinc|cdec|crc32c)(\.)@!>"
 syn match rzaScalarType "\v(^|[^A-Za-z0-9_.])\zs(u8|i8|u16|i16|u32|i32|i64|u64|f32|f64)>"

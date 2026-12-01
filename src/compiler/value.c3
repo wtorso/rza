@@ -119,7 +119,7 @@ fn int value_parse_immediate(String token, ScalarType expected, int line, Immedi
 		TypeDesc* actual = scalar_type_desc(values[id].scalar_type);
 		assert(wanted != null && actual != null);
 		viol(line, "STRUCT", cat({
-			"coptime type mismatch: want ", wanted.source_name, ", got ", actual.source_name
+			"comptime type mismatch: want ", wanted.source_name, ", got ", actual.source_name
 		}));
 		return -1;
 	}

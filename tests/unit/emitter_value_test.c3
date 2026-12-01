@@ -47,7 +47,7 @@ fn void float_left_immediate_emits_constant_operands() @test {
 }
 
 fn void runtime_values_emit_c_locals_without_register_storage() @test {
-    prepare_checker("coptime ANSWER:i64 = 41\nmov answer, ANSWER\nprint answer\n");
+    prepare_checker("comptime ANSWER:i64 = 41\nmov answer, ANSWER\nprint answer\n");
     String code = emit();
     ValueId answer = value_find("answer", 0);
     assert(answer == 1 && value_cname(answer) == "v1");
@@ -59,7 +59,7 @@ fn void runtime_values_emit_c_locals_without_register_storage() @test {
 }
 
 fn void live_value_scan_covers_operation_specific_operands() @test {
-    prepare_checker("mov marker, 0\ncoptime ONE:i64 = 1\n"
+    prepare_checker("mov marker, 0\ncomptime ONE:i64 = 1\n"
         "res raw, field, 32\nmed raw_m, raw, field\n"
         "mov offset, 0\nmov length, 8\nview slice_m, raw_m, offset, length\n"
         "mov source, ONE\nmov dest, source\ncvt.f64.i64 converted, dest\n"
@@ -95,7 +95,7 @@ fn void block_arguments_emit_parallel_copies() @test {
 }
 
 fn void async_capture_is_bounded_to_outer_runtime_reads() @test {
-    prepare_checker("res x, field, 8\nmed x_m, x, field\ncoptime ONE:i64 = 1\n"
+    prepare_checker("res x, field, 8\nmed x_m, x, field\ncomptime ONE:i64 = 1\n"
         "mov outer, 40\nacasc captured: x_m -> first_out\n"
         "load local, [x_m + 0]\nadd result, local, ONE\n"
         "store [x_m + 0], result\nprint outer\nendc\n"

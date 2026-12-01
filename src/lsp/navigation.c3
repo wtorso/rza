@@ -338,7 +338,7 @@ fn int nav_value_model_line(int id) {
 	return 0;
 }
 
-fn int nav_coptime_definition(NavPosition* pos, int id, int* column) {
+fn int nav_comptime_definition(NavPosition* pos, int id, int* column) {
 	String name = values[id].source_name;
 	String text = lsp_doc_text(pos.doc_index);
 	int line_number = 0;
@@ -348,9 +348,9 @@ fn int nav_coptime_definition(NavPosition* pos, int id, int* column) {
 		String line = nav_slice(text, (sz)start, (sz)end);
 		int prefix = 0;
 		while (prefix < (int)line.len && (line[prefix] == ' ' || line[prefix] == '\t')) prefix++;
-		bool coptime = prefix + 7 <= (int)line.len && line[prefix:7] == "coptime" &&
-			(prefix + 7 == (int)line.len || line[prefix + 7] == ' ' || line[prefix + 7] == '\t');
-		int found = coptime ? nav_word_column(line, name, prefix + 7) : -1;
+		bool comptime = prefix + 8 <= (int)line.len && line[prefix:8] == "comptime" &&
+			(prefix + 8 == (int)line.len || line[prefix + 8] == ' ' || line[prefix + 8] == '\t');
+		int found = comptime ? nav_word_column(line, name, prefix + 8) : -1;
 		if (found >= 0) {
 			NavPosition at = { .doc_index = pos.doc_index, .line = line_number };
 			if (value_find(name, nav_current_block(&at)) == id) {
@@ -386,7 +386,7 @@ fn NavSymbol nav_value_symbol(NavPosition* pos, int id) {
 		if (!nav_line_bounds(text, line - 1, &start, &end)) return { };
 		column = nav_value_definition_column(nav_slice(text, (sz)start, (sz)end), id);
 	} else {
-		line = nav_coptime_definition(pos, id, &column);
+		line = nav_comptime_definition(pos, id, &column);
 	}
 	if (line <= 0 || line > pos.line + 1 || column < 0) return { };
 	return { .kind = NavKind.VALUE, .index = id, .aux = column, .line = line };
@@ -466,13 +466,13 @@ fn String nav_value_hover(NavSymbol symbol) {
 	if (value.kind == ValueKind.CONSTANT) {
 		TypeDesc* desc = scalar_type_desc(value.scalar_type);
 		assert(desc != null);
-		out.appendf("coptime %s:%s = ", name, desc.source_name);
+		out.appendf("comptime %s:%s = ", name, desc.source_name);
 		if (desc.signedness == Signedness.SIGNED) {
-			out.appendf("%d", coptime_signed(value.scalar_type, value.immediate));
+			out.appendf("%d", comptime_signed(value.scalar_type, value.immediate));
 		} else {
 			out.appendf("%d", value.immediate.bits);
 		}
-		out.append_string("\n```\nfolded coptime value.");
+		out.append_string("\n```\nfolded comptime value.");
 		return out.copy_str(workmem);
 	}
 	out.appendf("%s\n```\n", name);

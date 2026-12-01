@@ -83,7 +83,7 @@ Control-flow joins declare their inputs as block parameters, and every edge supp
 block arguments explicitly:
 
 ```asm
-coptime LIMIT:i64 = 4
+comptime LIMIT:i64 = 4
 mov acc, 0
 mov index, 0
 jmp loop(acc, index)
@@ -153,26 +153,26 @@ logic and do not cover raw pointers, offsets, or lifetimes manipulated by a C ho
 The runtime uses fixed storage. After initialization it does not call `malloc`, `realloc`, or
 `free`.
 
-### Ordered integer coptime
+### Ordered integer comptime
 
-A `coptime` declaration folds a pure integer expression during checking. The spelling is
-`coptime NAME:TYPE = expression`, with no space before `:`:
+A `comptime` declaration folds a pure integer expression during checking. The spelling is
+`comptime NAME:TYPE = expression`, with no space before `:`:
 
 ```asm
-coptime N:i64 = 40 + 2
-coptime WRAPPED:u8 = 255 + 1
-coptime FLAG:u8 = as<u8>(1 < 2)
+comptime N:i64 = 40 + 2
+comptime WRAPPED:u8 = 255 + 1
+comptime FLAG:u8 = as<u8>(1 < 2)
 mov answer, N
 mov.u8 wrapped, WRAPPED
 ```
 
 The supported declaration types are `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, and `u64`.
-Declarations are ordered and can refer only to earlier coptime values. Forward references,
+Declarations are ordered and can refer only to earlier comptime values. Forward references,
 cycles, duplicate definitions, runtime-value references, memory access, procedure calls,
 cascades, I/O, floating-point evaluation, and `crc32c` are rejected.
 
 Literals use the declaration type and must be representable in it. Expressions support prior
-coptime names, parentheses, unary `+`, `-`, and `~`, arithmetic, bitwise operations, comparisons,
+comptime names, parentheses, unary `+`, `-`, and `~`, arithmetic, bitwise operations, comparisons,
 shifts, and explicit `as<T>` integer conversions. In addition to wrapping `+`, `-`, and `*`, the
 checked spellings `c+`, `c-`, and `c*` produce a static `VIOLATION` on overflow. Division by zero,
 overflowing division or remainder, and invalid shifts are also static violations. Arithmetic and
@@ -180,7 +180,7 @@ conversions retain the runtime wrapping, extension, and truncation rules. Compar
 `i64` `0` or `1`; shift counts must be `i64` and use the runtime range checks. Other type
 combinations require an explicit conversion rather than implicit coercion.
 
-A coptime value folds to an immediate and is accepted only where an immediate of the same
+A comptime value folds to an immediate and is accepted only where an immediate of the same
 semantic type is valid, including typed arithmetic, layout sizes, and view bounds. It is not a
 runtime value: runtime-only operands reject it, and it receives no C local, runtime storage, or
 async snapshot entry.
@@ -214,7 +214,7 @@ Migrate old source before compiling it: give values meaningful unique names, cre
 name for every reassignment, split one-operand read-modify-write instructions into separate output
 and input operands, and make loop or join state explicit with label parameters and positional
 jump or taken-branch arguments. Replace implicit entry to a parameterized label with an explicit
-`jmp`. Pure integer constants can move to `coptime` declarations with explicit types.
+`jmp`. Pure integer constants can move to `comptime` declarations with explicit types.
 
 ### Procedures and access contracts
 
@@ -553,7 +553,7 @@ application state as appropriate.
 Each example has an adjacent `.expected` file where its output is applicable. The
 [VS Code extension](https://github.com/wtorso/rza-vscode) provides syntax highlighting,
 diagnostics, hover, definitions, references, and context-aware completion through the real
-language server. Rename supports named values, coptime declarations, block parameters, layouts,
+language server. Rename supports named values, comptime declarations, block parameters, layouts,
 fields, frames, cells, mediators, and procedures, uses versioned edits, and is returned only when
 the renamed program passes the checker. Since
 each `.rza` file is a self-contained program, navigation and rename stay within the current

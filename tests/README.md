@@ -44,7 +44,7 @@ POSIX and Windows MSVC.
 - `async/`: cooperative asynchronous cascades, queueing, OUT publication, and async failures.
 - `library/`: generated-library programs and their C harnesses.
 - `diagnostics/`: static violations and exact compiler diagnostics.
-- `values/`: named runtime values, block arguments, coptime declarations, and removed-register
+- `values/`: named runtime values, block arguments, comptime declarations, and removed-register
   diagnostics.
 - `numeric8/`, `numeric16/`, `numeric32/`, `numeric64/`: fixed-width typed operations, boundary
   cases, exact-width memory access, and checked-index contexts.

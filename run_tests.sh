@@ -524,7 +524,7 @@ run_c3_unit() {
     if ! "$c3c_bin" compile-test src/rez3asm.c3 src/compiler/model.c3 \
             src/compiler/value.c3 src/compiler/block.c3 \
             src/compiler/numeric.c3 src/compiler/numeric_parse.c3 \
-            src/compiler/layout.c3 src/compiler/coptime.c3 \
+            src/compiler/layout.c3 src/compiler/comptime.c3 \
             src/compiler/checker.c3 src/compiler/value_emit.c3 \
             src/compiler/float_emit.c3 src/compiler/emitter.c3 src/lsp/server.c3 \
             src/lsp/navigation.c3 src/lsp/completion.c3 src/lsp/references.c3 \
@@ -535,7 +535,7 @@ run_c3_unit() {
             tests/unit/numeric64_test.c3 tests/unit/float_test.c3 \
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
-            tests/unit/coptime_test.c3 tests/unit/emitter_value_test.c3 \
+            tests/unit/comptime_test.c3 tests/unit/emitter_value_test.c3 \
             tests/migration/legacy_values.c3 tests/migration/legacy_values_test.c3 \
             tests/unit/lsp_navigation_test.c3 \
             tests/support/harness.c3 tests/support/function_length.c3 \
@@ -796,7 +796,7 @@ done
 DIR=tests/fixtures/values run_good named_basic
 DIR=tests/fixtures/values run_good named_float
 DIR=tests/fixtures/values run_good named_loop
-DIR=tests/fixtures/values run_good coptime_wrap
+DIR=tests/fixtures/values run_good comptime_wrap
 DIR=tests/fixtures/values run_good async_values
 DIR=tests/fixtures/cascades run_good back_button
 DIR=tests/fixtures/cascades run_good cascade
@@ -1158,9 +1158,9 @@ DIR=tests/fixtures/values \
 DIR=tests/fixtures/values run_viol viol_block_arity STRUCT
 DIR=tests/fixtures/values run_viol viol_implicit_fallthrough STRUCT
 DIR=tests/fixtures/values run_viol viol_cascade_escape SCOPE
-DIR=tests/fixtures/values run_viol viol_coptime_checked STRUCT
-DIR=tests/fixtures/values run_viol viol_coptime_forward STRUCT
-DIR=tests/fixtures/values run_viol viol_coptime_type STRUCT
+DIR=tests/fixtures/values run_viol viol_comptime_checked STRUCT
+DIR=tests/fixtures/values run_viol viol_comptime_forward STRUCT
+DIR=tests/fixtures/values run_viol viol_comptime_type STRUCT
 run_viol viol_bad_size  STRUCT
 DIR=tests/fixtures/ownership run_viol viol_cav_parent I1
 run_viol viol_raise_dead I4

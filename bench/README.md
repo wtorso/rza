@@ -43,7 +43,7 @@ outputs and attack variants are checked across all implementations.
 ## Source conventions
 
 Benchmark sources use named runtime values, strict single assignment, explicit block arguments,
-and typed coptime constants. See the [language guide](../README.md#language-guide) for syntax
+and typed comptime constants. See the [language guide](../README.md#language-guide) for syntax
 and semantics; benchmark-specific workloads and correctness checks are documented below.
 
 - CRC32C processes 4096 deterministic input bytes with the reflected Castagnoli

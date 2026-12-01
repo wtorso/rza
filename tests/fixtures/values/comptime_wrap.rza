@@ -1,0 +1,14 @@
+comptime X:u8 = 255 + 1
+comptime FLAG:u8 = as<u8>(1 < 2)
+comptime SHIFT:u8 = 1 << as<i64>(3)
+comptime BASE:u8 = 40
+comptime ANSWER:u8 = BASE + 2
+mov.u8 wrapped, X
+print wrapped
+mov.u8 flag, FLAG
+print flag
+mov.u8 shifted, SHIFT
+print shifted
+mov.u8 answer, ANSWER
+print answer
+ret

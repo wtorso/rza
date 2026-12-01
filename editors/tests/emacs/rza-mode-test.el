@@ -7,7 +7,7 @@
   '("cav" "res" "med" "view" "raise" "decay" "probe" "load" "loadb"
     "mov" "store" "storeb" "slt" "inc" "dec" "await" "print"
     "jmp" "brz" "brnz" "call" "proc" "casc" "acasc" "endc" "ret"
-    "layout" "coptime" "add" "sub" "mul" "div" "mod" "and" "or" "xor"
+    "layout" "comptime" "add" "sub" "mul" "div" "mod" "and" "or" "xor"
     "shl" "shr" "ushr" "cadd" "csub" "cmul" "cinc" "cdec" "crc32c"))
 
 (defmacro rza-test-with-fixture (&rest body)
@@ -148,14 +148,14 @@
     (font-lock-ensure)
     (should (eq (get-text-property 6 'face) 'font-lock-function-name-face))))
 
-(ert-deftest rza-test-coptime-and-block-parameters ()
+(ert-deftest rza-test-comptime-and-block-parameters ()
   (with-temp-buffer
-    (insert "coptime N:i64 = 40 + 2\nloop(current, i):")
+    (insert "comptime N:i64 = 40 + 2\nloop(current, i):")
     (rza-mode)
     (font-lock-mode 1)
     (font-lock-ensure)
     (should (eq (get-text-property 1 'face) 'font-lock-keyword-face))
-    (should (eq (rza-test-face-at 1 10) 'font-lock-builtin-face))
+    (should (eq (rza-test-face-at 1 11) 'font-lock-builtin-face))
     (should (eq (rza-test-face-at 2 0) 'font-lock-function-name-face))))
 
 (ert-deftest rza-test-filetype-and-comment-configuration ()

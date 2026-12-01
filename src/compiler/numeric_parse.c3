@@ -4,7 +4,7 @@ fn int parse_value(String token, int line) {
 	if (token.len > 0 && token[0] == '%') return parse_removed_register(line);
 	int id = token.len > 0 ? value_find(token, cur_block()) : -1;
 	if (id >= 0 && values[id].kind == ValueKind.CONSTANT) {
-		viol(line, "STRUCT", cat({ "coptime value ", token, " is not a runtime value" }));
+		viol(line, "STRUCT", cat({ "comptime value ", token, " is not a runtime value" }));
 		return -1;
 	}
 	if (!check_name(token, line)) return -1;

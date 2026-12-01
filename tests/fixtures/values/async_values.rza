@@ -3,7 +3,7 @@ med state_m, state, field
 mov seed, 40
 store [state_m + 0], seed
 proc worker:
-    coptime ONE:i64 = 1
+    comptime ONE:i64 = 1
     mov unused, 99
     load outer, [state_m + 0]
     acasc bump: state_m -> out

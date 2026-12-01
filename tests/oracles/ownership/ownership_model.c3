@@ -169,7 +169,7 @@ fn String own_common() {
 
 fn OwnershipCase own_abort() {
     String source = "cav main, field\nres tmp, main, 8\nmed tmp_m, tmp, main\n"
-        "proc worker:\n    coptime ONE:i64 = 1\n"
+        "proc worker:\n    comptime ONE:i64 = 1\n"
         "    casc aborted: tmp_m -> out[main]\n"
         "    load current, [tmp_m + 0]\n    add next, current, ONE\n"
         "    store [tmp_m + 0], next\nendc\ndecay main\nret\n"

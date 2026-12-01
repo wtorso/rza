@@ -1775,11 +1775,11 @@ fn void run(String text) {
 		if (cur_proc == 0 && cur_casc < 0 && top_ret > 0) {
 			viol(n, "STRUCT", "code after top-level ret");
 		}
-		bool coptime = line.len >= 7 && line[:7] == "coptime" &&
-			(line.len == 7 || line[7] == ' ' || line[7] == '\t');
-		if (coptime) {
-			String declaration = line.len == 7 ? "" : line[8..].trim();
-			coptime_define(declaration, n);
+		bool comptime = line.len >= 8 && line[:8] == "comptime" &&
+			(line.len == 8 || line[8] == ' ' || line[8] == '\t');
+		if (comptime) {
+			String declaration = line.len == 8 ? "" : line[9..].trim();
+			comptime_define(declaration, n);
 			continue;
 		}
 		if (cur_casc >= 0) {

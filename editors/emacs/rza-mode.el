@@ -6,7 +6,7 @@
   '("cav" "res" "med" "view" "raise" "decay" "probe" "load" "loadb"
     "mov" "store" "storeb" "slt" "inc" "dec" "await" "print"
     "jmp" "brz" "brnz" "call" "proc" "casc" "acasc" "endc" "ret"
-    "layout" "coptime" "add" "sub" "mul" "div" "mod" "and" "or" "xor"
+    "layout" "comptime" "add" "sub" "mul" "div" "mod" "and" "or" "xor"
     "shl" "shr" "ushr" "cadd" "csub" "cmul" "cinc" "cdec" "crc32c"))
 
 (defconst rza-typed-opcode-bases

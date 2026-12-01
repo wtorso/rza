@@ -268,7 +268,7 @@ fn void on_prepare_rename(Object* id, Object* params) {
 fn bool rename_name_valid(NavSymbol target, String name) {
 	if (target.kind == NavKind.LAYOUT) return is_layout_name(name);
 	if (target.kind == NavKind.VALUE && values[target.index].kind == ValueKind.CONSTANT) {
-		return coptime_name(name);
+		return comptime_name(name);
 	}
 	if (!is_name(name)) return false;
 	return target.kind != NavKind.MED || name.ends_with("_m");

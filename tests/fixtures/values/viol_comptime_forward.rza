@@ -1,0 +1,2 @@
+comptime X:u8 = LATER
+comptime LATER:u8 = 1
