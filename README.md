@@ -12,6 +12,10 @@ behavior. It is a tool for working explicitly with memory and control flow, not 
 application framework. Version [0.4.0](https://github.com/wtorso/rza/releases/tag/v0.4.0)
 is a prerelease; the language and host interfaces can still change.
 
+**Start here:** [Build and run](#build-and-run) · [Language guide](#language-guide) ·
+[Examples and editors](#examples-and-editors) · [Embedding in C](#embedding-in-c) ·
+[Build and verify](#build-and-verify).
+
 ## Requirements
 
 Building from source requires [C3
@@ -46,6 +50,9 @@ ${CC:-cc} -std=c23 -O2 -pedantic -Wall -Wextra -Werror -I include/rza -I . \
   build/hello.c -o build/hello
 ./build/hello
 ```
+
+On Windows with Zig, run `export CC="zig cc"` before these commands. Git Bash launches
+`build/hello.exe` for `./build/hello`.
 
 Expected output:
 
@@ -98,12 +105,14 @@ print next
 ret
 ```
 
-Plain labels without parameters remain valid. Every jump, and the taken edge of `brz` or `brnz`,
-must supply exactly the declared number of arguments. Arguments are checked by their consumers,
-not by nominal type equality between edges. There is no name-based implicit mapping. Implicit
-fall-through, conditional or otherwise, cannot enter a parameterized label; write an explicit
-`jmp` with its arguments instead. Edge copies have parallel semantics: all arguments retain their
-pre-edge values, including swaps and cycles between parameters.
+Plain labels without parameters remain valid; for zero-argument control flow, prefer `done:` and
+`jmp done`. Labels are not procedure calls, and empty parentheses add no semantics. Every jump,
+and the taken edge of `brz` or `brnz`, must supply exactly the declared number of arguments.
+Arguments are checked by their consumers, not by nominal type equality between edges. There is
+no name-based implicit mapping. Implicit fall-through, conditional or otherwise, cannot enter
+a parameterized label; write an explicit `jmp` with its arguments instead. Edge copies have
+parallel semantics: all arguments retain their pre-edge values, including swaps and cycles
+between parameters.
 
 Values defined inside a cascade are local to that cascade and cannot be referenced after `endc`.
 Results leave through the existing cells and mediators. Outer runtime values can be read where
@@ -170,6 +179,9 @@ The supported declaration types are `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64
 Declarations are ordered and can refer only to earlier comptime values. Forward references,
 cycles, duplicate definitions, runtime-value references, memory access, procedure calls,
 cascades, I/O, floating-point evaluation, and `crc32c` are rejected.
+
+Comptime names also follow procedure scope. A procedure does not inherit top-level comptime
+declarations; declare constants needed inside a procedure in that procedure.
 
 Literals use the declaration type and must be representable in it. Expressions support prior
 comptime names, parentheses, unary `+`, `-`, and `~`, arithmetic, bitwise operations, comparisons,

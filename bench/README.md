@@ -22,6 +22,14 @@ Run from the repository root:
 bash bench/run.sh
 ```
 
+To run correctness checks without timing measurements:
+
+```sh
+bash bench/check.sh
+```
+
+Select MSVC for the correctness checks with `CC=cl` inside the x64 Native Tools environment.
+
 Select another toolchain and keep its output separate:
 
 ```sh
