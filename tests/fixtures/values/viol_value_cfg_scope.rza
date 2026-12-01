@@ -1,0 +1,8 @@
+mov flag, 0
+brnz flag, defined
+jmp join
+defined:
+mov branch_local, 42
+join:
+print branch_local
+ret

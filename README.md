@@ -72,6 +72,9 @@ with status 2.
 
 ## Language guide
 
+The [ownership and target contract](OWNERSHIP.md) defines the current memory, value, fault,
+cascade, and backend invariants, together with their conformance evidence.
+
 ### Named values and memory
 
 Programs use named runtime values as 64-bit bit containers, not programmer-visible physical
@@ -611,7 +614,7 @@ bash build_compiler.sh
 bash run_tests.sh
 ```
 
-Expected results are `PASS=346 FAIL=0` on POSIX and Windows MSVC, and `PASS=345 FAIL=0` on
+Expected results are `PASS=347 FAIL=0` on POSIX and Windows MSVC, and `PASS=346 FAIL=0` on
 Windows Zig. Benchmark correctness checks require `rustc` and run on POSIX and Windows MSVC.
 Windows Zig does not run the benchmark correctness checks because Rust static-library linking
 conflicts with Zig compiler-rt weak symbols; do not mask it with `FORCE:MULTIPLE`.

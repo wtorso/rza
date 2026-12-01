@@ -16,7 +16,7 @@ runs the eight execution, ownership, and numeric oracles. The `execution`, `inte
 `floats` groups select two, four, and two of those oracles respectively. Individual
 `numeric8`/`numeric16`/`numeric32`/`numeric64` and `float32`/`float64` groups select one.
 The default `all` runs everything and is required for target evidence. `RZA_EXPECTED_PASS`
-optionally enforces the expected count; aggregate CI totals are 345 on Windows Zig and 346 on
+optionally enforces the expected count; aggregate CI totals are 346 on Windows Zig and 347 on
 POSIX and Windows MSVC.
 
 ## Directory guide

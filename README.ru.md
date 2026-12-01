@@ -75,6 +75,9 @@ ${CC:-cc} -std=c23 -O2 -pedantic -Wall -Wextra -Werror -I include/rza -I . \
 
 ## Руководство по языку
 
+[Нормативный контракт владения и target](OWNERSHIP.md) определяет текущие инварианты памяти,
+значений, ошибок, каскадов и backend, а также перечисляет их conformance-проверки.
+
 ### Именованные значения и память
 
 Программа использует именованные значения времени выполнения как 64-битные битовые контейнеры,
@@ -634,7 +637,7 @@ bash build_compiler.sh
 bash run_tests.sh
 ```
 
-Ожидаемый результат: `PASS=346 FAIL=0` на POSIX и Windows MSVC, `PASS=345 FAIL=0` на Windows Zig.
+Ожидаемый результат: `PASS=347 FAIL=0` на POSIX и Windows MSVC, `PASS=346 FAIL=0` на Windows Zig.
 Проверки корректности измерений требуют `rustc` и запускаются на POSIX и Windows MSVC. Объём
 проверок Windows Zig меньше из-за конфликта слабых символов Zig compiler-rt при связывании
 статической библиотеки Rust; не маскируйте его через `FORCE:MULTIPLE`. Полный скрипт измерений

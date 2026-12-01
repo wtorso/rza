@@ -4,7 +4,10 @@ import std::collections::list;
 
 struct ValueScan {
 	bool[NODE_MAX] reads;
+	bool[NODE_MAX] semantic_reads;
 	bool[NODE_MAX] writes;
+	int[NODE_MAX] touched;
+	int touched_count;
 }
 
 ValueScan function_value_scan;
@@ -68,19 +71,39 @@ fn void prepare_value_scans() {
 }
 
 fn void clear_value_scan(ValueScan* scan) {
-	for (int id = 0; id < (int)values.len(); id++) {
+	for (int i = 0; i < scan.touched_count; i++) {
+		int id = scan.touched[i];
 		scan.reads[id] = false;
+		scan.semantic_reads[id] = false;
 		scan.writes[id] = false;
 	}
+	scan.touched_count = 0;
+}
+
+fn void touch_value(ValueScan* scan, int value_id) {
+	if (!scan.reads[value_id] && !scan.semantic_reads[value_id] &&
+			!scan.writes[value_id]) {
+		assert(scan.touched_count < NODE_MAX);
+		scan.touched[scan.touched_count++] = value_id;
+	}
+}
+
+fn void mark_semantic_read(ValueScan* scan, int value_id) {
+	assert(value_id >= 0 && value_id < (int)values.len());
+	if (values[value_id].kind != ValueKind.RUNTIME) return;
+	touch_value(scan, value_id);
+	scan.semantic_reads[value_id] = true;
 }
 
 fn void mark_value(ValueScan* scan, int value_id, bool write) {
 	assert(value_id >= 0 && value_id < (int)values.len());
 	if (values[value_id].kind != ValueKind.RUNTIME) return;
+	touch_value(scan, value_id);
 	if (write) {
 		scan.writes[value_id] = true;
 	} else {
 		scan.reads[value_id] = true;
+		scan.semantic_reads[value_id] = true;
 	}
 }
 
@@ -127,7 +150,10 @@ fn void scan_value_instruction(Instr* ins, ValueScan* scan) {
 		case Op.ALU3:
 			mark_value(scan, ins.a, true);
 			if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.REGISTER
-					&& ins.b == ins.c) break;
+					&& ins.b == ins.c) {
+				mark_semantic_read(scan, ins.b);
+				break;
+			}
 			mark_value(scan, ins.b, false);
 			if (ins.operand_kind == OperandKind.REGISTER) mark_value(scan, ins.c, false);
 		case Op.ALU1:

@@ -171,7 +171,7 @@ fn bool nav_parse_position(Object* params, NavPosition* out) {
 fn bool nav_prepare(Object* params, NavPosition* out) {
 	if (!nav_parse_position(params, out)) return false;
 	reset_state();
-	run(lsp_doc_text(out.doc_index));
+	run_verified(lsp_doc_text(out.doc_index));
 	return true;
 }
 

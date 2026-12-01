@@ -763,7 +763,7 @@ fn bool migration_rewrite_source(String input, DString* output) {
     if (!migration_emit_source(input, &migrated)) return false;
     reset_state();
     g_lsp_mode = true;
-    run(migrated.str_view());
+    run_verified(migrated.str_view());
     if (violations != 0) return false;
     output.append_string(migrated.str_view());
     return true;

@@ -123,7 +123,7 @@ fn String migration_execute(String source, bool legacy) {
     } else {
         reset_state();
         g_lsp_mode = true;
-        run(source);
+        run_verified(source);
         assert(violations == 0);
     }
     for (int i = 0; i < NODE_MAX; i++) migration_regs[i] = 0;

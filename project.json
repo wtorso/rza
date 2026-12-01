@@ -20,6 +20,7 @@
         "src/compiler/numeric_parse.c3",
         "src/compiler/layout.c3",
         "src/compiler/checker.c3",
+        "src/compiler/verify.c3",
         "src/compiler/float_emit.c3",
         "src/compiler/emitter.c3",
         "src/lsp/server.c3",

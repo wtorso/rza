@@ -526,6 +526,7 @@ run_c3_unit() {
             src/compiler/numeric.c3 src/compiler/numeric_parse.c3 \
             src/compiler/layout.c3 src/compiler/comptime.c3 \
             src/compiler/checker.c3 src/compiler/value_emit.c3 \
+            src/compiler/verify.c3 \
             src/compiler/float_emit.c3 src/compiler/emitter.c3 src/lsp/server.c3 \
             src/lsp/navigation.c3 src/lsp/completion.c3 src/lsp/references.c3 \
             src/memory_guard.c3 src/scratch_memory.c3 tests/unit/output_writer_test.c3 \
@@ -535,6 +536,7 @@ run_c3_unit() {
             tests/unit/numeric64_test.c3 tests/unit/float_test.c3 \
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
+            tests/unit/verify_test.c3 \
             tests/unit/comptime_test.c3 tests/unit/emitter_value_test.c3 \
             tests/migration/legacy_values.c3 tests/migration/legacy_values_test.c3 \
             tests/unit/lsp_navigation_test.c3 \
@@ -1153,6 +1155,8 @@ run_viol viol_ret_casc I3
 run_viol viol_bad_name  STRUCT
 run_viol viol_bad_reg   STRUCT
 DIR=tests/fixtures/values run_viol viol_value_redefinition DUP
+DIR=tests/fixtures/values run_viol viol_value_cfg_scope SCOPE \
+    tests/fixtures/values/viol_value_cfg_scope.stderr
 DIR=tests/fixtures/values \
     run_viol viol_removed_register STRUCT tests/fixtures/values/viol_removed_register.stderr
 DIR=tests/fixtures/values run_viol viol_block_arity STRUCT
@@ -1249,7 +1253,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=346
+EXPECTED_PASS=347
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1259,7 +1263,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=345; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=346; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

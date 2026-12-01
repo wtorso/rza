@@ -5,7 +5,7 @@ fn void prepare_checker(String source) {
     reset_state();
     list_guard.freeze();
     g_lsp_mode = true;
-    if (source.len > 0) run(source);
+    if (source.len > 0) run_verified(source);
     assert(violations == 0);
     assert(lsp_diags.len() == 0);
 }

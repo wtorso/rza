@@ -225,7 +225,7 @@ fn void validate(String uri, String text) {
 	reset_state();
 	sz mark = work_arena.mark();
 	defer work_arena.reset(mark);
-	run(text);
+	run_verified(text);
 	int suppressed = violations - (int)lsp_diags.len();
 	assert(suppressed >= 0);
 	assert(lsp_diags.len() <= LSP_DIAG_MAX + 1);

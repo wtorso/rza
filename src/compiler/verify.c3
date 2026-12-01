@@ -1,0 +1,575 @@
+module rez3asm;
+
+ValueScan verify_value_scan;
+int[NODE_MAX] verify_definition;
+int[NODE_MAX] verify_next_instruction;
+int[NODE_MAX] verify_label_instruction;
+int[NODE_MAX] verify_pred_head;
+int[2 * NODE_MAX] verify_pred_node;
+int[2 * NODE_MAX] verify_pred_next;
+int[NODE_MAX] verify_idom;
+int[NODE_MAX] verify_rpo;
+int[NODE_MAX] verify_rpo_position;
+int[NODE_MAX] verify_postorder;
+int[NODE_MAX] verify_stack_node;
+int[NODE_MAX] verify_stack_step;
+bool[NODE_MAX] verify_visited;
+int verify_pred_count;
+int verify_node_count;
+int verify_rpo_count;
+int verify_entry_instruction;
+
+fn bool verify_struct_error(int line, String message) {
+    viol(line, "STRUCT", message);
+    return false;
+}
+
+fn bool verify_frame_index(int index) {
+    return index >= 0 && index < (int)frames.len();
+}
+
+fn bool verify_cell_index(int index) {
+    return index >= 0 && index < (int)cells.len();
+}
+
+fn bool verify_med_index(int index) {
+    return index >= 0 && index < (int)meds.len();
+}
+
+fn bool verify_value_index(int index) {
+    return index >= 0 && index < (int)values.len();
+}
+
+fn bool verify_frames() {
+    if (frames.len() == 0 || !frames[0].is_field || frames[0].parent != -1) {
+        return verify_struct_error(0, "invalid root frame");
+    }
+    for (sz i = 0; i < frames.len(); i++) {
+        Frame frame = frames[i];
+        if (i == 0) continue;
+        if (!verify_frame_index(frame.parent) || frame.parent >= (int)i) {
+            return verify_struct_error(frame.line, "invalid frame parent link");
+        }
+        if (frame.first_child >= 0 && (!verify_frame_index(frame.first_child) ||
+                frames[frame.first_child].parent != (int)i)) {
+            return verify_struct_error(frame.line, "invalid frame child link");
+        }
+        if (frame.next_sibling >= 0 && (!verify_frame_index(frame.next_sibling) ||
+                frames[frame.next_sibling].parent != frame.parent)) {
+            return verify_struct_error(frame.line, "invalid frame sibling link");
+        }
+    }
+    bool[NODE_MAX] seen = {};
+    int current = 0;
+    int count = 0;
+    while (current >= 0) {
+        if (seen[current]) return verify_struct_error(frames[current].line, "frame tree cycle");
+        seen[current] = true;
+        count++;
+        if (count > (int)frames.len()) return verify_struct_error(0, "frame tree overflow");
+        current = subtree_next(0, current);
+    }
+    if (count != (int)frames.len()) return verify_struct_error(0, "disconnected frame tree");
+    return true;
+}
+
+fn bool verify_cells() {
+    for (sz i = 0; i < cells.len(); i++) {
+        Cell cell = cells[i];
+        if (!verify_frame_index(cell.owner)) {
+            return verify_struct_error(cell.line, string::tformat(
+                "cell %s has invalid owner frame", cell.name));
+        }
+        if (!verify_frame_index(cell.home)) {
+            return verify_struct_error(cell.line, string::tformat(
+                "cell %s has invalid home frame", cell.name));
+        }
+        if (cell.size <= 0 || cell.layout < -1 || cell.layout >= (int)layouts.len() ||
+                cell.med_count < 0 || cell.med_count > CELL_MED_MAX) {
+            return verify_struct_error(cell.line, string::tformat(
+                "cell %s has invalid storage metadata", cell.name));
+        }
+    }
+    return true;
+}
+
+fn bool verify_view_metadata(int index) {
+    Med view = meds[index];
+    Med source = meds[view.view_source];
+    if (view.view_source >= index || view.cell != source.cell || view.owner != source.owner ||
+            view.issuer != source.issuer || view.gen != source.gen ||
+            view.home_gen != source.home_gen) {
+        return verify_struct_error(view.line, string::tformat(
+            "view %s does not preserve source mediator metadata", view.name));
+    }
+    if (view.extent < -1 || source.extent < -1) {
+        return verify_struct_error(view.line, string::tformat(
+            "view %s has invalid extent", view.name));
+    }
+    if (view.extent < 0 || source.extent < 0) return true;
+    if (view.view_offset.operand_kind != OperandKind.IMMEDIATE) return true;
+    long offset = immediate_i64(view.view_offset.immediate);
+    if (offset >= 0 && offset <= source.extent && view.extent > source.extent - offset) {
+        return verify_struct_error(view.line, string::tformat(
+            "view %s exceeds its parent extent", view.name));
+    }
+    return true;
+}
+
+fn bool verify_meds() {
+    for (sz i = 0; i < meds.len(); i++) {
+        Med med = meds[i];
+        if (!verify_cell_index(med.cell) || !verify_frame_index(med.owner) ||
+                !verify_frame_index(med.issuer) || med.gen == 0 || med.home_gen == 0) {
+            return verify_struct_error(med.line, string::tformat(
+                "mediator %s has invalid ownership metadata", med.name));
+        }
+        if (med.view_source < -1 || med.view_source >= (int)meds.len()) {
+            return verify_struct_error(med.line, string::tformat(
+                "mediator %s has invalid view source", med.name));
+        }
+        if (med.view_source >= 0) {
+            if (!verify_view_metadata((int)i)) return false;
+            continue;
+        }
+        int extent = cells[med.cell].layout >= 0 ? cells[med.cell].element_count :
+            cells[med.cell].size;
+        if (med.extent != extent) {
+            return verify_struct_error(med.line, string::tformat(
+                "mediator %s has invalid cell extent", med.name));
+        }
+    }
+    return true;
+}
+
+fn bool verify_procs() {
+    for (sz i = 0; i < procs.len(); i++) {
+        Proc proc = procs[i];
+        if (!verify_frame_index(proc.frame) || !frames[proc.frame].is_procframe ||
+                proc.block < 0 || proc.block >= (int)blocks.len() ||
+                blocks[proc.block].kind != 1 || blocks[proc.block].aux != (int)i ||
+                proc.med_count < 0 || proc.med_count > CASC_MED_MAX) {
+            return verify_struct_error(proc.line, "invalid procedure metadata");
+        }
+        for (int j = 0; j < proc.med_count; j++) {
+            int med = proc.med_idxs[j];
+            if (!verify_med_index(med) || meds[med].scope != 0) {
+                return verify_struct_error(proc.line, "invalid procedure capability");
+            }
+        }
+    }
+    return true;
+}
+
+fn bool verify_cascades() {
+    for (sz i = 0; i < cascades.len(); i++) {
+        Cascade cascade = cascades[i];
+        if (cascade.block < 0 || cascade.block >= (int)blocks.len() ||
+                blocks[cascade.block].kind != 2 || blocks[cascade.block].aux != cascade.seq ||
+                !verify_cell_index(cascade.out_cell) || !verify_frame_index(cascade.out_frame) ||
+                cascade.med_count <= 0 || cascade.med_count > CASC_MED_MAX) {
+            return verify_struct_error(cascade.line, "invalid cascade metadata");
+        }
+        Cell out = cells[cascade.out_cell];
+        if (out.size != 8 || out.async_out != cascade.is_async ||
+                out.owner != cascade.out_frame || out.home != cascade.out_frame) {
+            return verify_struct_error(cascade.line, "invalid cascade output metadata");
+        }
+        for (int j = 0; j < cascade.med_count; j++) {
+            if (!verify_med_index(cascade.med_idxs[j])) {
+                return verify_struct_error(cascade.line, "invalid cascade input mediator");
+            }
+        }
+    }
+    return true;
+}
+
+fn bool verify_blocks() {
+    int total_params = 0;
+    for (sz i = 0; i < blocks.len(); i++) {
+        Block block = blocks[i];
+        if (block.kind < 0 || block.kind > 2 || block.first_param < 0 ||
+                block.param_count < 0 || block.first_param > (int)block_params.len() ||
+                block.param_count > (int)block_params.len() - block.first_param) {
+            return verify_struct_error(0, "invalid block parameter range");
+        }
+        for (int j = 0; j < block.param_count; j++) {
+            BlockParam param = block_params[(sz)(block.first_param + j)];
+            if (param.block != (int)i || !verify_value_index(param.value) ||
+                    values[param.value].kind != ValueKind.RUNTIME) {
+                return verify_struct_error(param.line, "invalid block parameter");
+            }
+        }
+        total_params += block.param_count;
+    }
+    return total_params == (int)block_params.len() ||
+        verify_struct_error(0, "unattached block parameters");
+}
+
+fn bool verify_edges() {
+    if (block_edge_count < 0 || block_edge_count > NODE_MAX ||
+            block_edge_arg_count < 0 || block_edge_arg_count > NODE_MAX) {
+        return verify_struct_error(0, "invalid block edge inventory");
+    }
+    for (int i = 0; i < block_edge_count; i++) {
+        BlockEdge edge = block_edges[i];
+        if (edge.source < 0 || edge.source >= (int)blocks.len() || edge.successor < -1 ||
+                edge.successor >= (int)blocks.len() || edge.first_arg < 0 || edge.arg_count < 0 ||
+                edge.first_arg > block_edge_arg_count ||
+                edge.arg_count > block_edge_arg_count - edge.first_arg) {
+            return verify_struct_error(edge.line, "invalid block edge range");
+        }
+        int expected = edge.successor < 0 ? 0 : blocks[edge.successor].param_count;
+        if (edge.arg_count != expected || edge.is_fallthrough && expected > 0) {
+            return verify_struct_error(edge.line, "invalid block edge arity");
+        }
+        for (int j = 0; j < edge.arg_count; j++) {
+            if (!verify_value_index(block_edge_args[edge.first_arg + j])) {
+                return verify_struct_error(edge.line, "invalid block argument value");
+            }
+        }
+    }
+    return true;
+}
+
+fn bool verify_instruction_indices() {
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr ins = instrs[i];
+        bool valid = ins.block >= 0 && ins.block < (int)blocks.len() &&
+            ins.func >= 0 && ins.func <= (int)procs.len();
+        switch (ins.op) {
+            case Op.CAV: valid = valid && verify_frame_index(ins.x) && verify_frame_index(ins.y);
+            case Op.RES: valid = valid && verify_cell_index(ins.x) && verify_frame_index(ins.y);
+            case Op.RAISE: valid = valid && verify_cell_index(ins.x) && verify_frame_index(ins.y);
+            case Op.DECAY: valid = valid && verify_frame_index(ins.x);
+            case Op.MED: case Op.VIEW: case Op.PROBE: case Op.LOAD: case Op.STORE:
+                valid = valid && verify_med_index(ins.x);
+            case Op.CASC: case Op.ENDC:
+                valid = valid && ins.a >= 0 && ins.a < (int)cascades.len();
+            case Op.CALL: valid = valid && ins.x >= 0 && ins.x < (int)procs.len();
+            case Op.JMP: case Op.BRZ: case Op.BRNZ:
+                valid = valid && ins.x >= 0 && ins.x < block_edge_count &&
+                    block_edges[ins.x].source == ins.block;
+            default: break;
+        }
+        if (!valid) return verify_struct_error(ins.line, "invalid RZIR instruction index");
+    }
+    return true;
+}
+
+fn bool verify_instruction_values() {
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr ins = instrs[i];
+        bool valid = true;
+        switch (ins.op) {
+            case Op.LOAD: case Op.AWAIT:
+                valid = verify_value_index(ins.a) && (ins.c < 0 || verify_value_index(ins.c));
+            case Op.STORE:
+                valid = verify_value_index(ins.a) && (ins.c < 0 || verify_value_index(ins.c));
+            case Op.MOV:
+                valid = verify_value_index(ins.a) &&
+                    (ins.operand_kind != OperandKind.REGISTER || verify_value_index(ins.b));
+            case Op.CVT: case Op.BITCAST: case Op.PRINT:
+                valid = verify_value_index(ins.a) &&
+                    (ins.op == Op.PRINT || verify_value_index(ins.b));
+            case Op.ALU3:
+                valid = verify_value_index(ins.a) && verify_value_index(ins.b) &&
+                    (ins.operand_kind != OperandKind.REGISTER || verify_value_index(ins.c));
+            case Op.ALU1: case Op.BRZ: case Op.BRNZ: valid = verify_value_index(ins.a);
+            case Op.VIEW:
+                Med med = meds[ins.x];
+                valid = med.view_offset.operand_kind != OperandKind.REGISTER ||
+                    verify_value_index(med.view_offset.reg);
+                valid = valid && (med.view_length.operand_kind != OperandKind.REGISTER ||
+                    verify_value_index(med.view_length.reg));
+            default: break;
+        }
+        if (!valid) return verify_struct_error(ins.line, "invalid RZIR value reference");
+    }
+    return true;
+}
+
+fn int verify_label_target(Instr ins) {
+    int? found = label_map.get(label_key(ins.block, ins.s1));
+    if (catch found) return -1;
+    return verify_label_instruction[found];
+}
+
+fn int verify_successor(int instruction, int which) {
+    if (which < 0 || which >= 2) return -1;
+    Instr ins = instrs[instruction];
+    if (ins.op == Op.RET) return -1;
+    if (ins.op == Op.JMP) return which == 0 ? verify_label_target(ins) : -1;
+    if (ins.op == Op.BRZ || ins.op == Op.BRNZ) {
+        return which == 0 ? verify_label_target(ins) : verify_next_instruction[instruction];
+    }
+    return which == 0 ? verify_next_instruction[instruction] : -1;
+}
+
+fn bool verify_add_predecessor(int node, int predecessor) {
+    if (verify_pred_count >= 2 * NODE_MAX) {
+        return verify_struct_error(instrs[node].line, "too many RZIR CFG predecessors");
+    }
+    int index = verify_pred_count++;
+    verify_pred_node[index] = predecessor;
+    verify_pred_next[index] = verify_pred_head[node];
+    verify_pred_head[node] = index;
+    return true;
+}
+
+fn int verify_dominator_intersection(int left, int right) {
+    for (int steps = 0; steps < NODE_MAX && left != right; steps++) {
+        while (verify_rpo_position[left] > verify_rpo_position[right]) left = verify_idom[left];
+        while (verify_rpo_position[right] > verify_rpo_position[left]) right = verify_idom[right];
+    }
+    return left == right ? left : -1;
+}
+
+fn bool verify_compute_dominators(int region) {
+    int depth = 0;
+    int post_count = 0;
+    verify_stack_node[0] = verify_entry_instruction;
+    verify_stack_step[0] = 0;
+    verify_visited[verify_entry_instruction] = true;
+    depth++;
+    while (depth > 0) {
+        int node = verify_stack_node[depth - 1];
+        int step = verify_stack_step[depth - 1]++;
+        if (step < 2) {
+            int successor = verify_successor(node, step);
+            if (successor >= 0 && !verify_visited[successor]) {
+                verify_visited[successor] = true;
+                verify_stack_node[depth] = successor;
+                verify_stack_step[depth++] = 0;
+            }
+            continue;
+        }
+        verify_postorder[post_count++] = node;
+        depth--;
+    }
+    verify_rpo_count = post_count;
+    for (int i = 0; i < post_count; i++) {
+        int node = verify_postorder[post_count - 1 - i];
+        verify_rpo[i] = node;
+        verify_rpo_position[node] = i;
+    }
+    verify_idom[verify_entry_instruction] = verify_entry_instruction;
+    for (int pass = 0; pass <= verify_node_count; pass++) {
+        bool changed = false;
+        for (int i = 1; i < verify_rpo_count; i++) {
+            int node = verify_rpo[i];
+            int dominator = -1;
+            for (int p = verify_pred_head[node]; p >= 0; p = verify_pred_next[p]) {
+                int predecessor = verify_pred_node[p];
+                if (verify_rpo_position[predecessor] < 0 || verify_idom[predecessor] < 0) continue;
+                dominator = dominator < 0 ? predecessor :
+                    verify_dominator_intersection(dominator, predecessor);
+            }
+            if (dominator < 0) {
+                return verify_struct_error(instrs[node].line, "invalid CFG dominance");
+            }
+            if (verify_idom[node] != dominator) {
+                verify_idom[node] = dominator;
+                changed = true;
+            }
+        }
+        if (!changed) return true;
+    }
+    return verify_struct_error(0, string::tformat(
+        "CFG dominance did not converge in block %d", region));
+}
+
+fn bool verify_build_cfg(int region) {
+    verify_entry_instruction = -1;
+    verify_pred_count = 0;
+    verify_node_count = 0;
+    for (sz i = 0; i < instrs.len(); i++) {
+        verify_next_instruction[i] = -1;
+        verify_pred_head[i] = -1;
+        verify_idom[i] = -1;
+        verify_rpo_position[i] = -1;
+        verify_visited[i] = false;
+    }
+    for (sz i = 0; i < labels.len(); i++) verify_label_instruction[i] = -1;
+    int previous = -1;
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr ins = instrs[i];
+        if (ins.block != region) continue;
+        if (verify_entry_instruction < 0) verify_entry_instruction = (int)i;
+        if (previous >= 0) verify_next_instruction[previous] = (int)i;
+        previous = (int)i;
+        verify_node_count++;
+        if (ins.op == Op.LABEL) {
+            int? label = label_map.get(label_key(ins.block, ins.s1));
+            if (try label) verify_label_instruction[label] = (int)i;
+        }
+    }
+    if (verify_entry_instruction < 0) return true;
+    for (sz i = 0; i < instrs.len(); i++) {
+        if (instrs[i].block != region) continue;
+        for (int which = 0; which < 2; which++) {
+            int successor = verify_successor((int)i, which);
+            if (successor >= 0 && !verify_add_predecessor(successor, (int)i)) return false;
+        }
+    }
+    return verify_compute_dominators(region);
+}
+
+fn bool verify_value_error(int value, int line) {
+    String message = string::tformat(
+        "value %s is not defined on every path (definition at line %d)",
+        values[value].source_name, values[value].line);
+    viol(line, "SCOPE", message);
+    return false;
+}
+
+fn bool verify_dominates(int definition, int use) {
+    if (definition < 0 || definition == use || verify_rpo_position[definition] < 0) return false;
+    int current = use;
+    for (int steps = 0; steps <= verify_node_count && current >= 0; steps++) {
+        if (current == definition) return true;
+        current = verify_idom[current];
+    }
+    return false;
+}
+
+fn bool verify_record_definitions(int region) {
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr* ins = &instrs[i];
+        if (ins.block != region) continue;
+        clear_value_scan(&verify_value_scan);
+        scan_value_instruction(ins, &verify_value_scan);
+        for (int j = 0; j < verify_value_scan.touched_count; j++) {
+            int value = verify_value_scan.touched[j];
+            if (!verify_value_scan.writes[value]) continue;
+            if (verify_definition[value] >= 0 && verify_definition[value] != (int)i) {
+                return verify_struct_error(ins.line, "runtime value has multiple RZIR definitions");
+            }
+            verify_definition[value] = (int)i;
+        }
+    }
+    return true;
+}
+
+fn bool verify_local_uses(int region) {
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr* ins = &instrs[i];
+        if (ins.block != region || verify_rpo_position[i] < 0) continue;
+        clear_value_scan(&verify_value_scan);
+        scan_value_instruction(ins, &verify_value_scan);
+        for (int j = 0; j < verify_value_scan.touched_count; j++) {
+            int value = verify_value_scan.touched[j];
+            if (!verify_value_scan.semantic_reads[value] || values[value].block != region) {
+                continue;
+            }
+            if (!verify_dominates(verify_definition[value], (int)i)) {
+                return verify_value_error(value, ins.line);
+            }
+        }
+    }
+    return true;
+}
+
+fn int verify_cascade_header(int cascade, int parent_region) {
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr ins = instrs[i];
+        if (ins.block == parent_region && ins.op == Op.CASC && ins.a == cascade) return (int)i;
+    }
+    return -1;
+}
+
+int[NODE_MAX] verify_parent_idom;
+int[NODE_MAX] verify_parent_position;
+bool[NODE_MAX] verify_cascade_active;
+bool[NODE_MAX] verify_outer_defined;
+int verify_parent_node_count;
+
+fn void verify_save_parent_cfg() {
+    verify_parent_node_count = verify_node_count;
+    for (sz i = 0; i < instrs.len(); i++) {
+        verify_parent_idom[i] = verify_idom[i];
+        verify_parent_position[i] = verify_rpo_position[i];
+    }
+}
+
+fn bool verify_parent_dominates(int definition, int use) {
+    if (definition < 0 || definition == use || verify_parent_position[definition] < 0) {
+        return false;
+    }
+    int current = use;
+    for (int steps = 0; steps <= verify_parent_node_count && current >= 0; steps++) {
+        if (current == definition) return true;
+        current = verify_parent_idom[current];
+    }
+    return false;
+}
+
+fn void verify_prepare_externals(int cascade_index, int parent_region, int header) {
+    Cascade* cascade = &cascades[cascade_index];
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr* ins = &instrs[i];
+        if (ins.block != cascade.block) continue;
+        clear_value_scan(&verify_value_scan);
+        scan_value_instruction(ins, &verify_value_scan);
+        for (int j = 0; j < verify_value_scan.touched_count; j++) {
+            int value = verify_value_scan.touched[j];
+            if (!verify_value_scan.semantic_reads[value] ||
+                    values[value].block == cascade.block) continue;
+            verify_outer_defined[value] = values[value].block == parent_region &&
+                verify_parent_dominates(verify_definition[value], header);
+        }
+    }
+}
+
+fn bool verify_check_externals(int cascade_index) {
+    Cascade* cascade = &cascades[cascade_index];
+    for (sz i = 0; i < instrs.len(); i++) {
+        Instr* ins = &instrs[i];
+        if (ins.block != cascade.block ||
+                !cascade.is_async && verify_rpo_position[i] < 0) continue;
+        clear_value_scan(&verify_value_scan);
+        scan_value_instruction(ins, &verify_value_scan);
+        for (int j = 0; j < verify_value_scan.touched_count; j++) {
+            int value = verify_value_scan.touched[j];
+            if (!verify_value_scan.semantic_reads[value] ||
+                    values[value].block == cascade.block) continue;
+            if (!verify_outer_defined[value]) return verify_value_error(value, ins.line);
+        }
+    }
+    return true;
+}
+
+fn bool verify_cascade_body(int cascade_index, int parent_region, int header) {
+    int block = cascades[cascade_index].block;
+    verify_prepare_externals(cascade_index, parent_region, header);
+    if (!verify_build_cfg(block) || !verify_record_definitions(block) ||
+            !verify_check_externals(cascade_index) || !verify_local_uses(block)) return false;
+    return true;
+}
+
+fn bool verify_region_family(int region) {
+    if (!verify_build_cfg(region) || !verify_record_definitions(region) ||
+            !verify_local_uses(region)) return false;
+    verify_save_parent_cfg();
+    for (sz i = 0; i < cascades.len(); i++) {
+        int header = verify_cascade_header((int)i, region);
+        verify_cascade_active[i] = header >= 0 && verify_rpo_position[header] >= 0;
+    }
+    for (sz i = 0; i < cascades.len(); i++) {
+        if (!verify_cascade_active[i]) continue;
+        int header = verify_cascade_header((int)i, region);
+        if (!verify_cascade_body((int)i, region, header)) return false;
+    }
+    return true;
+}
+
+fn void verify_model() {
+    for (sz i = 0; i < values.len(); i++) verify_definition[i] = -1;
+    if (!verify_frames() || !verify_cells() || !verify_meds() || !verify_procs() ||
+            !verify_cascades() || !verify_blocks() || !verify_edges() ||
+            !verify_instruction_indices() || !verify_instruction_values()) return;
+    if (!verify_region_family(0)) return;
+    for (sz i = 0; i < procs.len(); i++) {
+        if (!verify_region_family(procs[i].block)) return;
+    }
+}

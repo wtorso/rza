@@ -214,6 +214,22 @@ static int32_t check_crc32c(void) {
     return 0;
 }
 
+static int32_t check_reused_cell(
+    RezCavity *field, char *arena, void *cell, RezCellMed med
+) {
+    RezCellMed stale = med;
+    rez_decay(field);
+    CHECK(rez_deref_cell(med) == NULL);
+    CHECK(!rez_view_cell(med, 0, 1, 1, &med));
+    CHECK(med.cell == NULL && med.size == 0);
+    CHECK(rez_cell_z(field, 0) == NULL);
+    CHECK(rez_frame_reset(field, NULL, arena, 64));
+    CHECK(rez_cell_z(field, 8) == cell);
+    CHECK(rez_deref_cell(stale) == NULL);
+    rez_decay(field);
+    return 0;
+}
+
 int main(void) {
     RezCavity field = {0}, proc = {0}, slot = {0}, misaligned = {0};
     RezArena empty = {0};
@@ -272,11 +288,7 @@ int main(void) {
     CHECK(check_allocation_generation(&field, cell) == 0);
     CHECK(check_forged_view_metadata(med) == 0);
 
-    rez_decay(&field);
-    CHECK(rez_deref_cell(med) == NULL);
-    CHECK(!rez_view_cell(med, 0, 1, 1, &med));
-    CHECK(med.cell == NULL && med.size == 0);
-    CHECK(rez_cell_z(&field, 0) == NULL);
+    CHECK(check_reused_cell(&field, field_arena, cell, med) == 0);
     rez_decay(&proc);
     rez_decay(&slot);
     CHECK(check_async_queue() == 0);

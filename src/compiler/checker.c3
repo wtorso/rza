@@ -1822,6 +1822,11 @@ fn void run(String text) {
 	finish_run();
 }
 
+fn void run_verified(String text) {
+	run(text);
+	if (violations == 0) verify_model();
+}
+
 fn void finish_run() {
 	if (cur_casc >= 0) {
 		viol(

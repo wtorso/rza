@@ -361,7 +361,7 @@ fn void on_rename(Object* id, Object* params) {
 	}
 	defer renamed.free();
 	reset_state();
-	run(renamed.str_view());
+	run_verified(renamed.str_view());
 	if (violations > 0) {
 		lsp_respond_error(id, LSP_REQUEST_FAILED, "rename would make the program invalid");
 		return;

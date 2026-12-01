@@ -81,7 +81,7 @@ fn void start_invalid_layout(String source) {
     reset_state();
     list_guard.freeze();
     g_lsp_mode = true;
-    run(source);
+    run_verified(source);
 }
 
 fn void expect_layout_error(String source, int line, String rule, String message) {

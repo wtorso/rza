@@ -1,0 +1,144 @@
+module rez3asm;
+
+fn void expect_value_cfg_error(String source, int line, String name, int definition_line) {
+    start_invalid_layout(source);
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == line && lsp_diags[0].rule == "SCOPE");
+    String message = string::tformat(
+        "value %s is not defined on every path (definition at line %d)",
+        name, definition_line);
+    assert(lsp_diags[0].msg == message);
+    free_checker();
+}
+
+fn void top_level_value_requires_definition_on_every_path() @test {
+    expect_value_cfg_error("mov flag, 0\nbrnz flag, defined\njmp join\n"
+        "defined:\nmov branch_local, 42\njoin:\nprint branch_local\nret\n",
+        7, "branch_local", 5);
+}
+
+fn void procedure_value_requires_definition_on_every_path() @test {
+    expect_value_cfg_error("proc work:\nmov flag, 0\nbrnz flag, defined\n"
+        "jmp join\ndefined:\nmov local, 42\njoin:\nprint local\nret\ncall work\nret\n",
+        8, "local", 6);
+}
+
+fn void cascade_value_requires_definition_on_every_path() @test {
+    expect_value_cfg_error("res x, field, 8\nmed x_m, x, field\n"
+        "casc c: x_m -> out[field]\nmov flag, 0\nbrnz flag, defined\n"
+        "jmp join\ndefined:\nmov local, 42\njoin:\nprint local\nendc\nret\n",
+        10, "local", 8);
+}
+
+fn void async_capture_requires_definition_at_enqueue() @test {
+    expect_value_cfg_error("res x, field, 8\nmed x_m, x, field\n"
+        "mov flag, 0\nbrnz flag, defined\njmp ready\ndefined:\nmov outer, 42\n"
+        "ready:\nacasc c: x_m -> out\nprint outer\nendc\nawait done\nret\n",
+        10, "outer", 7);
+}
+
+fn void block_parameter_cycles_remain_valid() @test {
+    prepare_checker("mov first, 1\nmov second, 2\nmov third, 3\n"
+        "jmp loop(first, second, third)\nloop(a, b, c):\n"
+        "brnz a, loop(b, c, a)\nret\n");
+    assert(block_edges[1].successor == block_edges[0].successor);
+    assert(block_edges[1].arg_count == 3);
+    free_checker();
+}
+
+fn void block_arguments_can_be_defined_on_distinct_predecessors() @test {
+    prepare_checker("mov flag, 0\nmov left, 1\nbrnz flag, join(left)\n"
+        "mov right, 2\njmp join(right)\njoin(value):\nprint value\nret\n");
+    free_checker();
+}
+
+fn void unreachable_value_uses_keep_existing_acceptance() @test {
+    prepare_checker("mov flag, 0\njmp done\ndefined:\nmov local, 42\n"
+        "join:\nprint local\ndone:\nret\n");
+    free_checker();
+}
+
+fn void conditional_mediator_construction_remains_a_runtime_rule() @test {
+    prepare_checker("res x, field, 16\nmed x_m, x, field\n"
+        "casc c: x_m -> out[field]\nmov zero, 0\nbrz zero, skip_view()\n"
+        "view local_m, x_m, 0, 8\nskip_view():\nload result, [local_m + 0]\n"
+        "endc\nret\n");
+    free_checker();
+}
+
+fn void verifier_rejects_invalid_cell_home() @test {
+    prepare_checker("cav main, field\nres x, main, 8\nret\n");
+    cells[0].home = (int)frames.len();
+    verify_model();
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 2 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == "cell x has invalid home frame");
+    free_checker();
+}
+
+fn void verifier_rejects_view_lifetime_mismatch() @test {
+    prepare_checker("res x, field, 8\nmed x_m, x, field\n"
+        "view nested_m, x_m, 0, 4\nret\n");
+    meds[1].gen++;
+    verify_model();
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == "view nested_m does not preserve source mediator metadata");
+    free_checker();
+}
+
+fn void dynamic_views_do_not_bypass_cfg_verification() @test {
+    expect_value_cfg_error("res raw, field, 16\nmed raw_m, raw, field\n"
+        "mov length, 8\nview dynamic_m, raw_m, 0, length\n"
+        "view nested_m, dynamic_m, 0, 4\nmov flag, 0\nbrnz flag, defined\n"
+        "jmp join\ndefined:\nmov branch_local, 42\njoin:\nprint branch_local\nret\n",
+        12, "branch_local", 10);
+}
+
+fn void verifier_rejects_invalid_view_extent() @test {
+    prepare_checker("res raw, field, 16\nmed raw_m, raw, field\n"
+        "mov length, 8\nview dynamic_m, raw_m, 0, length\nret\n");
+    meds[1].extent = -2;
+    verify_model();
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 4 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == "view dynamic_m has invalid extent");
+    free_checker();
+}
+
+fn void self_comparison_still_requires_defined_sources() @test {
+    expect_value_cfg_error("mov flag, 0\nbrnz flag, defined\njmp join\n"
+        "defined:\nmov branch_local, 42\njoin:\n"
+        "slt zero, branch_local, branch_local\nprint zero\nret\n",
+        7, "branch_local", 5);
+}
+
+fn void async_self_comparison_capture_requires_definition() @test {
+    expect_value_cfg_error("res x, field, 8\nmed x_m, x, field\n"
+        "mov flag, 0\nbrnz flag, defined\njmp ready\ndefined:\nmov outer, 42\n"
+        "ready:\nacasc c: x_m -> out\nslt zero, outer, outer\nendc\nawait done\nret\n",
+        10, "outer", 7);
+}
+
+fn void unreachable_sync_outer_read_keeps_existing_acceptance() @test {
+    prepare_checker("res x, field, 8\nmed x_m, x, field\n"
+        "mov flag, 0\nbrnz flag, defined\njmp ready\ndefined:\nmov outer, 42\n"
+        "ready:\ncasc c: x_m -> out[field]\njmp skip\nprint outer\n"
+        "skip:\nendc\nret\n");
+    free_checker();
+}
+
+fn void unreachable_cascade_header_keeps_existing_acceptance() @test {
+    prepare_checker("res x, field, 8\nmed x_m, x, field\n"
+        "mov flag, 0\njmp done\ndefined:\nmov outer, 42\n"
+        "casc c: x_m -> out[field]\nprint outer\nendc\ndone:\nret\n");
+    free_checker();
+}
+
+fn void unreachable_async_body_capture_is_still_an_enqueue_read() @test {
+    expect_value_cfg_error("res x, field, 8\nmed x_m, x, field\n"
+        "mov flag, 0\nbrnz flag, defined\njmp ready\ndefined:\nmov outer, 42\n"
+        "ready:\nacasc c: x_m -> out\njmp skip\nprint outer\nskip:\n"
+        "endc\nawait done\nret\n",
+        11, "outer", 7);
+}

@@ -119,7 +119,7 @@ fn int main(String[] args) {
         io::eprintfn("rez3asm: source exceeds 1048576 bytes");
         return 1;
     }
-    run((String)data);
+    run_verified((String)data);
     if (violations > 0) return 1;
     if (emit_c || outpath.len > 0) {
         String code = emit();
