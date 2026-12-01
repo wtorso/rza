@@ -500,7 +500,7 @@ CC="zig cc -target aarch64-linux-musl -static" \
 RZA_TARGET_ARCH=aarch64 \
 RZA_TARGET_LAUNCHER=qemu-aarch64-static \
 RZA_TARGET_LOG="$PWD/build/target-aarch64.exec.log" \
-RZA_TARGET_EXPECTED_PASS=212 \
+RZA_TARGET_EXPECTED_PASS=218 \
 bash run_tests.sh
 ```
 
@@ -509,13 +509,12 @@ Every target executable is checked centrally for ELF64, little-endian, and the r
 machine ID before QEMU execution. Missing settings or tools are an infrastructure failure,
 never a fallback to host execution.
 
-The validated target run has `PASS=212` and 1540 logged executions on each target. The log
-includes mutation and shrink attempts, so 1540 is not a semantic test count. It includes six
-numeric differential oracles, each with 64 valid and 64 fault programs, and 93 direct RZA
-workload checks, plus one directed async guard-removal execution. C3/compiler internals, LSP,
-static diagnostics, deterministic artifacts,
-release/package checks, native Rust comparisons, and timing are host-only or separate native
-gates; they are not counted as ARM/RV64 execution evidence.
+The validated target runs have `PASS=218` and 1546 logged executions on each target. The log
+includes mutation and shrink attempts, so 1546 is not a semantic test count. Coverage includes
+six numeric differential oracles, each with 64 valid and 64 fault programs, plus directed
+standalone, fault, contract, and async checks. C3/compiler internals, LSP, static diagnostics,
+deterministic artifacts, release/package checks, native Rust comparisons, and timing are
+host-only or separate native gates; they are not counted as ARM/RV64 execution evidence.
 
 These results cover cross-build and QEMU user-mode validation only. They do not cover real
 hardware, big-endian targets, other libc implementations or ABIs, ARM32, RV32, or cross-target
