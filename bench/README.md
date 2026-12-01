@@ -25,10 +25,11 @@ bash bench/run.sh
 To run correctness checks without timing measurements:
 
 ```sh
-bash bench/check.sh
+bash bench/check.sh build/bench-check
 ```
 
-Select MSVC for the correctness checks with `CC=cl` inside the x64 Native Tools environment.
+For MSVC, run `CC=cl bash bench/check.sh build/bench-check-msvc` inside the x64 Native Tools
+environment.
 
 Select another toolchain and keep its output separate:
 

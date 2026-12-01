@@ -80,7 +80,9 @@ check_output() {
     esac
     rza_run "$BUILD/$name" >"$BUILD/$name.out"
     tr --delete '\r' <"$BUILD/$name.out" >"$BUILD/$name.lf"
-    diff --unified "bench/$expected.expected" "$BUILD/$name.lf"
+    tr --delete '\r' <"bench/$expected.expected" >"$BUILD/$name.expected.lf"
+    diff --unified --label "bench/$expected.expected" \
+        "$BUILD/$name.expected.lf" "$BUILD/$name.lf"
     echo "PASS $name"
 }
 
