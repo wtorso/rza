@@ -165,6 +165,55 @@ fn int? check_prefix_hoist_artifact() {
     return 0;
 }
 
+fn int? check_crc_variant(String body, String name, bool hardware) {
+    bool success = name == "crc_value";
+    String left = success ? "v0" : "v4";
+    String right = success ? "v1" : "v5";
+    String suffix = hardware ? "_x86" : "";
+    String helper = string::tformat("rez_crc32c_u64%s(%s, %s)", suffix, left, right);
+    bool numeric = body.contains(helper) && (hardware || !body.contains("rez_crc32c_u64_x86"));
+    String declaration = string::tformat("int64_t ret_P_%s;", name);
+    String returned = success ? "v3" : "v6";
+    String snapshot = string::tformat("ret_P_%s = %s;", name, returned);
+    String publication = string::tformat(
+        "if (rza_result != NULL) *rza_result = ret_P_%s;", name);
+    String reset = string::tformat("rez_frame_reset(&f_P_%s", name);
+    String decay = string::tformat("rez_decay(&f_P_%s);", name);
+    bool one_epilogue = text_count(body, declaration) == 1 &&
+        text_count(body, snapshot) == 1 && text_count(body, publication) == 1 &&
+        text_count(body, "return true;") == 1 && text_count(body, "rza_fault:\n") == 1 &&
+        text_count(body, "if (g_result.code != RZA_OK) goto rza_fault;") == 1 &&
+        text_count(body, reset) == 1 && text_count(body, decay) == 2;
+    int fault_label = value_artifact_offset(body, "rza_fault:\n");
+    bool fault_safe = fault_label >= 0 && !body[(sz)fault_label..].contains("*rza_result =");
+    if (!expect(body.len > 0 && numeric && one_epilogue && fault_safe,
+            "CRC value variant locals, numeric dispatch, and epilogue")) return 1;
+    return 0;
+}
+
+fn int? check_crc_value_artifact() {
+    String path = temp_path("crc-value-artifact.rza");
+    write_file(path, CRC_VALUE_SOURCE)!;
+    String generated = dstring::temp(emit_artifact(path,
+        temp_path("crc-value-artifact.c"))!).str_view();
+    String[] names = { "crc_value", "crc_fault" };
+    foreach (name : names) {
+        for (int variant = 0; variant < 2; variant++) {
+            String kind = variant == 0 ? "portable" : "sse42";
+            String header = string::tformat("static bool p_%s_crc0_%s(", name, kind);
+            String body = artifact_function(generated, header);
+            if (check_crc_variant(body, name, variant == 1)! != 0) return 1;
+        }
+    }
+    String header = "static bool p_crc_value(int64_t v0, int64_t v1, "
+        "int64_t *rza_result) {";
+    String dispatch = artifact_function(generated, header);
+    bool forwards = dispatch.contains("p_crc_value_crc0_sse42(v0, v1, rza_result)") &&
+        dispatch.contains("return p_crc_value_crc0_portable(v0, v1, rza_result);");
+    if (!expect(forwards, "CRC value dispatcher forwards optional result unchanged")) return 1;
+    return 0;
+}
+
 fn int? check_crc_dispatch_artifact() {
     String generated = emit_artifact("bench/crc32c_hw.rza",
         temp_path("crc-dispatch.c"))!;
@@ -172,7 +221,7 @@ fn int? check_crc_dispatch_artifact() {
             generated.contains("static bool p_checksum_crc0_sse42(void)") &&
             generated.contains("rez_crc32c_u64_x86(v3"),
             "CRC procedure has portable and hardware variants")) return 1;
-    return 0;
+    return check_crc_value_artifact();
 }
 
 fn int? check_async_drain_artifact() {

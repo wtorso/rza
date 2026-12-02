@@ -1,0 +1,24 @@
+res state, field, 8
+med state_m, state, field
+proc answer(a):
+    acasc callee_work: state_m -> callee_out
+        print a
+        store [state_m + 0], a
+    endc
+    med callee_out_m, callee_out, field
+    ret a
+mov caller_value, 40
+mov answer_value, 42
+acasc caller_work: state_m -> caller_out
+    print caller_value
+    store [state_m + 0], caller_value
+endc
+med caller_out_m, caller_out, field
+call result, answer(answer_value)
+probe caller_out_m
+print result
+load final, [state_m + 0]
+print final
+await empty
+print empty
+ret

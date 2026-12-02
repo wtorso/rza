@@ -8,32 +8,79 @@ const String VALUE_ARTIFACT_SOURCE = "proc legacy:\n    ret\n"
     "proc add(a, b):\n    add sum, a, b\n    ret sum\n"
     "mov x, 40\nmov y, 2\ncall answer, add(x, y)\n"
     "call add(x, y)\ncall legacy\nret\n";
+const String VALUE_EPILOGUE_SOURCE = "res raw, field, 8\nmed raw_m, raw, field\n"
+    "proc legacy:\n    cav legacy_scratch, legacy\n    ret\n"
+    "proc add(a, b):\n    cav add_scratch, add\n    add sum, a, b\n    ret sum\n"
+    "mov x, 40\nmov y, 2\nacasc work: raw_m -> out\n    print x\nendc\n"
+    "med out_m, out, field\ncall answer, add(x, y)\nprint answer\n"
+    "acasc again: raw_m -> again_out\n    print x\nendc\n"
+    "med again_out_m, again_out, field\ncall add(x, y)\ncall legacy\n"
+    "probe out_m\nprobe again_out_m\nret\n";
+const String ASYNC_ABORT_SOURCE = "res raw, field, 8\nmed raw_m, raw, field\n"
+    "acasc bump: raw_m -> out\n        mov one, 1\n"
+    "    store [raw_m + 0], one\n    print one\nendc\nmed out_m, out, field\n"
+    "proc outcome(out_m:ro):\n    acasc blocked: out_m -> blocked_out\n"
+    "        load blocked, [out_m + 0]\n    endc\n    mov result, 42\n    ret result\n"
+    "call answer, outcome()\nprint answer\nawait empty\nprint empty\nret\n";
+const String CRC_VALUE_SOURCE = "proc crc_value(a, b):\n    crc32c checksum, a, b\n"
+    "    xor result, checksum, 0xffffffff\n    ret result\n"
+    "proc crc_fault(a, b):\n    crc32c checksum, a, b\n"
+    "    mov maximum, 9223372036854775807\n    cadd overflow, maximum, 1\n"
+    "    ret checksum\nret\n";
+const String CRC_VALUE_HOST = "\nstatic int exercise_crc_value(void) {\n"
+    "    int64_t word = INT64_C(0x3837363534333231);\n"
+    "    int64_t result = INT64_C(0x0123456789abcdef);\n"
+    "    RzaResult status = rza_crc_value(INT64_C(0xffffffff), word, &result);\n"
+    "    if (status.code != RZA_OK || result != INT64_C(1619493018)) return 1;\n"
+    "    status = rza_crc_value(INT64_C(0xffffffff), word, NULL);\n"
+    "    if (status.code != RZA_OK) return 2;\n"
+    "    result = INT64_C(0x0123456789abcdef);\n"
+    "    status = rza_crc_fault(INT64_C(0xffffffff), word, &result);\n"
+    "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW || status.line != 8) return 3;\n"
+    "    if (result != INT64_C(0x0123456789abcdef)) return 4;\n"
+    "    status = rza_crc_fault(INT64_C(0xffffffff), word, NULL);\n"
+    "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW || status.line != 8) return 5;\n"
+    "    return 0;\n}\n\nint main(void) {\n"
+    "    if (rza_boot().code != RZA_OK) return 10;\n"
+    "    bool hardware = rez_crc32c_hardware();\n"
+    "#if REZ_CRC32C_X86\n    rez_crc32c_hw = 0;\n#endif\n"
+    "    int status = exercise_crc_value();\n    if (status != 0) return 20 + status;\n"
+    "#if REZ_CRC32C_X86\n    if (hardware) {\n        rez_crc32c_hw = 1;\n"
+    "        status = exercise_crc_value();\n"
+    "        if (status != 0) return 40 + status;\n    }\n#endif\n"
+    "    printf(\"CRC32C_VALUE_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
+    "    return 0;\n}\n";
 
-fn int? check_valid_source(String name, String source, String expected) {
+fn int? check_source(String name, String source, int status, String expected_out,
+        String expected_err) {
     String path = temp_path(name);
     write_file(path, source)!;
     String generated = temp_path("value-call.c");
     String executable = temp_path("value-call.exe");
     ProcessResult emitted = run_simple({compiler_path(), path, "--emit-c", "-o", generated})!;
     if (!expect(emitted.status == 0 && emitted.stdout_text.len == 0 &&
-            emitted.stderr_text.len == 0, "valid value call emission")) {
+            emitted.stderr_text.len == 0, "value call emission")) {
         print_result(emitted);
         return 1;
     }
     ProcessResult compiled = compile_c(generated, executable)!;
     if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
-            "valid value call compilation with zero warnings")) {
+            "value call compilation with zero warnings")) {
         print_result(compiled);
         return 1;
     }
     ProcessResult runtime = run_program({executable})!;
-    bool valid = runtime.status == 0 && normalize_lines(runtime.stdout_text) == expected &&
-        runtime.stderr_text.len == 0;
-    if (!expect(valid, "valid value call runtime and exact stdout")) {
+    bool valid = runtime.status == status && normalize_lines(runtime.stdout_text) == expected_out &&
+        normalize_lines(runtime.stderr_text) == expected_err;
+    if (!expect(valid, "value call runtime and exact output")) {
         print_result(runtime);
         return 1;
     }
     return 0;
+}
+
+fn int? check_valid_source(String name, String source, String expected) {
+    return check_source(name, source, 0, expected, "");
 }
 
 fn int? check_invalid_source(String name, String source, String expected) {
@@ -90,6 +137,44 @@ fn int? check_nested_and_zero() {
         "mov five, 5\ncall total, twice(five)\nprint total\n"
         "call got, answer\nprint got\ncall answer()\ncall add(five, five)\nret\n";
     return check_valid_source("nested-zero.rza", source, "15\n42");
+}
+
+fn int? check_value_async_abort() {
+    return check_source("value-async-abort.rza", ASYNC_ABORT_SOURCE, 0, "1\n42\n0",
+        "ABORT line 10: cascade blocked: dead mediator out_m");
+}
+
+fn int? check_value_discard() {
+    return check_valid_source("value-discard.rza", VALUE_EPILOGUE_SOURCE,
+        "40\n42\n40\nALIVE\nALIVE");
+}
+
+fn int? check_crc_value_runtime() {
+    String path = temp_path("crc-value.rza");
+    write_file(path, CRC_VALUE_SOURCE)!;
+    String library = emit_lib_artifact(path, temp_path("crc-value-lib.c"))!;
+    DString driver = dstring::temp(library);
+    driver.append_string(CRC_VALUE_HOST);
+    String generated = temp_path("crc-value-driver.c");
+    String executable = temp_path("crc-value-driver.exe");
+    write_file(generated, driver.str_view())!;
+    ProcessResult compiled = compile_c(generated, executable)!;
+    if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
+            "CRC value driver compilation with zero warnings")) {
+        print_result(compiled);
+        return 1;
+    }
+    ProcessResult runtime = run_simple({executable})!;
+    String output = normalize_lines(runtime.stdout_text);
+    bool valid_output = output == "CRC32C_VALUE_OK hardware=0" ||
+        output == "CRC32C_VALUE_OK hardware=1";
+    if (!expect(runtime.status == 0 && runtime.stderr_text.len == 0 && valid_output,
+            "CRC portable/hardware value execution and fault publication")) {
+        print_result(runtime);
+        return 1;
+    }
+    io::printn(output);
+    return 0;
 }
 
 fn String? parameter_program() {
@@ -231,6 +316,45 @@ fn int? check_frame_free_host_artifact(String library) {
     return staged_ok && ordered_ok ? 0 : 1;
 }
 
+fn int? check_shared_epilogue(String body, String name, bool value) {
+    int drain = value_artifact_offset(body, "if (g_async.count != 0)");
+    String decay_text = string::tformat("rez_decay(&f_P_%s);", name);
+    int decay = value_artifact_offset(body, decay_text);
+    bool ordered = drain >= 0 && drain < decay;
+    if (value) {
+        String snapshot = string::tformat("ret_P_%s = v2;", name);
+        String publication = string::tformat(
+            "if (rza_result != NULL) *rza_result = ret_P_%s;", name);
+        int saved = value_artifact_offset(body, snapshot);
+        int publish = value_artifact_offset(body, publication);
+        ordered = ordered && saved >= 0 && saved < drain && decay < publish;
+    }
+    int fault_label = value_artifact_offset(body, "rza_fault:\n");
+    bool fault_safe = fault_label >= 0 && !body[(sz)fault_label..].contains("*rza_result =") &&
+        body[(sz)fault_label..].contains("rez3asm_cancel_async();");
+    bool one_epilogue = text_count(body, "return true;") == 1 &&
+        text_count(body, "rza_fault:\n") == 1 && !body.contains("RezAsyncQueue ");
+    if (!expect(ordered && fault_safe && one_epilogue,
+            "shared value/void snapshot drain cleanup publication epilogue")) return 1;
+    return 0;
+}
+
+fn int? check_value_call_artifact() {
+    String path = temp_path("value-epilogue.rza");
+    write_file(path, VALUE_EPILOGUE_SOURCE)!;
+    String core = dstring::temp(emit_artifact(path, temp_path("value-epilogue.c"))!).str_view();
+    String add_header = "static bool p_add(int64_t v0, int64_t v1, "
+        "int64_t *rza_result) {";
+    String add = artifact_function(core, add_header);
+    String legacy = artifact_function(core, "static bool p_legacy(void) {");
+    bool calls = core.contains("if (!p_add(v3, v4, &v5)) goto rza_fault;") &&
+        core.contains("if (!p_add(v3, v4, NULL)) goto rza_fault;") &&
+        text_count(core, "RezAsyncQueue g_async;") == 1;
+    if (!expect(calls, "bound and discarded calls share one program queue")) return 1;
+    if (check_shared_epilogue(add, "add", true)! != 0) return 1;
+    return check_shared_epilogue(legacy, "legacy", false);
+}
+
 fn int? check_value_artifacts() {
     String path = temp_path("value-artifact.rza");
     write_file(path, VALUE_ARTIFACT_SOURCE)!;
@@ -247,7 +371,8 @@ fn int? check_value_artifacts() {
         "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result)") &&
         library.contains("RzaResult rza_legacy(void)");
     if (!expect(signatures, "value and legacy library signatures")) return 1;
-    return check_frame_free_host_artifact(library);
+    if (check_frame_free_host_artifact(library)! != 0) return 1;
+    return check_value_call_artifact();
 }
 
 fn int? procedure_calls_run() {
@@ -260,6 +385,9 @@ fn int? procedure_calls_run() {
     if (check_return_diagnostics()! != 0) return 1;
     if (check_direct_procedure_diagnostics()! != 0) return 1;
     if (check_call_cfg_diagnostics()! != 0) return 1;
+    if (check_value_async_abort()! != 0) return 1;
+    if (check_value_discard()! != 0) return 1;
+    if (check_crc_value_runtime()! != 0) return 1;
     if (check_value_artifacts()! != 0) return 1;
     io::printn("PROCEDURE_CALLS OK");
     return 0;

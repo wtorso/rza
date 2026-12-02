@@ -1135,6 +1135,10 @@ for t in hello ring_buffer shop; do
 done
 DIR=tests/fixtures/procedures run_good value_basic
 DIR=tests/fixtures/procedures run_good value_contract
+DIR=tests/fixtures/procedures run_good value_async
+DIR=tests/fixtures/procedures run_dead value_fault "FAULT line 8: arithmetic overflow" exact
+DIR=tests/fixtures/procedures \
+    run_dead value_async_fault "FAULT line 14: arithmetic overflow" exact
 run_dead dead_link "FAULT line 10: dead mediator acc_m"
 run_dead ret_dead "FAULT line 8: dead mediator x_m"
 run_dead hoist_dead_prefix "FAULT line 6: dead mediator x_m"
@@ -1264,7 +1268,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=350
+EXPECTED_PASS=353
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1274,7 +1278,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=349; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=352; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

@@ -1,0 +1,15 @@
+res state, field, 8
+med state_m, state, field
+proc fail(state_m:rw):
+    mov visible, 41
+    store [state_m + 0], visible
+    print visible
+    mov maximum, 9223372036854775807
+    cadd overflow, maximum, 1
+    ret overflow
+proc propagate(state_m:rw):
+    call result, fail()
+    ret result
+call answer, propagate()
+print answer
+ret

@@ -1,0 +1,26 @@
+res state, field, 8
+med state_m, state, field
+proc answer():
+    mov result, 42
+    ret result
+mov maximum, 9223372036854775807
+acasc completed: state_m -> completed_out
+    mov completed_value, 11
+    store [state_m + 0], completed_value
+    print completed_value
+endc
+med completed_out_m, completed_out, field
+acasc failing: state_m -> failing_out
+    cadd overflow, maximum, 1
+    print overflow
+endc
+med failing_out_m, failing_out, field
+acasc cancelled: state_m -> cancelled_out
+    mov cancelled_value, 99
+    store [state_m + 0], cancelled_value
+    print cancelled_value
+endc
+med cancelled_out_m, cancelled_out, field
+call result, answer()
+print result
+ret
