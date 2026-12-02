@@ -87,6 +87,7 @@ build_test_runner() {
             tests/integration/contracts/proc_contracts.c3 \
             tests/integration/contracts/contract_model.c3 \
             tests/integration/contracts/contract_fuzz.c3 \
+            tests/integration/procedures/procedure_calls.c3 \
             tests/integration/lsp/lsp_smoke.c3 \
             tests/integration/lsp/lsp_navigation_smoke.c3 \
             tests/integration/lsp/lsp_completion_smoke.c3 \
@@ -414,6 +415,13 @@ run_float64_oracle() { run_c3 float64_oracle float64-oracle; }
 run_fault_smoke() { run_c3 fault_smoke faults; }
 run_proc_contracts() { run_c3 proc_contracts contracts; }
 run_contract_fuzz() { run_c3 contract_fuzz contract-fuzz; }
+run_procedure_calls() {
+    if [ -n "${RZA_TARGET_ARCH:-}" ]; then
+        echo "HOST_ONLY procedure_calls value call integration"
+    else
+        run_c3 procedure_calls procedure-calls
+    fi
+}
 run_deterministic_artifacts() {
     if [ -n "${RZA_TARGET_ARCH:-}" ]; then
         echo "HOST_ONLY deterministic_artifacts generated C text"
@@ -1125,6 +1133,8 @@ run_build_parallel
 for t in hello ring_buffer shop; do
     DIR=examples run_good "$t"
 done
+DIR=tests/fixtures/procedures run_good value_basic
+DIR=tests/fixtures/procedures run_good value_contract
 run_dead dead_link "FAULT line 10: dead mediator acc_m"
 run_dead ret_dead "FAULT line 8: dead mediator x_m"
 run_dead hoist_dead_prefix "FAULT line 6: dead mediator x_m"
@@ -1242,6 +1252,7 @@ if [ "$TEST_GROUP" = all ] || [ "$TEST_GROUP" = core ]; then
     run_fault_smoke
     run_proc_contracts
     run_contract_fuzz
+    run_procedure_calls
     run_deterministic_artifacts
     run_tiny_budgets
     run_fuzz
@@ -1253,7 +1264,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=347
+EXPECTED_PASS=350
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1263,7 +1274,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=346; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=349; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

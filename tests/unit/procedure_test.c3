@@ -84,7 +84,7 @@ fn void procedure_call_reset_drops_all_ordered_metadata() @test {
 }
 
 fn void procedure_parameter_budget_covers_the_combined_ordered_list() @test {
-    prepare_checker("proc p:\nret\ncall p\nret\n");
+    prepare_checker("proc p:\nret\nret\n");
     procs[0].first_param = 0;
     for (int i = 0; i < PROC_PARAM_MAX; i++) {
         String name = string::tformat("p%d", i);

@@ -1,0 +1,10 @@
+proc add(a, b):
+    add sum, a, b
+    ret sum
+
+mov x, 40
+mov y, 2
+call answer, add(x, y)
+print answer
+call add(x, y)
+ret

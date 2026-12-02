@@ -1331,17 +1331,76 @@ fn bool check_proc_call(int caller_index, int callee_index, int line) {
 	return true;
 }
 
+fn bool parse_call_target(String text, String* destination, String* target, String* args) {
+	*destination = "";
+	*args = "";
+	String rest = text.trim();
+	sz? opening = rest.index_of_char('(');
+	sz? comma = rest.index_of_char(',');
+	if (try comma) {
+		bool before_opening = true;
+		if (try opening) before_opening = comma < opening;
+		if (before_opening) {
+			*destination = rest[:comma].trim();
+			if (destination.len == 0) return false;
+			rest = rest[comma + 1..].trim();
+		}
+	}
+	opening = rest.index_of_char('(');
+	if (catch opening) {
+		*target = rest;
+		return target.len > 0;
+	}
+	if (rest.len < 2 || rest[rest.len - 1] != ')') return false;
+	*target = rest[:opening].trim();
+	*args = rest[opening + 1..rest.len - 2].trim();
+	return target.len > 0;
+}
+
+fn int proc_call_argument_count(String args) {
+	if (args.trim().len == 0) return 0;
+	String[1] tokens;
+	return split_ops(args, &tokens);
+}
+
+fn bool parse_call_arguments(Proc* p, String args, int line, int* first, int* count) {
+	*first = call_arg_count;
+	*count = proc_call_argument_count(args);
+	if (*count != p.param_count) {
+		viol(line, "STRUCT", string::tformat(
+			"call %s: got %d arguments, want %d", p.name, *count, p.param_count));
+		return false;
+	}
+	if (*count == 0) return true;
+	String[PROC_PARAM_MAX] tokens;
+	int parsed = split_ops(args, &tokens);
+	assert(parsed == *count);
+	for (int i = 0; i < *count; i++) {
+		int value = parse_value(tokens[i], line);
+		if (value < 0) return false;
+		if (call_arg_count >= NODE_MAX) {
+			viol(line, "STRUCT", "too many call arguments");
+			return false;
+		}
+		call_args[call_arg_count++] = {
+			.kind = ProcParamKind.VALUE, .value = value, .med = -1
+		};
+	}
+	return true;
+}
+
 fn void op_call(String rest, int line) {
 	assert(line > 0);
 	assert(rest.len <= SOURCE_BYTES_MAX);
-	String name = rest.trim();
+	String destination, name, args;
+	if (!parse_call_target(rest, &destination, &name, &args)) {
+		viol(line, "STRUCT", "bad operands for call");
+		return;
+	}
 	if (!check_name(name, line)) return;
 	if (cur_proc > 0 && name == procs[(usz)(cur_proc - 1)].name) {
-		viol(
-			line,
-			"STRUCT",
-			cat({ "recursive call of ", name, " (frame_reset frees the live arena)" })
-		);
+		viol(line, "STRUCT",
+			cat({ "recursive call of ", name, " (frame_reset frees the live arena)" }));
 		return;
 	}
 	int pi = find_proc(name);
@@ -1350,11 +1409,20 @@ fn void op_call(String rest, int line) {
 		return;
 	}
 	if (!check_proc_call(cur_proc, pi, line)) return;
-	procs[pi].called = true;
-	add_instr({
-		.op = Op.CALL, .line = line, .x = pi,
-		.a = -1, .b = call_arg_count, .c = 0
-	});
+	Proc* callee = &procs[pi];
+	if (destination.len > 0 && !callee.returns_value) {
+		viol(line, "STRUCT", cat({ "procedure ", name, " has no value result" }));
+		return;
+	}
+	int first, count;
+	if (!parse_call_arguments(callee, args, line, &first, &count)) return;
+	int result = -1;
+	if (destination.len > 0) {
+		result = parse_destination(destination, line, ScalarType.NONE);
+		if (result < 0) return;
+	}
+	callee.called = true;
+	add_instr({ .op = Op.CALL, .line = line, .x = pi, .a = result, .b = first, .c = count });
 }
 
 fn int proc_med_access(int mi, int func) {
@@ -1468,9 +1536,19 @@ fn void open_proc(String name, int line) {
 	cur_proc = (int)procs.len(); // 1-based
 }
 
-fn void do_ret(int line) {
+fn void do_ret(String rest, int line) {
+	int result = -1;
+	if (rest.len > 0 && cur_proc <= 0) {
+		viol(line, "STRUCT", "top-level ret cannot return a value");
+	} else if (rest.len > 0) {
+		String[1] operands;
+		if (split_ops_exact(rest, 1, line, "ret", &operands)) {
+			result = parse_value(operands[0], line);
+			if (result >= 0) procs[(sz)(cur_proc - 1)].returns_value = true;
+		}
+	}
 	if (cur_proc > 0) {
-		add_instr({ .op = Op.RET, .line = line, .a = -1 });
+		add_instr({ .op = Op.RET, .line = line, .a = result });
 		// Checker and runtime destroy the proc frame and its subtree.
 		procs[(sz)(cur_proc - 1)].end_line = line;
 		kill(procs[(sz)(cur_proc - 1)].frame);
@@ -1716,6 +1794,126 @@ fn void parse_instr(String line, int n, bool in_casc) {
 	}
 }
 
+fn bool proc_entries_have_colon(String entries) {
+	String rest = entries;
+	while (rest.len > 0) {
+		sz? comma = rest.index_of_char(',');
+		String token;
+		if (try comma) {
+			token = rest[:comma].trim();
+		} else {
+			token = rest.trim();
+		}
+		if (token.len > 0 && @ok(token.index_of_char(':'))) return true;
+		if (catch comma) break;
+		rest = rest[comma + 1..];
+	}
+	return false;
+}
+
+fn bool proc_entries_have_value(String entries) {
+	String rest = entries;
+	while (rest.len > 0) {
+		sz? comma = rest.index_of_char(',');
+		String token;
+		if (try comma) {
+			token = rest[:comma].trim();
+		} else {
+			token = rest.trim();
+		}
+		if (token.len > 0 && !@ok(token.index_of_char(':'))) return true;
+		if (catch comma) break;
+		rest = rest[comma + 1..];
+	}
+	return false;
+}
+
+fn bool add_value_formal(Proc* p, String token, int line) {
+	if (token.len == 0) {
+		viol(line, "STRUCT", "malformed value parameter");
+		return false;
+	}
+	if (p.param_count >= PROC_PARAM_MAX) {
+		viol(line, "STRUCT", "procedure parameter capacity exceeded");
+		return false;
+	}
+	if (!check_name(token, line)) return false;
+	if (proc_params.len() >= NODE_MAX) {
+		viol(line, "STRUCT", "too many procedure parameters");
+		return false;
+	}
+	int value = value_define(token, p.block, ScalarType.NONE, line);
+	if (value < 0) return false;
+	proc_params.push({ .name = token, .line = line, .name_column = source_column(token),
+		.kind = ProcParamKind.VALUE, .value = value, .med = -1, .layout = -1 });
+	p.param_count++;
+	return true;
+}
+
+fn bool parse_value_formals(Proc* p, String entries, int line) {
+	String rest = entries.trim();
+	while (rest.len > 0) {
+		sz? comma = rest.index_of_char(',');
+		if (catch comma) return add_value_formal(p, rest.trim(), line);
+		if (!add_value_formal(p, rest[:comma].trim(), line)) return false;
+		rest = rest[comma + 1..];
+		if (rest.trim().len == 0) return add_value_formal(p, "", line);
+	}
+	return true;
+}
+
+fn bool parse_proc_suffix(Proc* p, String suffix, int line) {
+	if (suffix.len < 2 || suffix[0] != '(' || suffix[suffix.len - 1] != ')') {
+		viol(line, "STRUCT", "malformed proc contract");
+		return false;
+	}
+	p.contracted = true;
+	String entries = suffix[1..suffix.len - 2].trim();
+	if (entries.len > 0) parse_proc_contract(p, entries, line);
+	return true;
+}
+
+fn bool parse_proc_header(String header, sz opening, int line) {
+	sz first_close = opening + 1;
+	while (first_close < header.len && header[first_close] != ')') first_close++;
+	if (first_close == header.len) {
+		viol(line, "STRUCT", "malformed proc contract");
+		return false;
+	}
+	String entries = header[opening + 1..first_close - 1];
+	String suffix = first_close + 1 < header.len ? header[first_close + 1..].trim() : "";
+	bool value_entries = proc_entries_have_value(entries);
+	if (suffix.len > 0 && suffix[0] != '(' && !value_entries) {
+		entries = header[opening + 1..header.len - 2];
+		suffix = "";
+	}
+	bool contract_entries = proc_entries_have_colon(entries);
+	String name = header[:opening].trim();
+	if (!is_name(name)) {
+		viol(line, "STRUCT", "malformed proc contract");
+		return false;
+	}
+	sz before = procs.len();
+	open_proc(name, line);
+	if (procs.len() == before) return false;
+	Proc* p = &procs[before];
+	if (value_entries && contract_entries) {
+		viol(line, "STRUCT", "mixed value parameters and global contract entries");
+		return false;
+	}
+	if (!value_entries) {
+		if (suffix.len > 0) {
+			viol(line, "STRUCT", "global contract suffix requires value parameters");
+			return false;
+		}
+		p.contracted = true;
+		if (entries.trim().len > 0) parse_proc_contract(p, entries, line);
+		return true;
+	}
+	if (!parse_value_formals(p, entries, line)) return false;
+	return suffix.len == 0 || parse_proc_suffix(p, suffix, line);
+}
+
 // --- main parse loop ------------------------------------------------------------------
 fn void open_proc_line(String line, int n, int sp) {
 	if (cur_proc > 0) {
@@ -1730,31 +1928,15 @@ fn void open_proc_line(String line, int n, int sp) {
 	header = header[:header.len - 1].trim();
 	sz? opening = header.index_of_char('(');
 	if (catch opening) {
-		if (!is_name(header)) {
-			viol(n, "STRUCT", "malformed proc header");
-			return;
-		}
-		open_proc(header, n);
+		if (!is_name(header)) viol(n, "STRUCT", "malformed proc header");
+		if (is_name(header)) open_proc(header, n);
 		return;
 	}
-	sz closing = header.len - 1;
-	if (header.len < 2 || header[closing] != ')') {
+	if (header.len < 2 || header[header.len - 1] != ')') {
 		viol(n, "STRUCT", "malformed proc contract");
 		return;
 	}
-	String name = header[:opening].trim();
-	if (!is_name(name)) {
-		viol(n, "STRUCT", "malformed proc contract");
-		return;
-	}
-	sz before = procs.len();
-	open_proc(name, n);
-	if (procs.len() == before) return;
-	Proc* p = &procs[before];
-	p.contracted = true;
-	if (closing > opening + 1) {
-		parse_proc_contract(p, header[opening + 1..closing - 1], n);
-	}
+	(void)parse_proc_header(header, opening, n);
 }
 
 fn bool parse_label_line(String line, int line_number) {
@@ -1822,8 +2004,8 @@ fn void run(String text) {
 			open_casc(line[sp..].trim(), n, w0 == "acasc");
 			continue;
 		}
-		if (line == "ret") {
-			do_ret(n);
+		if (w0 == "ret") {
+			do_ret(line[sp..].trim(), n);
 			continue;
 		}
 		parse_instr(line, n, false);

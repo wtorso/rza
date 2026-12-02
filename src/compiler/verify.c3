@@ -2,6 +2,7 @@ module rez3asm;
 
 ValueScan verify_value_scan;
 int[NODE_MAX] verify_definition;
+int[NODE_MAX] verify_param_entry;
 int[NODE_MAX] verify_next_instruction;
 int[NODE_MAX] verify_label_instruction;
 int[NODE_MAX] verify_pred_head;
@@ -155,6 +156,18 @@ fn bool verify_proc_param(ProcParam param) {
     return true;
 }
 
+fn bool verify_proc_value_scope(Proc proc, int func, ProcParam param, int position) {
+    if (param.kind != ProcParamKind.VALUE) return true;
+    Value value = values[param.value];
+    if (value.kind != ValueKind.RUNTIME || value.block != proc.block ||
+            proc_value_param(param.value, func) != position ||
+            verify_param_entry[param.value] != 0) {
+        return verify_struct_error(param.line, "invalid procedure parameter scope");
+    }
+    verify_param_entry[param.value] = func;
+    return true;
+}
+
 fn bool verify_procs() {
     for (sz i = 0; i < procs.len(); i++) {
         Proc proc = procs[i];
@@ -170,7 +183,9 @@ fn bool verify_procs() {
             return verify_struct_error(proc.line, "invalid procedure parameter range");
         }
         for (int j = 0; j < proc.param_count; j++) {
-            if (!verify_proc_param(proc_params[(sz)(proc.first_param + j)])) return false;
+            ProcParam param = proc_params[(sz)(proc.first_param + j)];
+            if (!verify_proc_param(param) ||
+                    !verify_proc_value_scope(proc, (int)i + 1, param, j)) return false;
         }
         for (int j = 0; j < proc.med_count; j++) {
             int med = proc.med_idxs[j];
@@ -266,6 +281,38 @@ fn bool verify_call_argument(CallArg arg, int line) {
     return true;
 }
 
+fn bool verify_call_signature(Instr ins) {
+    Proc callee = procs[ins.x];
+    if (ins.c != callee.param_count) {
+        return verify_struct_error(ins.line, "invalid call argument count");
+    }
+    for (int i = 0; i < ins.c; i++) {
+        ProcParam formal = proc_params[(sz)(callee.first_param + i)];
+        if (call_args[ins.b + i].kind != formal.kind) {
+            return verify_struct_error(ins.line, "invalid call argument signature");
+        }
+    }
+    if (!callee.returns_value && ins.a != -1) {
+        return verify_struct_error(ins.line, "invalid call result arity");
+    }
+    if (ins.a >= 0 && (values[ins.a].kind != ValueKind.RUNTIME ||
+            values[ins.a].block != ins.block)) {
+        return verify_struct_error(ins.line, "invalid call result value");
+    }
+    return true;
+}
+
+fn bool verify_return_signature(Instr ins) {
+    bool returns_value = ins.func > 0 && procs[(sz)(ins.func - 1)].returns_value;
+    if (returns_value != (ins.a >= 0)) {
+        return verify_struct_error(ins.line, "invalid return arity");
+    }
+    if (ins.a >= 0 && values[ins.a].kind != ValueKind.RUNTIME) {
+        return verify_struct_error(ins.line, "invalid return value");
+    }
+    return true;
+}
+
 fn bool verify_signature_instruction(Instr ins) {
     switch (ins.op) {
         case Op.CALL:
@@ -279,10 +326,12 @@ fn bool verify_signature_instruction(Instr ins) {
             for (int i = 0; i < ins.c; i++) {
                 if (!verify_call_argument(call_args[ins.b + i], ins.line)) return false;
             }
+            return verify_call_signature(ins);
         case Op.RET:
             if (ins.a != -1 && !verify_value_index(ins.a)) {
                 return verify_struct_error(ins.line, "invalid return value");
             }
+            return verify_return_signature(ins);
         default: break;
     }
     return true;
@@ -342,6 +391,14 @@ fn bool verify_instruction_values() {
                 valid = verify_value_index(ins.a) && verify_value_index(ins.b) &&
                     (ins.operand_kind != OperandKind.REGISTER || verify_value_index(ins.c));
             case Op.ALU1: case Op.BRZ: case Op.BRNZ: valid = verify_value_index(ins.a);
+            case Op.CALL:
+                valid = ins.a < 0 || verify_value_index(ins.a);
+                for (int j = 0; j < ins.c; j++) {
+                    CallArg arg = call_args[ins.b + j];
+                    valid = valid && (arg.kind != ProcParamKind.VALUE ||
+                        verify_value_index(arg.value));
+                }
+            case Op.RET: valid = ins.a < 0 || verify_value_index(ins.a);
             case Op.VIEW:
                 Med med = meds[ins.x];
                 valid = med.view_offset.operand_kind != OperandKind.REGISTER ||
@@ -517,6 +574,11 @@ fn bool verify_record_definitions(int region) {
     return true;
 }
 
+fn bool verify_entry_formal(int value, int region) {
+    if (blocks[region].kind != 1) return false;
+    return verify_param_entry[value] == blocks[region].aux + 1;
+}
+
 fn bool verify_local_uses(int region) {
     for (sz i = 0; i < instrs.len(); i++) {
         Instr* ins = &instrs[i];
@@ -528,6 +590,7 @@ fn bool verify_local_uses(int region) {
             if (!verify_value_scan.semantic_reads[value] || values[value].block != region) {
                 continue;
             }
+            if (verify_entry_formal(value, region)) continue;
             if (!verify_dominates(verify_definition[value], (int)i)) {
                 return verify_value_error(value, ins.line);
             }
@@ -581,7 +644,8 @@ fn void verify_prepare_externals(int cascade_index, int parent_region, int heade
             int value = verify_value_scan.touched[j];
             if (!verify_value_scan.semantic_reads[value] ||
                     values[value].block == cascade.block) continue;
-            verify_outer_defined[value] = values[value].block == parent_region &&
+            verify_outer_defined[value] = verify_entry_formal(value, parent_region) ||
+                values[value].block == parent_region &&
                 verify_parent_dominates(verify_definition[value], header);
         }
     }
@@ -630,7 +694,10 @@ fn bool verify_region_family(int region) {
 }
 
 fn void verify_model() {
-    for (sz i = 0; i < values.len(); i++) verify_definition[i] = -1;
+    for (sz i = 0; i < values.len(); i++) {
+        verify_definition[i] = -1;
+        verify_param_entry[i] = 0;
+    }
     if (!verify_frames() || !verify_cells() || !verify_meds() || !verify_procs() ||
             !verify_cascades() || !verify_blocks() || !verify_edges() ||
             !verify_instruction_indices() || !verify_signature_instructions() ||

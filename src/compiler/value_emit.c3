@@ -166,6 +166,14 @@ fn void scan_value_instruction(Instr* ins, ValueScan* scan) {
 		case Op.BRZ: case Op.BRNZ:
 			mark_value(scan, ins.a, false);
 			scan_edge_reads(ins, scan);
+		case Op.CALL:
+			for (int i = 0; i < ins.c; i++) {
+				CallArg arg = call_args[ins.b + i];
+				if (arg.kind == ProcParamKind.VALUE) mark_value(scan, arg.value, false);
+			}
+			if (ins.a >= 0) mark_value(scan, ins.a, true);
+		case Op.RET:
+			if (ins.a >= 0) mark_value(scan, ins.a, false);
 		default: break;
 	}
 }
@@ -197,6 +205,15 @@ fn void scan_live_values(int func, List{int}* live) {
 		bool used = function_value_scan.reads[id] || function_value_scan.writes[id];
 		if (used && !value_is_async_local(id)) live.push(id);
 	}
+	if (func > 0) {
+		Proc proc = procs[(sz)(func - 1)];
+		for (int i = 0; i < proc.param_count; i++) {
+			ProcParam param = proc_params[(sz)(proc.first_param + i)];
+			if (param.kind == ProcParamKind.VALUE &&
+					!function_value_scan.reads[param.value] &&
+					!function_value_scan.writes[param.value]) live.push(param.value);
+		}
+	}
 }
 
 fn void scan_async_values(Cascade* cascade) {
@@ -217,13 +234,21 @@ fn void scan_async_values(Cascade* cascade) {
 	}
 }
 
+fn bool emit_value_is_formal(int value_id) {
+	int func = value_scope(values[value_id].block);
+	return proc_value_param(value_id, func) >= 0;
+}
+
 fn void emit_value_decls(Output* out, int indent, List{int}* live) {
-	foreach (id : *live) emit_value_decl(out, indent, id);
+	foreach (id : *live) {
+		if (!emit_value_is_formal(id)) emit_value_decl(out, indent, id);
+	}
 }
 
 fn void emit_value_writeonly(Output* out, int indent, List{int}* live) {
 	foreach (id : *live) {
-		if (!function_value_scan.writes[id] || function_value_scan.reads[id]) continue;
+		if (function_value_scan.reads[id]) continue;
+		if (!function_value_scan.writes[id] && !emit_value_is_formal(id)) continue;
 		pad(out, indent);
 		out.appendf("(void)%s;\n", value_cname(id));
 	}

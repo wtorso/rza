@@ -1,0 +1,19 @@
+res input, field, 8
+res result, field, 8
+med input_m, input, field
+med result_m, result, field
+
+proc convert(delta)(input_m:ro, result_m:rw):
+    load input_value, [input_m + 0]
+    add converted, input_value, delta
+    store [result_m + 0], converted
+    ret converted
+
+mov delta, 1
+mov initial, 41
+store [input_m + 0], initial
+call answer, convert(delta)
+print answer
+load stored, [result_m + 0]
+print stored
+ret
