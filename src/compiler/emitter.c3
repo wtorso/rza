@@ -1460,7 +1460,7 @@ fn void emit_proc_signature(Output* out, Proc* p, String cname) {
     out.append_string(")");
 }
 
-fn void emit_proc_forward_arguments(Output* out, Proc* p) {
+fn void emit_proc_forward_arguments(Output* out, Proc* p, String result) {
     bool separator = false;
     for (int i = 0; i < p.param_count; i++) {
         ProcParam param = proc_params[(sz)(p.first_param + i)];
@@ -1468,7 +1468,7 @@ fn void emit_proc_forward_arguments(Output* out, Proc* p) {
         out.appendf("%s%s", separator ? ", " : "", value_cname(param.value));
         separator = true;
     }
-    if (p.returns_value) out.appendf("%srza_result", separator ? ", " : "");
+    if (p.returns_value) out.appendf("%s%s", separator ? ", " : "", result);
 }
 
 fn void emit_call(Output* out, int ind, Instr* ins) {
@@ -1694,9 +1694,9 @@ fn void emit_host_enter(Output* out) {
     out.append_string("    if (!rez3asm_host_enter()) return rez3asm_entry_result();\n");
 }
 
-fn void emit_proc_host_call(Output* out, Proc* p) {
+fn void emit_proc_host_call(Output* out, Proc* p, String result) {
     out.appendf("    (void)%s(", p.cname);
-    emit_proc_forward_arguments(out, p);
+    emit_proc_forward_arguments(out, p, result);
     out.append_string(");\n");
 }
 
@@ -1705,7 +1705,7 @@ fn void emit_proc_wrapper(Output* out, Proc* p) {
     emit_proc_signature(out, p, cat({ "rza_", p.name }));
     out.append_string(" {\n");
     emit_host_enter(out);
-    emit_proc_host_call(out, p);
+    emit_proc_host_call(out, p, "rza_result");
     out.append_string("    return rez3asm_host_leave();\n}\n\n");
 }
 
@@ -1714,14 +1714,19 @@ fn void emit_proc_host(Output* out, int pi) {
     out.append_string("RzaResult ");
     emit_proc_signature(out, p, cat({ "rza_", p.name }));
     out.append_string(" {\n");
+    if (p.returns_value) out.append_string("    int64_t rza_host_result;\n");
     emit_host_enter(out);
     emit_proc_frame_reset(out, p);
-    emit_proc_host_call(out, p);
+    String result = p.returns_value ? "&rza_host_result" : "rza_result";
+    emit_proc_host_call(out, p, result);
     if (!program_has_async()) {
         out.appendf("    if (g_async.count != 0) (void)%s;\n", async_drain_expr());
     }
     emit_drain_result_check(out);
     emit_proc_frame_decay(out, p);
+    if (p.returns_value) {
+        out.append_string("    if (rza_result != NULL) *rza_result = rza_host_result;\n");
+    }
     out.append_string("    return rez3asm_host_leave();\n");
     out.append_string("rza_fault:\n");
     emit_cancel_on_fault(out, 1);
@@ -1769,10 +1774,10 @@ fn void emit_proc(Output* out, int pi) {
     emit_proc_entry(out, p);
     out.append_string("#if REZ_CRC32C_X86\n");
     out.appendf("    if (rez_crc32c_hardware()) return %s(", hardware);
-    emit_proc_forward_arguments(out, p);
+    emit_proc_forward_arguments(out, p, "rza_result");
     out.append_string(");\n#endif\n");
     out.appendf("    return %s(", portable);
-    emit_proc_forward_arguments(out, p);
+    emit_proc_forward_arguments(out, p, "rza_result");
     out.append_string(");\n}\n\n");
     if (g_lib_mode) emit_proc_wrapper(out, p);
 }

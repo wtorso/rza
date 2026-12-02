@@ -170,6 +170,36 @@ fn int? check_return_diagnostics() {
         3, "STRUCT", "bad operands for ret");
 }
 
+fn int value_artifact_offset(String text, String needle) {
+    sz? found = text.index_of(needle);
+    if (catch found) return -1;
+    assert(found <= int::max);
+    return (int)found;
+}
+
+fn int? check_frame_free_host_artifact(String library) {
+    String header = "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result) {";
+    String host = artifact_function(library, header);
+    String staged = "(void)p_add(v0, v1, &rza_host_result);";
+    String direct = "(void)p_add(v0, v1, rza_result);";
+    bool stages = host.contains("int64_t rza_host_result;") && host.contains(staged) &&
+        !host.contains(direct);
+    bool staged_ok = expect(stages, "frame-free host must stage the internal result");
+    int call = value_artifact_offset(host, staged);
+    int drain = value_artifact_offset(host, "if (g_async.count != 0)");
+    int check = value_artifact_offset(host, "if (g_result.code != RZA_OK) goto rza_fault;");
+    int decay = value_artifact_offset(host, "rez_decay(&f_P_add);");
+    int publish = value_artifact_offset(host, "*rza_result = rza_host_result;");
+    bool ordered = call >= 0 && call < drain && drain < check && check < decay &&
+        decay < publish;
+    int fault_label = value_artifact_offset(host, "rza_fault:\n");
+    bool no_fault_publish = fault_label >= 0 &&
+        !host[(sz)fault_label..].contains("*rza_result =");
+    bool ordered_ok = expect(ordered && no_fault_publish,
+        "frame-free host publishes after cleanup and never on its fault path");
+    return staged_ok && ordered_ok ? 0 : 1;
+}
+
 fn int? check_value_artifacts() {
     String path = temp_path("value-artifact.rza");
     write_file(path, VALUE_ARTIFACT_SOURCE)!;
@@ -184,9 +214,9 @@ fn int? check_value_artifacts() {
     String library = emit_lib_artifact(path, temp_path("value-artifact-lib.c"))!;
     bool signatures = library.contains(
         "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result)") &&
-        library.contains("RzaResult rza_legacy(void)") &&
-        library.contains("(void)p_add(v0, v1, rza_result);");
-    return expect(signatures, "value and legacy library signatures") ? 0 : 1;
+        library.contains("RzaResult rza_legacy(void)");
+    if (!expect(signatures, "value and legacy library signatures")) return 1;
+    return check_frame_free_host_artifact(library);
 }
 
 fn int? procedure_calls_run() {
