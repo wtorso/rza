@@ -380,6 +380,13 @@ fn bool verify_signature_instructions() {
     return true;
 }
 
+fn bool verify_call_return_region(Instr ins) {
+    Block region = blocks[ins.block];
+    if (region.kind == 0) return ins.func == 0;
+    if (region.kind == 1) return ins.func == region.aux + 1;
+    return false;
+}
+
 fn bool verify_instruction_indices() {
     for (sz i = 0; i < instrs.len(); i++) {
         Instr ins = instrs[i];
@@ -394,7 +401,10 @@ fn bool verify_instruction_indices() {
                 valid = valid && verify_med_index(ins.x);
             case Op.CASC: case Op.ENDC:
                 valid = valid && ins.a >= 0 && ins.a < (int)cascades.len();
-            case Op.CALL: valid = valid && ins.x >= 0 && ins.x < (int)procs.len();
+            case Op.CALL:
+                valid = valid && ins.x >= 0 && ins.x < (int)procs.len() &&
+                    verify_call_return_region(ins);
+            case Op.RET: valid = valid && verify_call_return_region(ins);
             case Op.JMP: case Op.BRZ: case Op.BRNZ:
                 valid = valid && ins.x >= 0 && ins.x < block_edge_count &&
                     block_edges[ins.x].source == ins.block;

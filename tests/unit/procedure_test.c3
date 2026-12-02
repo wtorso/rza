@@ -274,6 +274,22 @@ fn void verifier_rejects_direct_recursion_in_rzir() @test {
     free_checker();
 }
 
+fn void verifier_rejects_self_recursion_with_main_caller_metadata() @test {
+    prepare_checker("proc first:\nret\nproc second:\ncall first\nret\ncall second\nret\n");
+    instrs[1].x = 1;
+    instrs[1].func = 0;
+    expect_procedure_struct_error("invalid RZIR instruction index");
+    free_checker();
+}
+
+fn void verifier_rejects_valued_main_return_with_procedure_caller_metadata() @test {
+    prepare_value_call();
+    instrs[4].func = 1;
+    instrs[4].a = value_find("result", 0);
+    expect_procedure_struct_error("invalid RZIR instruction index");
+    free_checker();
+}
+
 fn void verifier_rejects_forward_procedure_references_in_rzir() @test {
     prepare_value_call();
     procs[0].line = instrs[2].line;
