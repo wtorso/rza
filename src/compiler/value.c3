@@ -130,3 +130,23 @@ fn void reset_values() {
 	values.clear();
 	value_names.clear();
 }
+
+fn int proc_value_param(int value_id, int func) {
+	if (value_id < 0 || value_id >= (int)values.len() || func <= 0 ||
+			func > (int)procs.len()) return -1;
+	Proc proc = procs[(sz)(func - 1)];
+	if (proc.first_param < 0 || proc.param_count < 0 ||
+			proc.param_count > PROC_PARAM_MAX) return -1;
+	if (proc.first_param > (int)proc_params.len() ||
+			proc.param_count > (int)proc_params.len() - proc.first_param) return -1;
+	for (int i = 0; i < proc.param_count; i++) {
+		ProcParam param = proc_params[(sz)(proc.first_param + i)];
+		if (param.kind == ProcParamKind.VALUE && param.value == value_id) return i;
+	}
+	return -1;
+}
+
+fn void reset_procedure_calls() {
+	proc_params.clear();
+	call_arg_count = 0;
+}

@@ -15,6 +15,7 @@ fn void init_state_lists() {
 	cells.init(list_mem, NODE_MAX);
 	meds.init(list_mem, NODE_MAX);
 	procs.init(list_mem, NODE_MAX);
+	proc_params.init(list_mem, NODE_MAX);
 	cascades.init(list_mem, NODE_MAX);
 	blocks.init(list_mem, NODE_MAX);
 	labels.init(list_mem, NODE_MAX);
@@ -34,6 +35,7 @@ fn void reset_state() {
 	cells.clear();
 	meds.clear();
 	procs.clear();
+	reset_procedure_calls();
 	cascades.clear();
 	blocks.clear();
 	labels.clear();
@@ -76,6 +78,7 @@ fn void reset_state() {
 	assert(cells.len() == 0);
 	assert(meds.len() == 0);
 	assert(procs.len() == 0);
+	assert(proc_params.len() == 0 && call_arg_count == 0);
 	assert(cascades.len() == 0);
 	assert(blocks.len() == 1);
 	assert(labels.len() == 0);
@@ -1348,7 +1351,10 @@ fn void op_call(String rest, int line) {
 	}
 	if (!check_proc_call(cur_proc, pi, line)) return;
 	procs[pi].called = true;
-	add_instr({ .op = Op.CALL, .line = line, .x = pi });
+	add_instr({
+		.op = Op.CALL, .line = line, .x = pi,
+		.a = -1, .b = call_arg_count, .c = 0
+	});
 }
 
 fn int proc_med_access(int mi, int func) {
@@ -1452,7 +1458,10 @@ fn void open_proc(String name, int line) {
 		.name_column = source_column(name),
 		.frame = fi,
 		.block = (int)blocks.len() - 1,
-		.cname = cat({ "p_", name })
+		.cname = cat({ "p_", name }),
+		.first_param = (int)proc_params.len(),
+		.param_count = 0,
+		.returns_value = false
 	};
 	procs.push(p);
 	proc_map.set(name, (int)procs.len() - 1);
@@ -1461,14 +1470,14 @@ fn void open_proc(String name, int line) {
 
 fn void do_ret(int line) {
 	if (cur_proc > 0) {
-		add_instr({ .op = Op.RET, .line = line });
+		add_instr({ .op = Op.RET, .line = line, .a = -1 });
 		// Checker and runtime destroy the proc frame and its subtree.
 		procs[(sz)(cur_proc - 1)].end_line = line;
 		kill(procs[(sz)(cur_proc - 1)].frame);
 		cur_proc = 0;
 		return;
 	}
-	add_instr({ .op = Op.RET, .line = line });
+	add_instr({ .op = Op.RET, .line = line, .a = -1 });
 	if (top_ret == 0) top_ret = line;
 }
 

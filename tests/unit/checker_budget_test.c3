@@ -18,6 +18,7 @@ fn void free_checker() {
     cells.free();
     meds.free();
     procs.free();
+    proc_params.free();
     cascades.free();
     blocks.free();
     labels.free();

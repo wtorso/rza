@@ -94,6 +94,7 @@ fn void allocation_guard_list_reset() @test {
     cells.free();
     meds.free();
     procs.free();
+    proc_params.free();
     cascades.free();
     blocks.free();
     labels.free();
@@ -102,5 +103,5 @@ fn void allocation_guard_list_reset() @test {
     block_params.free();
     lsp_diags.free();
     g_state_inited = false;
-    assert(list_guard.release_count == 13);
+    assert(list_guard.release_count == 14);
 }

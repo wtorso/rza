@@ -13,6 +13,7 @@ import std::collections::list;
 import std::hash::sha256;
 
 const int NODE_MAX            = 16384;
+const int PROC_PARAM_MAX      = 64;
 const int CELL_MED_MAX        = 64;
 const int CASC_MED_MAX        = 64;
 const int SOURCE_BYTES_MAX    = 1048576;
@@ -130,6 +131,21 @@ struct Med {
 	ViewOperand view_length;
 }
 
+enum ProcParamKind : char { VALUE, MEDIATOR }
+
+struct ProcParam {
+	String name;
+	int line;
+	int name_column;
+	ProcParamKind kind;
+	ValueId value;
+	int med;
+	int layout;
+	bool read_only;
+}
+
+struct CallArg { ProcParamKind kind; ValueId value; int med; }
+
 struct Proc {
 	String name;
 	int line;
@@ -143,6 +159,9 @@ struct Proc {
 	int[CASC_MED_MAX] med_idxs;
 	bool[CASC_MED_MAX] med_write;
 	int med_count;
+	int first_param;
+	int param_count;
+	bool returns_value;
 }
 
 struct Cascade {
@@ -274,6 +293,9 @@ List{LayoutField} layout_fields;
 List{Cell} cells;
 List{Med} meds;
 List{Proc} procs;
+List{ProcParam} proc_params;
+CallArg[NODE_MAX] call_args;
+int call_arg_count;
 List{Cascade} cascades;
 List{Block} blocks;
 List{LabelDef} labels;

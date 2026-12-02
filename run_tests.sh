@@ -536,7 +536,7 @@ run_c3_unit() {
             tests/unit/numeric64_test.c3 tests/unit/float_test.c3 \
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
-            tests/unit/verify_test.c3 \
+            tests/unit/procedure_test.c3 tests/unit/verify_test.c3 \
             tests/unit/comptime_test.c3 tests/unit/emitter_value_test.c3 \
             tests/migration/legacy_values.c3 tests/migration/legacy_values_test.c3 \
             tests/unit/lsp_navigation_test.c3 \

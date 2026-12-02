@@ -142,6 +142,19 @@ fn bool verify_meds() {
     return true;
 }
 
+fn bool verify_proc_param(ProcParam param) {
+    if (param.kind != ProcParamKind.VALUE && param.kind != ProcParamKind.MEDIATOR) {
+        return verify_struct_error(param.line, "invalid procedure parameter kind");
+    }
+    if (param.kind == ProcParamKind.VALUE && !verify_value_index(param.value)) {
+        return verify_struct_error(param.line, "invalid procedure parameter value");
+    }
+    if (param.kind == ProcParamKind.MEDIATOR && param.value != -1) {
+        return verify_struct_error(param.line, "invalid procedure parameter value");
+    }
+    return true;
+}
+
 fn bool verify_procs() {
     for (sz i = 0; i < procs.len(); i++) {
         Proc proc = procs[i];
@@ -150,6 +163,14 @@ fn bool verify_procs() {
                 blocks[proc.block].kind != 1 || blocks[proc.block].aux != (int)i ||
                 proc.med_count < 0 || proc.med_count > CASC_MED_MAX) {
             return verify_struct_error(proc.line, "invalid procedure metadata");
+        }
+        if (proc.first_param < 0 || proc.param_count < 0 ||
+                proc.param_count > PROC_PARAM_MAX || proc.first_param > (int)proc_params.len() ||
+                proc.param_count > (int)proc_params.len() - proc.first_param) {
+            return verify_struct_error(proc.line, "invalid procedure parameter range");
+        }
+        for (int j = 0; j < proc.param_count; j++) {
+            if (!verify_proc_param(proc_params[(sz)(proc.first_param + j)])) return false;
         }
         for (int j = 0; j < proc.med_count; j++) {
             int med = proc.med_idxs[j];
@@ -228,6 +249,51 @@ fn bool verify_edges() {
                 return verify_struct_error(edge.line, "invalid block argument value");
             }
         }
+    }
+    return true;
+}
+
+fn bool verify_call_argument(CallArg arg, int line) {
+    if (arg.kind != ProcParamKind.VALUE && arg.kind != ProcParamKind.MEDIATOR) {
+        return verify_struct_error(line, "invalid call argument kind");
+    }
+    if (arg.kind == ProcParamKind.VALUE && !verify_value_index(arg.value)) {
+        return verify_struct_error(line, "invalid call argument value");
+    }
+    if (arg.kind == ProcParamKind.MEDIATOR && arg.value != -1) {
+        return verify_struct_error(line, "invalid call argument value");
+    }
+    return true;
+}
+
+fn bool verify_signature_instruction(Instr ins) {
+    switch (ins.op) {
+        case Op.CALL:
+            if (ins.a != -1 && !verify_value_index(ins.a)) {
+                return verify_struct_error(ins.line, "invalid call result value");
+            }
+            if (ins.b < 0 || ins.c < 0 || ins.b > call_arg_count ||
+                    ins.c > call_arg_count - ins.b) {
+                return verify_struct_error(ins.line, "invalid call argument range");
+            }
+            for (int i = 0; i < ins.c; i++) {
+                if (!verify_call_argument(call_args[ins.b + i], ins.line)) return false;
+            }
+        case Op.RET:
+            if (ins.a != -1 && !verify_value_index(ins.a)) {
+                return verify_struct_error(ins.line, "invalid return value");
+            }
+        default: break;
+    }
+    return true;
+}
+
+fn bool verify_signature_instructions() {
+    if (call_arg_count < 0 || call_arg_count > NODE_MAX) {
+        return verify_struct_error(0, "invalid call argument range");
+    }
+    for (sz i = 0; i < instrs.len(); i++) {
+        if (!verify_signature_instruction(instrs[i])) return false;
     }
     return true;
 }
@@ -567,7 +633,8 @@ fn void verify_model() {
     for (sz i = 0; i < values.len(); i++) verify_definition[i] = -1;
     if (!verify_frames() || !verify_cells() || !verify_meds() || !verify_procs() ||
             !verify_cascades() || !verify_blocks() || !verify_edges() ||
-            !verify_instruction_indices() || !verify_instruction_values()) return;
+            !verify_instruction_indices() || !verify_signature_instructions() ||
+            !verify_instruction_values()) return;
     if (!verify_region_family(0)) return;
     for (sz i = 0; i < procs.len(); i++) {
         if (!verify_region_family(procs[i].block)) return;
