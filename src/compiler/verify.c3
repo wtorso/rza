@@ -144,23 +144,28 @@ fn bool verify_meds() {
 }
 
 fn bool verify_proc_param(ProcParam param) {
-    if (param.kind != ProcParamKind.VALUE && param.kind != ProcParamKind.MEDIATOR) {
+    if (param.kind != ProcParamKind.VALUE) {
         return verify_struct_error(param.line, "invalid procedure parameter kind");
     }
-    if (param.kind == ProcParamKind.VALUE && !verify_value_index(param.value)) {
+    if (!verify_value_index(param.value)) {
         return verify_struct_error(param.line, "invalid procedure parameter value");
     }
-    if (param.kind == ProcParamKind.MEDIATOR && param.value != -1) {
-        return verify_struct_error(param.line, "invalid procedure parameter value");
+    if (param.med != -1 || param.layout != -1 || param.read_only) {
+        return verify_struct_error(param.line, "invalid procedure parameter metadata");
     }
     return true;
 }
 
 fn bool verify_proc_value_scope(Proc proc, int func, ProcParam param, int position) {
-    if (param.kind != ProcParamKind.VALUE) return true;
     Value value = values[param.value];
+    for (int i = 0; i < position; i++) {
+        ProcParam previous = proc_params[(sz)(proc.first_param + i)];
+        if (previous.kind == ProcParamKind.VALUE && previous.name == param.name) {
+            return verify_struct_error(param.line, "invalid procedure parameter scope");
+        }
+    }
     if (value.kind != ValueKind.RUNTIME || value.block != proc.block ||
-            proc_value_param(param.value, func) != position ||
+            param.name != value.source_name || proc_value_param(param.value, func) != position ||
             verify_param_entry[param.value] != 0) {
         return verify_struct_error(param.line, "invalid procedure parameter scope");
     }
@@ -168,7 +173,26 @@ fn bool verify_proc_value_scope(Proc proc, int func, ProcParam param, int positi
     return true;
 }
 
+fn bool verify_proc_return(Proc proc, int func) {
+    int return_count = 0;
+    int last = -1;
+    for (sz i = 0; i < instrs.len(); i++) {
+        if (instrs[i].block != proc.block) continue;
+        last = (int)i;
+        if (instrs[i].op == Op.RET) return_count++;
+    }
+    if (return_count != 1 || last < 0) {
+        return verify_struct_error(proc.line, "invalid procedure return metadata");
+    }
+    Instr terminal = instrs[last];
+    if (terminal.op != Op.RET || terminal.func != func) {
+        return verify_struct_error(proc.line, "invalid procedure return metadata");
+    }
+    return true;
+}
+
 fn bool verify_procs() {
+    int total_params = 0;
     for (sz i = 0; i < procs.len(); i++) {
         Proc proc = procs[i];
         if (!verify_frame_index(proc.frame) || !frames[proc.frame].is_procframe ||
@@ -187,6 +211,8 @@ fn bool verify_procs() {
             if (!verify_proc_param(param) ||
                     !verify_proc_value_scope(proc, (int)i + 1, param, j)) return false;
         }
+        total_params += proc.param_count;
+        if (!verify_proc_return(proc, (int)i + 1)) return false;
         for (int j = 0; j < proc.med_count; j++) {
             int med = proc.med_idxs[j];
             if (!verify_med_index(med) || meds[med].scope != 0) {
@@ -194,7 +220,8 @@ fn bool verify_procs() {
             }
         }
     }
-    return true;
+    return total_params == (int)proc_params.len() ||
+        verify_struct_error(0, "invalid procedure parameter range");
 }
 
 fn bool verify_cascades() {
@@ -269,13 +296,11 @@ fn bool verify_edges() {
 }
 
 fn bool verify_call_argument(CallArg arg, int line) {
-    if (arg.kind != ProcParamKind.VALUE && arg.kind != ProcParamKind.MEDIATOR) {
+    if (arg.kind != ProcParamKind.VALUE) {
         return verify_struct_error(line, "invalid call argument kind");
     }
-    if (arg.kind == ProcParamKind.VALUE && !verify_value_index(arg.value)) {
-        return verify_struct_error(line, "invalid call argument value");
-    }
-    if (arg.kind == ProcParamKind.MEDIATOR && arg.value != -1) {
+    if (!verify_value_index(arg.value) || values[arg.value].kind != ValueKind.RUNTIME ||
+            arg.med != -1) {
         return verify_struct_error(line, "invalid call argument value");
     }
     return true;
@@ -283,13 +308,20 @@ fn bool verify_call_argument(CallArg arg, int line) {
 
 fn bool verify_call_signature(Instr ins) {
     Proc callee = procs[ins.x];
+    if (ins.func > 0 && ins.x == ins.func - 1 || callee.line >= ins.line) {
+        return verify_struct_error(ins.line, "invalid call procedure reference");
+    }
     if (ins.c != callee.param_count) {
         return verify_struct_error(ins.line, "invalid call argument count");
     }
     for (int i = 0; i < ins.c; i++) {
         ProcParam formal = proc_params[(sz)(callee.first_param + i)];
-        if (call_args[ins.b + i].kind != formal.kind) {
+        CallArg actual = call_args[ins.b + i];
+        if (actual.kind != formal.kind) {
             return verify_struct_error(ins.line, "invalid call argument signature");
+        }
+        if (values[actual.value].block != ins.block) {
+            return verify_struct_error(ins.line, "invalid call argument value");
         }
     }
     if (!callee.returns_value && ins.a != -1) {
@@ -307,7 +339,8 @@ fn bool verify_return_signature(Instr ins) {
     if (returns_value != (ins.a >= 0)) {
         return verify_struct_error(ins.line, "invalid return arity");
     }
-    if (ins.a >= 0 && values[ins.a].kind != ValueKind.RUNTIME) {
+    if (ins.a >= 0 && (values[ins.a].kind != ValueKind.RUNTIME ||
+            values[ins.a].block != ins.block)) {
         return verify_struct_error(ins.line, "invalid return value");
     }
     return true;
@@ -565,7 +598,9 @@ fn bool verify_record_definitions(int region) {
         for (int j = 0; j < verify_value_scan.touched_count; j++) {
             int value = verify_value_scan.touched[j];
             if (!verify_value_scan.writes[value]) continue;
-            if (verify_definition[value] >= 0 && verify_definition[value] != (int)i) {
+            bool formal_redefinition = verify_entry_formal(value, region);
+            if (formal_redefinition ||
+                    verify_definition[value] >= 0 && verify_definition[value] != (int)i) {
                 return verify_struct_error(ins.line, "runtime value has multiple RZIR definitions");
             }
             verify_definition[value] = (int)i;

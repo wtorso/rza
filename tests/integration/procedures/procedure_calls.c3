@@ -170,6 +170,37 @@ fn int? check_return_diagnostics() {
         3, "STRUCT", "bad operands for ret");
 }
 
+fn int? check_direct_procedure_diagnostics() {
+    String recursive = "proc recur():\n    call recur()\n    ret\nret\n";
+    if (expect_invalid("direct-recursion.rza", recursive, 2, "STRUCT",
+            "recursive call of recur (frame_reset frees the live arena)")! != 0) return 1;
+    String forward = "call later\nproc later:\n    ret\nret\n";
+    return expect_invalid("forward-procedure.rza", forward, 1, "STRUCT",
+        "call of unknown procedure later");
+}
+
+fn int? check_call_cfg_diagnostics() {
+    String actual = "proc id(a):\n    ret a\nmov flag, 0\nbrnz flag, defined\n"
+        "jmp join\ndefined:\n    mov actual, 42\njoin:\n"
+        "call id(actual)\nret\n";
+    if (expect_invalid("branch-call-actual.rza", actual, 9, "SCOPE",
+            "value actual is not defined on every path (definition at line 7)")! != 0) {
+        return 1;
+    }
+    String result = "proc answer():\n    mov value, 42\n    ret value\n"
+        "mov flag, 0\nbrnz flag, defined\njmp join\ndefined:\n"
+        "    call result, answer()\njoin:\nprint result\nret\n";
+    if (expect_invalid("branch-call-result.rza", result, 10, "SCOPE",
+            "value result is not defined on every path (definition at line 8)")! != 0) {
+        return 1;
+    }
+    String returned = "proc choose():\n    mov flag, 0\n    brnz flag, defined\n"
+        "    jmp join\ndefined:\n    mov result, 42\njoin:\n    ret result\n"
+        "call choose\nret\n";
+    return expect_invalid("branch-return-source.rza", returned, 8, "SCOPE",
+        "value result is not defined on every path (definition at line 6)");
+}
+
 fn int value_artifact_offset(String text, String needle) {
     sz? found = text.index_of(needle);
     if (catch found) return -1;
@@ -227,6 +258,8 @@ fn int? procedure_calls_run() {
     if (check_header_diagnostics()! != 0) return 1;
     if (check_call_diagnostics()! != 0) return 1;
     if (check_return_diagnostics()! != 0) return 1;
+    if (check_direct_procedure_diagnostics()! != 0) return 1;
+    if (check_call_cfg_diagnostics()! != 0) return 1;
     if (check_value_artifacts()! != 0) return 1;
     io::printn("PROCEDURE_CALLS OK");
     return 0;

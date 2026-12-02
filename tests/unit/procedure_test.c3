@@ -193,3 +193,158 @@ fn void verifier_rejects_invalid_return_value_reference() @test {
     expect_procedure_struct_error("invalid return value");
     free_checker();
 }
+
+fn void prepare_value_call() {
+    prepare_checker("proc id(a):\nret a\nmov input, 7\ncall result, id(input)\n"
+        "print result\nret\n");
+}
+
+fn void verifier_rejects_duplicate_formal_names_with_distinct_values() @test {
+    prepare_checker("proc p(a, b):\nadd sum, a, b\nret sum\n"
+        "mov input, 1\ncall result, p(input, input)\nret\n");
+    proc_params[1].name = proc_params[0].name;
+    expect_procedure_struct_error("invalid procedure parameter scope");
+    free_checker();
+}
+
+fn void verifier_rejects_unattached_procedure_parameters() @test {
+    prepare_value_call();
+    ValueId extra = new_procedure_test_value(procs[0].block, "extra");
+    proc_params.push(make_procedure_value_param("extra", extra));
+    expect_procedure_struct_error("invalid procedure parameter range");
+    free_checker();
+}
+
+fn void verifier_rejects_reserved_value_formal_metadata() @test {
+    prepare_value_call();
+    proc_params[0].med = 0;
+    expect_procedure_struct_error("invalid procedure parameter metadata");
+    free_checker();
+}
+
+fn void verifier_rejects_mediator_formals_in_ir_b1() @test {
+    prepare_checker("proc id(a):\nret a\nret\n");
+    proc_params[0].kind = ProcParamKind.MEDIATOR;
+    proc_params[0].value = -1;
+    expect_procedure_struct_error("invalid procedure parameter kind");
+    free_checker();
+}
+
+fn void verifier_rejects_non_runtime_call_actuals() @test {
+    prepare_checker("comptime C:i64 = 1\nproc id(a):\nret a\n"
+        "mov input, 7\ncall result, id(input)\nret\n");
+    call_args[0].value = value_find("C", 0);
+    expect_procedure_struct_error("invalid call argument value");
+    free_checker();
+}
+
+fn void verifier_rejects_cross_scope_call_actuals() @test {
+    prepare_value_call();
+    call_args[0].value = proc_params[0].value;
+    expect_procedure_struct_error("invalid call argument value");
+    free_checker();
+}
+
+fn void verifier_rejects_reserved_call_argument_metadata() @test {
+    prepare_value_call();
+    call_args[0].med = 1;
+    expect_procedure_struct_error("invalid call argument value");
+    free_checker();
+}
+
+fn void verifier_rejects_mediator_actuals_in_ir_b1() @test {
+    prepare_value_call();
+    call_args[0].kind = ProcParamKind.MEDIATOR;
+    call_args[0].value = -1;
+    expect_procedure_struct_error("invalid call argument kind");
+    free_checker();
+}
+
+fn void verifier_rejects_cross_scope_return_values() @test {
+    prepare_value_call();
+    instrs[0].a = value_find("input", 0);
+    expect_procedure_struct_error("invalid return value");
+    free_checker();
+}
+
+fn void verifier_rejects_direct_recursion_in_rzir() @test {
+    prepare_checker("proc first:\nret\nproc second:\ncall first\nret\ncall second\nret\n");
+    instrs[1].x = 1;
+    expect_procedure_struct_error("invalid call procedure reference");
+    free_checker();
+}
+
+fn void verifier_rejects_forward_procedure_references_in_rzir() @test {
+    prepare_value_call();
+    procs[0].line = instrs[2].line;
+    expect_procedure_struct_error("invalid call procedure reference");
+    free_checker();
+}
+
+fn void verifier_rejects_out_of_range_procedure_references() @test {
+    prepare_value_call();
+    instrs[2].x = (int)procs.len();
+    expect_procedure_struct_error("invalid RZIR instruction index");
+    free_checker();
+}
+
+fn void verifier_rejects_wrong_call_argument_count() @test {
+    prepare_checker("proc p(a, b):\nadd sum, a, b\nret sum\n"
+        "mov input, 1\ncall result, p(input, input)\nret\n");
+    instrs[3].c = 1;
+    expect_procedure_struct_error("invalid call argument count");
+    free_checker();
+}
+
+fn void verifier_rejects_out_of_range_call_result() @test {
+    prepare_value_call();
+    instrs[2].a = (int)values.len();
+    expect_procedure_struct_error("invalid call result value");
+    free_checker();
+}
+
+fn void verifier_rejects_missing_value_return() @test {
+    prepare_value_call();
+    instrs[0].a = -1;
+    expect_procedure_struct_error("invalid return arity");
+    free_checker();
+}
+
+fn void verifier_rejects_unexpected_value_return() @test {
+    prepare_value_call();
+    procs[0].returns_value = false;
+    instrs[0].a = -1;
+    expect_procedure_struct_error("invalid call result arity");
+    free_checker();
+}
+
+fn void verifier_rejects_value_return_from_void_rzir() @test {
+    prepare_checker("proc p:\nmov local, 1\nret\ncall p\nret\n");
+    instrs[1].a = value_find("local", procs[0].block);
+    expect_procedure_struct_error("invalid return arity");
+    free_checker();
+}
+
+fn void verifier_rejects_call_result_redefining_a_formal() @test {
+    prepare_checker("proc answer():\nmov value, 1\nret value\n"
+        "proc id(a):\ncall result, answer()\nret a\n"
+        "mov input, 2\ncall output, id(input)\nret\n");
+    instrs[2].a = proc_params[procs[1].first_param].value;
+    expect_procedure_struct_error("runtime value has multiple RZIR definitions");
+    free_checker();
+}
+
+fn void verifier_rejects_missing_terminal_return_in_rzir() @test {
+    prepare_value_call();
+    instrs[0].op = Op.MOV;
+    expect_procedure_struct_error("invalid procedure return metadata");
+    free_checker();
+}
+
+fn void verifier_rejects_multiple_terminal_returns_in_rzir() @test {
+    prepare_checker("proc p:\nmov local, 1\nprint local\nret\ncall p\nret\n");
+    instrs[1].op = Op.RET;
+    instrs[1].a = -1;
+    expect_procedure_struct_error("invalid procedure return metadata");
+    free_checker();
+}

@@ -66,6 +66,63 @@ fn void conditional_mediator_construction_remains_a_runtime_rule() @test {
     free_checker();
 }
 
+fn void first_instruction_formal_use_is_an_entry_definition() @test {
+    prepare_checker("proc id(a):\nret a\nmov input, 42\ncall result, id(input)\n"
+        "print result\nret\n");
+    assert(verify_definition[proc_params[0].value] == -1);
+    assert(verify_param_entry[proc_params[0].value] == 1);
+    free_checker();
+}
+
+fn void async_capture_of_a_formal_is_an_entry_read() @test {
+    prepare_checker("res x, field, 8\nmed x_m, x, field\n"
+        "proc capture(a):\nacasc c: x_m -> out\nprint a\nendc\nret\n"
+        "mov input, 42\ncall capture(input)\nawait done\nret\n");
+    assert(verify_param_entry[proc_params[0].value] == 1);
+    free_checker();
+}
+
+fn void branch_only_call_actual_requires_definition_on_every_path() @test {
+    expect_value_cfg_error("proc id(a):\nret a\nmov flag, 0\nbrnz flag, defined\n"
+        "jmp join\ndefined:\nmov actual, 42\njoin:\ncall id(actual)\nret\n",
+        9, "actual", 7);
+}
+
+fn void branch_only_call_result_requires_definition_on_every_path() @test {
+    expect_value_cfg_error("proc answer():\nmov value, 42\nret value\n"
+        "mov flag, 0\nbrnz flag, defined\njmp join\ndefined:\n"
+        "call result, answer()\njoin:\nprint result\nret\n",
+        10, "result", 8);
+}
+
+fn void branch_only_return_source_requires_definition_on_every_path() @test {
+    expect_value_cfg_error("proc choose():\nmov flag, 0\nbrnz flag, defined\n"
+        "jmp join\ndefined:\nmov result, 42\njoin:\nret result\ncall choose\nret\n",
+        8, "result", 6);
+}
+
+fn void call_results_dominate_through_joins_cycles_and_repeated_calls() @test {
+    prepare_checker("proc id(a):\nret a\nmov flag, 0\nmov left, 1\nmov right, 2\n"
+        "brnz flag, join(right)\njmp join(left)\njoin(actual):\n"
+        "call next, id(actual)\nprint next\nbrnz next, join(next)\n"
+        "call last, id(next)\nprint last\nret\n");
+    free_checker();
+}
+
+fn void call_result_use_before_its_definition_is_rejected() @test {
+    prepare_checker("proc id(a):\nret a\nmov input, 7\ncall result, id(input)\n"
+        "print result\nret\n");
+    Instr call = instrs[2];
+    instrs[2] = instrs[3];
+    instrs[3] = call;
+    verify_model();
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 5 && lsp_diags[0].rule == "SCOPE");
+    assert(lsp_diags[0].msg ==
+        "value result is not defined on every path (definition at line 4)");
+    free_checker();
+}
+
 fn void verifier_rejects_invalid_cell_home() @test {
     prepare_checker("cav main, field\nres x, main, 8\nret\n");
     cells[0].home = (int)frames.len();

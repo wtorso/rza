@@ -3,7 +3,8 @@ module rez3asm;
 import std::collections::list;
 import rza_tests;
 
-fn void expect_emitted_execution(String source, String expected, String required) {
+fn void expect_emitted_execution(String source, String expected, String required,
+        String forbidden) {
     prepare_checker(source);
     String code = emit();
     rza_tests::temp_root = "";
@@ -20,6 +21,7 @@ fn void expect_emitted_execution(String source, String expected, String required
     }
     assert(compiled.status == 0 && compiled.stderr_text.len == 0);
     assert(code.contains(required));
+    if (forbidden.len > 0) assert(!code.contains(forbidden));
     rza_tests::ProcessResult runtime = rza_tests::run_simple({ executable })!!;
     assert(runtime.status == 0 && runtime.stderr_text.len == 0);
     assert(rza_tests::normalize_lines(runtime.stdout_text) ==
@@ -30,12 +32,12 @@ fn void expect_emitted_execution(String source, String expected, String required
 fn void immediate_i64_store_compiles_and_runs() @test {
     expect_emitted_execution("res raw, field, 8\nmed raw_m, raw, field\n"
         "store [raw_m + 0], 0\nload result, [raw_m + 0]\nprint result\nret\n",
-        "0\n", "int64_t value = 0LL;");
+        "0\n", "int64_t value = 0LL;", "");
 }
 
 fn void u64_left_literal_uses_defined_conversion() @test {
     expect_emitted_execution("add.u64 result, 0xffffffffffffffff, 0\nprint result\nret\n",
-        "-1\n", "rez_u64_from_bits(0xffffffffffffffffULL)");
+        "-1\n", "rez_u64_from_bits(0xffffffffffffffffULL)", "");
 }
 
 fn void float_left_immediate_emits_constant_operands() @test {
@@ -128,4 +130,10 @@ fn void async_capture_is_bounded_to_outer_runtime_reads() @test {
     assert(code.contains("(void)v4;"));
     assert(!code.contains("regs[16]"));
     free_checker();
+}
+
+fn void unused_formal_compiles_without_a_shadow_local() @test {
+    expect_emitted_execution("proc identity(a, unused):\nret a\n"
+        "mov input, 42\ncall result, identity(input, input)\nprint result\nret\n",
+        "42\n", "(void)v1;", "int64_t v1 = 0;");
 }
