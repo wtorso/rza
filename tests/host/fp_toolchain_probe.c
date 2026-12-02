@@ -17,7 +17,7 @@
 #endif
 #endif
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
 #pragma float_control(precise, on)
 #pragma float_control(except, off)
 #pragma fenv_access(off)

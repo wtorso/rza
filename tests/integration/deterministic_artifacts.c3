@@ -859,6 +859,7 @@ fn bool float_pragmas_before_runtime(String text) {
     String[] markers = {
         "#include <float.h>", "#pragma clang fp reassociate(off)",
         "#pragma GCC optimize (\"fp-contract=off\")", "#pragma float_control(precise, on)",
+        "#if defined(_MSC_VER) && !defined(__clang__)",
     };
     foreach (marker : markers) {
         sz? position = text.index_of(marker);

@@ -18,7 +18,7 @@ fn void emit_float_pragmas(Output* out) {
     out.append_string("#pragma STDC FP_CONTRACT OFF\n");
     out.append_string("#elif defined(__GNUC__)\n");
     out.append_string("#pragma GCC optimize (\"fp-contract=off\")\n#endif\n");
-    out.append_string("#if defined(_MSC_VER)\n");
+    out.append_string("#if defined(_MSC_VER) && !defined(__clang__)\n");
     out.append_string("#pragma float_control(precise, on)\n");
     out.append_string("#pragma float_control(except, off)\n");
     out.append_string("#pragma fenv_access(off)\n#pragma fp_contract(off)\n#endif\n\n");
