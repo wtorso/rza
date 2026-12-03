@@ -298,7 +298,7 @@ jobs:
       matrix:
         include:
           - group: core
-            expected: "344"
+            expected: "347"
           - group: execution
             expected: "2"
           - group: integers
@@ -457,7 +457,7 @@ jobs:
       matrix:
         include:
           - group: core
-            expected: "347"
+            expected: "348"
           - group: execution
             expected: "2"
           - group: integers

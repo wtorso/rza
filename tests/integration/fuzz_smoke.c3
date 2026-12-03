@@ -211,12 +211,19 @@ fn String generated_value_cfg(int count) {
 }
 
 fn String generated_proc_chain(int count) {
-    DString text = dstring::temp("proc p0:\nret\n");
+    DString text = dstring::temp("proc p0(value):\nadd result, value, 1\nret result\n");
     for (int i = 1; i < count; i++) {
-        text.appendf("proc p%d:\ncall p%d\nret\n", i, i - 1);
+        text.appendf("proc p%d(value):\ncall forwarded, p%d(value)\n", i, i - 1);
+        text.append("add result, forwarded, 1\nret result\n");
     }
-    text.appendf("call p%d\nret\n", count - 1);
+    text.appendf("mov input, 0\ncall answer, p%d(input)\nprint answer\nret\n", count - 1);
     return text.str_view();
+}
+
+fn String generated_proc_chain_expected(int count) {
+    long result = 0;
+    for (int i = 0; i < count; i++) result++;
+    return string::tformat("%d", result);
 }
 
 fn String generated_storage_views(int count) {
@@ -252,7 +259,8 @@ fn String generated_cfg_bypass(int count) {
 
 fn int? run_generated_cases() {
     if (check_generated_execution(generated_value_cfg(512), "")! != 0) return 1;
-    if (check_generated_execution(generated_proc_chain(96), "")! != 0) return 1;
+    if (check_generated_execution(generated_proc_chain(96),
+            generated_proc_chain_expected(96))! != 0) return 1;
     if (check_generated_execution(generated_storage_views(40), "")! != 0) return 1;
     if (check_generated_execution(generated_async_reuse(), "40\n40\n40\n40\n")! != 0) {
         return 1;

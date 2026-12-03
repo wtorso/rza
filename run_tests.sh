@@ -88,6 +88,8 @@ build_test_runner() {
             tests/integration/contracts/contract_model.c3 \
             tests/integration/contracts/contract_fuzz.c3 \
             tests/integration/procedures/procedure_calls.c3 \
+            tests/integration/procedures/procedure_call_model.c3 \
+            tests/integration/procedures/procedure_call_fuzz.c3 \
             tests/integration/lsp/lsp_smoke.c3 \
             tests/integration/lsp/lsp_navigation_smoke.c3 \
             tests/integration/lsp/lsp_completion_smoke.c3 \
@@ -420,6 +422,13 @@ run_procedure_calls() {
         echo "HOST_ONLY procedure_calls value call integration"
     else
         run_c3 procedure_calls procedure-calls
+    fi
+}
+run_procedure_fuzz() {
+    if [ -n "${RZA_TARGET_ARCH:-}" ]; then
+        echo "HOST_ONLY procedure_fuzz independent value call model"
+    else
+        run_c3 procedure_fuzz procedure-fuzz
     fi
 }
 run_deterministic_artifacts() {
@@ -1339,6 +1348,7 @@ if [ "$TEST_GROUP" = all ] || [ "$TEST_GROUP" = core ]; then
     run_proc_contracts
     run_contract_fuzz
     run_procedure_calls
+    run_procedure_fuzz
     run_deterministic_artifacts
     run_tiny_budgets
     run_fuzz
@@ -1350,7 +1360,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=355
+EXPECTED_PASS=356
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1360,7 +1370,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=354; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=355; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;
