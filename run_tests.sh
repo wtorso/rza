@@ -505,6 +505,7 @@ write_corpus_fake() {
             printf '%s\n' 'exit 0' >>"$path"
             ;;
         flip) printf '%s\n' 'exit 1' >>"$path" ;;
+        no-output) printf '%s\n' 'exit 0' >>"$path" ;;
         tool) printf '%s\n' 'exit 2' >>"$path" ;;
         *) return 2 ;;
     esac
@@ -560,6 +561,12 @@ run_corpus_compare_cases() {
         'status_mismatches=0 byte_mismatches=0 tool_errors=2' || return
     check_corpus_case empty 1 "$root/empty" "$root/clean-compiler" \
         'FATAL: empty baseline corpus' || return
+    if ! write_corpus_fake "$root/base-compiler" no-output; then
+        bad corpus_compare "mixed fake compiler setup failed"
+        return
+    fi
+    check_corpus_case mixed 1 "$root/base" "$root/flip-compiler" \
+        'status_mismatches=2 byte_mismatches=0 tool_errors=2' || return
     ok corpus_compare
 }
 

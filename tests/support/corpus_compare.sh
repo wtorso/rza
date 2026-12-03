@@ -62,19 +62,21 @@ compare_source() {
     else
         rejected=$((rejected + 1))
     fi
+    local output_error=0
+    if [ "$base_status" -eq 0 ] && [ ! -f "$base.c" ]; then output_error=1; fi
+    if [ "$current_status" -eq 0 ] && [ ! -f "$current.c" ]; then output_error=1; fi
+    if [ "$output_error" -ne 0 ]; then
+        tool_errors=$((tool_errors + 1))
+        printf 'TOOL_ERROR %s %s accepted without C output\n' \
+            "$mode" "$source" >&2
+    fi
     if [ "$base_status" -ne "$current_status" ]; then
         status_mismatches=$((status_mismatches + 1))
         printf 'STATUS_MISMATCH %s %s base=%d current=%d\n' \
             "$mode" "$source" "$base_status" "$current_status" >&2
         return
     fi
-    if [ "$base_status" -ne 0 ]; then return; fi
-    if [ ! -f "$base.c" ] || [ ! -f "$current.c" ]; then
-        tool_errors=$((tool_errors + 1))
-        printf 'TOOL_ERROR %s %s accepted without C output\n' \
-            "$mode" "$source" >&2
-        return
-    fi
+    if [ "$base_status" -ne 0 ] || [ "$output_error" -ne 0 ]; then return; fi
     cmp --silent "$base.c" "$current.c"
     local cmp_status=$?
     if [ "$cmp_status" -eq 0 ]; then
