@@ -490,6 +490,79 @@ run_async_mutants() {
     ok async_generation_exhaustion
 }
 
+write_corpus_fake() {
+    local path=$1 behavior=$2
+    printf '%s\n' '#!/usr/bin/env bash' 'out=' \
+        'while [ "$#" -gt 0 ]; do' \
+        '    if [ "$1" = -o ]; then out=$2; shift 2; else shift; fi' \
+        'done' >"$path" || return
+    case "$behavior" in
+        clean|append)
+            printf '%s\n' 'printf "int corpus;\\n" >"$out"' >>"$path"
+            if [ "$behavior" = append ]; then
+                printf '%s\n' 'printf "/* mismatch */\\n" >>"$out"' >>"$path"
+            fi
+            printf '%s\n' 'exit 0' >>"$path"
+            ;;
+        flip) printf '%s\n' 'exit 1' >>"$path" ;;
+        tool) printf '%s\n' 'exit 2' >>"$path" ;;
+        *) return 2 ;;
+    esac
+    chmod +x "$path"
+}
+
+prepare_corpus_case() {
+    local root=$1
+    mkdir --parents "$root/base" "$root/current" "$root/empty" || return
+    printf 'ret\n' >"$root/base/tracked.rza"
+    printf 'ret\n' >"$root/base/untracked.rza"
+    git init --quiet "$root/base" || return
+    git init --quiet "$root/empty" || return
+    git -C "$root/base" add tracked.rza || return
+    write_corpus_fake "$root/base-compiler" clean
+}
+
+check_corpus_case() {
+    local name=$1 expected=$2 base=$3 compiler=$4 marker=$5
+    local root=$BUILD/corpus-compare log=$BUILD/corpus-compare/$name.log
+    bash tests/support/corpus_compare.sh "$base" "$root/base-compiler" \
+        "$root/current" "$compiler" "$root/work-$name" >"$log" 2>&1
+    local status=$?
+    if [ "$status" -ne "$expected" ]; then
+        bad "corpus_compare_$name" "exit $status, want $expected"
+        cat "$log"
+        return 1
+    fi
+    if ! grep --quiet --fixed-strings "$marker" "$log"; then
+        bad "corpus_compare_$name" "missing summary: $marker"
+        cat "$log"
+        return 1
+    fi
+}
+
+run_corpus_compare_cases() {
+    local root=$BUILD/corpus-compare
+    prepare_corpus_case "$root" || { bad corpus_compare "fixture setup failed"; return; }
+    if ! write_corpus_fake "$root/clean-compiler" clean ||
+            ! write_corpus_fake "$root/append-compiler" append ||
+            ! write_corpus_fake "$root/flip-compiler" flip ||
+            ! write_corpus_fake "$root/tool-compiler" tool; then
+        bad corpus_compare "fake compiler setup failed"
+        return
+    fi
+    check_corpus_case clean 0 "$root/base" "$root/clean-compiler" \
+        'all rows=2 accepted=2 rejected=0 identical=2' || return
+    check_corpus_case append 1 "$root/base" "$root/append-compiler" \
+        'byte_mismatches=2 tool_errors=0' || return
+    check_corpus_case flip 1 "$root/base" "$root/flip-compiler" \
+        'status_mismatches=2 byte_mismatches=0' || return
+    check_corpus_case tool 1 "$root/base" "$root/tool-compiler" \
+        'status_mismatches=0 byte_mismatches=0 tool_errors=2' || return
+    check_corpus_case empty 1 "$root/empty" "$root/clean-compiler" \
+        'FATAL: empty baseline corpus' || return
+    ok corpus_compare
+}
+
 run_float_async_guard_mutation() {
     local base="$BUILD/float-async-mutant"
     mkdir --parents "$base"
@@ -574,7 +647,7 @@ run_lib() {
         HARNESS="tests/fixtures/library/lib_harness.c"
     fi
     local -a sources=("$BUILD/$t.lib.c")
-    if [ "$t" = lib_async_fault ]; then
+    if [ "$t" = lib_async_fault ] || [ "$t" = lib_value ]; then
         sources=(-DGENERATED_RZA=\"$BUILD/$t.lib.c\")
     fi
     if ! rza_cc "${sources[@]}" "$HARNESS" \
@@ -1215,6 +1288,7 @@ DIR=tests/fixtures/ownership \
 run_lib lib_hello
 run_lib lib_typed
 run_lib lib_result
+run_lib lib_value
 run_lib lib_boot_fault
 run_lib lib_sync_fault
 run_lib lib_view_reconstruct
@@ -1227,6 +1301,7 @@ run_lib lib_async
 run_lib lib_async_boot
 run_lib lib_async_fault
 run_async_mutants
+run_corpus_compare_cases
 run_cli_contract
 run_lsp_smoke
 fi
@@ -1268,7 +1343,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=353
+EXPECTED_PASS=355
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1278,7 +1353,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=352; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=354; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

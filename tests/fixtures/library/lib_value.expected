@@ -1,0 +1,9 @@
+add 0 42
+discard 0 -202
+alias 0 42
+fault 3 25 -303 0 -8 -9 0 0
+retry 0 42
+drain 3 15 -505 1 11 -19 0 0
+drain-retry 0 42
+reentry 12 2 2
+abi 5 56

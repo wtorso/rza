@@ -338,6 +338,33 @@ fn int? check_self_move_artifact() {
     return 0;
 }
 
+fn int? check_value_library_artifact() {
+    String library = emit_lib_artifact("tests/fixtures/library/lib_value.rza",
+        temp_path("value-library.c"))!;
+    String add = artifact_function(library,
+        "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result) {");
+    int decay = value_artifact_offset(add, "rez_decay(&f_P_add);");
+    int publish = value_artifact_offset(add, "*rza_result = rza_host_result;");
+    int fault_label = value_artifact_offset(add, "rza_fault:\n");
+    bool staged = add.contains("int64_t rza_host_result;") &&
+        add.contains("(void)p_add(v0, v1, &rza_host_result);");
+    bool add_safe = decay >= 0 && decay < publish && fault_label >= 0 &&
+        !add[(sz)fault_label..].contains("*rza_result =");
+    if (!expect(staged && add_safe,
+            "value host stages and publishes only after cleanup")) return 1;
+    String fail = artifact_function(library,
+        "static bool p_fail(int64_t v3, int64_t *rza_result) {");
+    fault_label = value_artifact_offset(fail, "rza_fault:\n");
+    bool fail_safe = fail.len > 0 && fault_label >= 0 &&
+        !fail[(sz)fault_label..].contains("*rza_result =");
+    if (!expect(fail_safe, "value fault path never publishes its result")) return 1;
+    String legacy = emit_lib_artifact("tests/fixtures/library/lib_hello.rza",
+        temp_path("value-legacy-library.c"))!;
+    if (!expect(legacy.contains("RzaResult rza_greet(void)"),
+            "existing zero-parameter export remains unchanged")) return 1;
+    return 0;
+}
+
 fn int artifacts_main() {
     defer (void)cleanup_temp_dir();
     int? status = artifacts_run();
@@ -359,6 +386,7 @@ fn int? artifacts_run() {
     if (check_fault_helper_artifact()! != 0) return 1;
     if (check_frame_free_artifact()! != 0) return 1;
     if (check_self_move_artifact()! != 0) return 1;
+    if (check_value_library_artifact()! != 0) return 1;
     if (check_numeric8_artifact()! != 0) return 1;
     if (check_numeric16_artifact()! != 0) return 1;
     if (check_numeric32_artifact()! != 0) return 1;

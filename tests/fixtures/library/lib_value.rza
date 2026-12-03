@@ -1,0 +1,32 @@
+res state, field, 24
+med state_m, state, field
+proc add(a, b):
+    add sum, a, b
+    ret sum
+proc fail(a):
+    store [state_m + 0], a
+    acasc completed: state_m -> completed_out
+        mov completed_value, 11
+        store [state_m + 8], completed_value
+    endc
+    med completed_out_m, completed_out, field
+    acasc failing: state_m -> failing_out
+        mov maximum, 9223372036854775807
+        cadd overflow, maximum, 1
+    endc
+    med failing_out_m, failing_out, field
+    acasc cancelled: state_m -> cancelled_out
+        mov cancelled_value, 99
+        store [state_m + 16], cancelled_value
+    endc
+    med cancelled_out_m, cancelled_out, field
+    brnz a, drain()
+    mov immediate_max, 9223372036854775807
+    cadd immediate_overflow, immediate_max, 1
+    jmp done(immediate_overflow)
+drain():
+    mov answer, 42
+    jmp done(answer)
+done(result):
+    ret result
+ret
