@@ -324,7 +324,34 @@ fn int nav_word_column(String line, String name, int start) {
 	return -1;
 }
 
+fn int nav_call_argument(NavPosition* pos, bool want_formal) {
+	String line  = nav_line(pos);
+	int relative = pos.word_start - pos.line_start;
+	sz? opening  = line.index_of_char('(');
+	if (catch opening) return -1;
+	if ((sz)relative <= opening) return -1;
+	int argument = 0;
+	for (sz i = opening + 1; i < (sz)relative; i++) {
+		if (line[i] == ')') return -1;
+		if (line[i] == ',') argument++;
+	}
+	for (int i = 0; i < (int)instrs.len(); i++) {
+		Instr ins = instrs[i];
+		if (ins.op != Op.CALL || ins.line != pos.line + 1 || argument >= ins.c) continue;
+		Proc callee     = procs[ins.x];
+		ProcParam formal = proc_params[(sz)(callee.first_param + argument)];
+		CallArg actual   = call_args[ins.b + argument];
+		if (formal.kind != ProcParamKind.VALUE || actual.kind != ProcParamKind.VALUE) return -1;
+		if (values[actual.value].source_name != nav_word(pos)) return -1;
+		return want_formal ? formal.value : actual.value;
+	}
+	return -1;
+}
+
 fn int nav_value_model_line(int id) {
+	for (int i = 0; i < (int)proc_params.len(); i++) {
+		if (proc_params[i].value == id) return proc_params[i].line;
+	}
 	for (int i = 0; i < (int)block_params.len(); i++) {
 		if (block_params[i].value == id) return block_params[i].line;
 	}
@@ -332,7 +359,8 @@ fn int nav_value_model_line(int id) {
 		Instr ins = instrs[i];
 		if (ins.a != id) continue;
 		bool destination = ins.op == Op.LOAD || ins.op == Op.MOV || ins.op == Op.ALU3 ||
-			ins.op == Op.ALU1 || ins.op == Op.CVT || ins.op == Op.BITCAST || ins.op == Op.AWAIT;
+			ins.op == Op.ALU1 || ins.op == Op.CVT || ins.op == Op.BITCAST ||
+			ins.op == Op.AWAIT || ins.op == Op.CALL;
 		if (destination) return ins.line;
 	}
 	return 0;
@@ -364,6 +392,9 @@ fn int nav_comptime_definition(NavPosition* pos, int id, int* column) {
 }
 
 fn int nav_value_definition_column(String line, int id) {
+	for (int i = 0; i < (int)proc_params.len(); i++) {
+		if (proc_params[i].value == id) return proc_params[i].name_column;
+	}
 	int start = 0;
 	if (block_value_is_param(id)) {
 		sz? open = line.index_of_char('(');
@@ -392,6 +423,23 @@ fn NavSymbol nav_value_symbol(NavPosition* pos, int id) {
 	return { .kind = NavKind.VALUE, .index = id, .aux = column, .line = line };
 }
 
+fn int nav_signature_value(NavPosition* pos) {
+	String word = nav_word(pos);
+	int column  = pos.word_start - pos.line_start;
+	for (int i = 0; i < (int)proc_params.len(); i++) {
+		ProcParam param = proc_params[i];
+		if (param.kind == ProcParamKind.VALUE && param.line == pos.line + 1 &&
+				param.name_column == column && param.name == word) return param.value;
+	}
+	for (int i = 0; i < (int)instrs.len(); i++) {
+		Instr ins = instrs[i];
+		if (ins.op != Op.CALL || ins.line != pos.line + 1 || ins.a < 0) continue;
+		if (values[ins.a].source_name == word &&
+				nav_value_definition_column(nav_line(pos), ins.a) == column) return ins.a;
+	}
+	return nav_call_argument(pos, true);
+}
+
 fn NavSymbol nav_resolve_value(NavPosition* pos) {
 	String word = nav_word(pos);
 	if (word.len == 0) return { };
@@ -412,6 +460,8 @@ fn NavSymbol nav_resolve(NavPosition* pos) {
 	if (completion_field_access(pos)) return { };
 	String word = nav_word(pos);
 	if (word.len == 0) return { };
+	int signature = nav_signature_value(pos);
+	if (signature >= 0) return nav_value_symbol(pos, signature);
 	CompletionContext context = nav_declaration_context(pos);
 	if (context == CompletionContext.VALUE_RUNTIME || context == CompletionContext.VALUE_CONSTANT ||
 			context == CompletionContext.VALUE_NUMERIC || context == CompletionContext.NONE) {
@@ -476,6 +526,10 @@ fn String nav_value_hover(NavSymbol symbol) {
 		return out.copy_str(workmem);
 	}
 	out.appendf("%s\n```\n", name);
+	if (proc_value_param(symbol.index, value_scope(value.block)) >= 0) {
+		out.append_string("procedure parameter");
+		return out.copy_str(workmem);
+	}
 	if (block_value_is_param(symbol.index)) {
 		out.append_string("block parameter");
 		if (value.scalar_type != ScalarType.NONE) {

@@ -158,6 +158,8 @@ fn void completion_values(CompletionWriter* writer, NavPosition* pos, Completion
 		String detail = "block parameter";
 		if (value.kind == ValueKind.CONSTANT) {
 			detail = cat({ scalar_type_desc(value.scalar_type).source_name, " comptime" });
+		} else if (proc_value_param(i, value_scope(value.block)) >= 0) {
+			detail = "procedure parameter";
 		} else if (!block_value_is_param(i)) {
 			detail = cat({ scalar_type_desc(value.scalar_type).source_name, " value" });
 		}
@@ -187,8 +189,8 @@ fn bool completion_memory_value(String line, int relative) {
 	return open >= 0 && plus > open;
 }
 
-fn bool completion_block_argument(String op, String line, int relative) {
-	if (op != "jmp" && op != "brz" && op != "brnz") return false;
+fn bool completion_value_argument(String op, String line, int relative) {
+	if (op != "jmp" && op != "brz" && op != "brnz" && op != "call") return false;
 	int open = -1;
 	for (int i = 0; i < relative; i++) {
 		if (line[i] == '(') open = i;
@@ -225,7 +227,7 @@ fn CompletionContext completion_context(NavPosition* pos, bool* allow_field) {
 	}
 	*allow_field = true;
 	if (completion_memory_value(line, relative)) return CompletionContext.VALUE_NUMERIC;
-	if (completion_block_argument(op, line, relative)) return CompletionContext.VALUE_RUNTIME;
+	if (completion_value_argument(op, line, relative)) return CompletionContext.VALUE_RUNTIME;
 	if (op == "comptime") {
 		for (int i = end; i < relative; i++) {
 			if (line[i] == '=') return CompletionContext.VALUE_CONSTANT;

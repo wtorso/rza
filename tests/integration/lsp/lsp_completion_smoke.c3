@@ -261,6 +261,19 @@ fn int? completion_value_kind_checks(Process* child) {
 	return status;
 }
 
+fn int? completion_procedure_value_checks(Process* child) {
+	Object* response = lsp_call_json(child, change_message(PROC_VALUE_TEXT, 65))!;
+	if (!expect(json_diagnostics(response)!.len() == 0, "procedure completion document")) {
+		return 1;
+	}
+	response = position_call(child, "textDocument/completion", 192, GOOD_URI, 8, 14)!;
+	if (!expect(completion_matches(response, { "a" }, false),
+			"procedure parameter completion label")) return 1;
+	if (!expect(completion_detail_matches(response, "a", "procedure parameter"),
+			"procedure parameter completion detail")) return 1;
+	return 0;
+}
+
 fn int? completion_checks(Process* child) {
 	if (completion_name_checks(child)! != 0) return 1;
 	if (completion_scope_checks(child)! != 0) return 1;
@@ -272,6 +285,7 @@ fn int? completion_checks(Process* child) {
 	if (completion_float_conversion_checks(child)! != 0) return 1;
 	if (completion_value_checks(child)! != 0) return 1;
 	if (completion_value_kind_checks(child)! != 0) return 1;
+	if (completion_procedure_value_checks(child)! != 0) return 1;
 	return 0;
 }
 

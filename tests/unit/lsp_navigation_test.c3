@@ -37,3 +37,19 @@ fn void test_nav_value_uses_checker_identity() @test {
 	lsp_docs[0].used = false;
 	free_checker();
 }
+
+fn void test_nav_procedure_value_model_locations() @test {
+	String source = "mov a, 40\nmov b, 2\nproc add(a, b):\n"
+		"    add sum, a, b\n    ret sum\ncall result, add(a, b)\nprint result\nret\n";
+	prepare_checker(source);
+	int formal = value_find("a", procs[0].block);
+	int result = value_find("result", 0);
+	test::eq(proc_value_param(formal, 1), 0);
+	test::eq(nav_value_model_line(formal), 3);
+	test::eq(nav_value_definition_column("proc add(a, b):", formal), 9);
+	test::eq(nav_value_model_line(result), 6);
+	test::eq(nav_value_definition_column("call result, add(a, b)", result), 5);
+	NavSymbol symbol = { .kind = NavKind.VALUE, .index = formal, .line = 3 };
+	test::eq(nav_value_hover(symbol).contains("procedure parameter"), true);
+	free_checker();
+}

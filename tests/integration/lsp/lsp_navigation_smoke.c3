@@ -194,6 +194,52 @@ fn int? navigation_value_checks(Process* child) {
 	return 0;
 }
 
+const String PROC_VALUE_TEXT = "res input, field, 8\n"
+	"res output, field, 8\n"
+	"med input_m, input, field\n"
+	"med output_m, output, field\n"
+	"mov a, 40\n"
+	"mov b, 2\n"
+	"mov next, 99\n"
+	"proc add(a, b)(input_m:ro, output_m:rw):\n"
+	"    add sum, a, b\n"
+	"    ret sum\n"
+	"proc other(a):\n"
+	"    mov result, a\n"
+	"    print result\n"
+	"    ret\n"
+	"call result, add(a, b)\n"
+	"print result\n"
+	"print a\n"
+	"ret\n";
+
+fn int? navigation_procedure_value_checks(Process* child) {
+	Object* response = lsp_call_json(child, change_message(PROC_VALUE_TEXT, 65))!;
+	if (!expect(json_diagnostics(response)!.len() == 0, "procedure value document")) return 1;
+	response = position_call(child, "textDocument/definition", 176, GOOD_URI, 8, 13)!;
+	if (!expect(location_matches(response, GOOD_URI, 7, 9, 10),
+			"formal definition from body")) return 1;
+	response = position_call(child, "textDocument/definition", 177, GOOD_URI, 14, 17)!;
+	if (!expect(location_matches(response, GOOD_URI, 7, 9, 10),
+			"formal definition from call argument")) return 1;
+	response = position_call(child, "textDocument/definition", 178, GOOD_URI, 14, 20)!;
+	if (!expect(location_matches(response, GOOD_URI, 7, 12, 13),
+			"second formal definition from call argument")) return 1;
+	response = position_call(child, "textDocument/definition", 179, GOOD_URI, 15, 6)!;
+	if (!expect(location_matches(response, GOOD_URI, 14, 5, 11),
+			"call result definition")) return 1;
+	response = position_call(child, "textDocument/hover", 180, GOOD_URI, 8, 13)!;
+	if (!expect(hover_markdown(response).contains("procedure parameter"),
+			"procedure parameter hover")) return 1;
+	response = position_call(child, "textDocument/definition", 181, GOOD_URI, 7, 15)!;
+	if (!expect(location_matches(response, GOOD_URI, 2, 4, 11),
+			"global ro mediator definition")) return 1;
+	response = position_call(child, "textDocument/definition", 182, GOOD_URI, 7, 27)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 4, 12),
+			"global rw mediator definition")) return 1;
+	return 0;
+}
+
 fn int? navigation_checks(Process* child) {
 	if (navigation_hover_definition_checks(child)! != 0) return 1;
 	if (navigation_document_switch_checks(child)! != 0) return 1;
@@ -202,6 +248,7 @@ fn int? navigation_checks(Process* child) {
 	if (navigation_hover_metadata_checks(child)! != 0) return 1;
 	if (navigation_view_checks(child)! != 0) return 1;
 	if (navigation_value_checks(child)! != 0) return 1;
+	if (navigation_procedure_value_checks(child)! != 0) return 1;
 	return 0;
 }
 

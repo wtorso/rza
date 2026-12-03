@@ -476,6 +476,35 @@ fn int? reference_value_checks(Process* child) {
 	return status;
 }
 
+fn int? reference_procedure_value_checks(Process* child) {
+	ExpectedLocation[] formal = { { 7, 9, 10 }, { 8, 13, 14 }, { 14, 17, 18 } };
+	if (set_reference_document(child, PROC_VALUE_TEXT, 70)! != 0) return 1;
+	if (expect_references(child, 550, GOOD_URI, 8, 13, true, formal,
+			"formal references include declaration, body, and call")! != 0) return 1;
+	if (expect_references(child, 551, GOOD_URI, 14, 17, true, formal,
+			"call argument resolves formal references")! != 0) return 1;
+	if (expect_references(child, 552, GOOD_URI, 15, 6, true,
+			{ { 14, 5, 11 }, { 15, 6, 12 } },
+			"call result references exclude another procedure")! != 0) return 1;
+	ExpectedLocation[] actual = { { 4, 4, 5 }, { 14, 17, 18 }, { 16, 6, 7 } };
+	if (expect_references(child, 555, GOOD_URI, 4, 4, true, actual,
+			"caller value references retain call arguments")! != 0) return 1;
+	Object* response = rename_call(child, 553, GOOD_URI, 14, 17, "next")!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 70, "next", formal),
+			"formal rename updates header, body, and call")) return 1;
+	String edited = apply_rename(PROC_VALUE_TEXT, response)!;
+	if (set_reference_document(child, edited, 71)! != 0) return 1;
+	if (set_reference_document(child, PROC_VALUE_TEXT, 72)! != 0) return 1;
+	response = rename_call(child, 556, GOOD_URI, 4, 4, "actual")!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 72, "actual", actual),
+			"caller value rename retains call arguments")) return 1;
+	edited = apply_rename(PROC_VALUE_TEXT, response)!;
+	if (set_reference_document(child, edited, 73)! != 0) return 1;
+	if (set_reference_document(child, PROC_VALUE_TEXT, 74)! != 0) return 1;
+	return expect_rename_error(child, 554, 8, 13, "sum", -32803,
+		"formal rename collision with a procedure value");
+}
+
 fn int? references_checks(Process* child) {
 	int status = 0;
 	if (reference_proc_field_checks(child)! != 0) status = 1;
@@ -486,6 +515,7 @@ fn int? references_checks(Process* child) {
 	if (response_envelope_boundary_checks(child)! != 0) status = 1;
 	if (reference_view_checks(child)! != 0) status = 1;
 	if (reference_value_checks(child)! != 0) status = 1;
+	if (reference_procedure_value_checks(child)! != 0) status = 1;
 	if (rename_checks(child)! != 0) status = 1;
 	return status;
 }
