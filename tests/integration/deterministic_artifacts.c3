@@ -774,7 +774,7 @@ fn int? run_float_fault_driver(FloatFaultCase item, String library,
     String executable = string::tformat("%s/driver.exe", directory);
     write_file(source, driver.str_view())!;
     if (header.len > 0) {
-        write_file(string::tformat("%s/rez3ext.h", directory), header)!;
+        write_file(string::tformat("%s/rez3ext.h", directory), string::tformat("%s\n", header))!;
     }
     ProcessResult compiled = compile_c(source, executable)!;
     if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
