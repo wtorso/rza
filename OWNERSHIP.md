@@ -42,8 +42,16 @@ permits no element access. Dynamic extents remain subject to runtime bounds chec
 
 ### Procedures and capabilities
 
-Procedure values are local to an invocation. Calls exchange data through cells, not value parameters
-or results. A contracted procedure lists existing global mediators as `ro` or `rw`. `ro` permits
+Procedure values are local to an invocation. A value header declares zero to 64 ordered 64-bit value
+parameters; each formal is an entry definition in the callee. Calls read existing named runtime
+actuals positionally into independent snapshots. Immediates and comptime expressions require an
+explicit `mov` first. A procedure has one terminal `ret` or `ret value`; its result source is also a
+named runtime value defined on every path. A caller may bind a value result to a fresh destination
+or discard it with an unbound call. Binding a void result is a violation, and discarding never
+skips the callee's normal return obligations.
+
+Global-access contracts are a separate suffix after the value parameter list, not mediator
+parameters. A contracted procedure lists existing global mediators as `ro` or `rw`. `ro` permits
 loads, probes, views, and cascade inputs; `rw` additionally permits stores. Unlisted access and new
 mediator declarations in a contracted procedure are violations. A local view inherits its source
 capability. A global view is a distinct contract entry. A caller must provide every capability its
@@ -185,12 +193,22 @@ do not publish OUT. Empty await succeeds with zero.
 
 ### `call` and `ret`
 
-Static rules reject unknown procedures, recursion, and every unlisted or `ro`-to-`rw` call chain.
-Each invocation starts with fresh runtime values and, when needed, a reset procedure frame. A callee
-fault propagates to its caller. Return drains required async work before closing the procedure
-frame; fault paths also close the frame and cancel queued work. Exported procedures may be called
-again after either outcome. Top-level return drains pending async work. No return rolls back
-completed writes.
+Static rules reject unknown procedures, recursion, wrong arity, non-runtime or non-dominating
+actuals, invalid result binding and return forms, and every unlisted or `ro`-to-`rw` call chain.
+Each invocation starts with fresh runtime values and, when needed, a reset procedure frame. Actuals
+are read in positional order before any callee instruction; no value argument aliases a caller
+value.
+
+A successful value return reads the result snapshot, drains the existing program-wide async FIFO,
+checks the drain result, closes the procedure frame and subtree, and only then publishes the
+snapshot to a requested caller or host destination. The queue is not per invocation, so draining
+may execute caller-enqueued work. A void return has the same drain and cleanup order without a
+snapshot or publication. Discarding a result does not bypass drain or cleanup.
+
+A callee fault preserves the first fault, publishes no result, invokes program-wide async
+cancellation, closes the frame and subtree, and propagates to the caller. It does not roll back
+completed writes or other visible effects. Exported procedures may be called again after either
+outcome. Top-level return drains pending async work and cannot return a value.
 
 ## 4. Backend obligations
 
@@ -203,6 +221,10 @@ Every backend, including the C23 reference emitter, must:
 - keep completed memory writes visible after a fault and never add transactional rollback;
 - use fixed storage after initialization and add no hidden heap allocation;
 - preserve value definitions, scopes, parallel edge copies, and async capture snapshots;
+- read value arguments positionally into independent snapshots and enforce the 64-parameter limit;
+- snapshot a result before the program-wide drain, close the frame, and publish only after success;
+- publish no result on fault and use the same program-wide cancellation without per-invocation
+  queues;
 - leave public ABI 5 and public runtime layouts unchanged.
 
 C initialization, C pointer arithmetic, optimizer behavior, and generated helper structure are not
@@ -273,3 +295,16 @@ Each entry names its required result class and current directed or independent e
 18. **Compiler budget exhaustion is deterministic — accepted at budget, `VIOLATION` above it.**
     `tests/integration/tiny_budgets.c3` and generated-style capacity cases in `fuzz_smoke.c3`;
     no assert, signal, or malformed C is an accepted exhaustion outcome.
+19. **Value arguments are positional snapshots — accepted exact result.**
+    Directed nested/repeated/discarded calls in `procedure_calls.c3`; the independent procedure
+    model derives results without production helpers.
+20. **Result publication follows snapshot, program-wide drain, cleanup, then publication.**
+    `value_async.rza`, `value_async_fault.rza`, `lib_value` host canaries, and artifact-order
+    checks; faults and drain failures leave result storage unchanged.
+21. **Call and return contract failures are static `VIOLATION`s.**
+    Directed wrong-arity, unknown/comptime actual, wrong return, missing-result, and dominance
+    cases; the independent invalid model predicts their static classes.
+22. **Generated value calls preserve composition and budgets.**
+    `procedure-fuzz` covers 64 valid and 64 invalid semantic programs plus the 64/65-parameter
+    boundary; `fuzz_smoke.c3` executes a 96-procedure value-accumulation chain. Shrink executions
+    remain diagnostic and are excluded from semantic counts.

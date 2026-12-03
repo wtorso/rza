@@ -16,8 +16,9 @@ runs the eight execution, ownership, and numeric oracles. The `execution`, `inte
 `floats` groups select two, four, and two of those oracles respectively. Individual
 `numeric8`/`numeric16`/`numeric32`/`numeric64` and `float32`/`float64` groups select one.
 The default `all` runs everything and is required for target evidence. `RZA_EXPECTED_PASS`
-optionally enforces the expected count; aggregate CI totals are 346 on Windows Zig and 347 on
-POSIX and Windows MSVC.
+optionally enforces the expected count. Core-group CI totals are 347 on Windows Zig and 348 on
+POSIX and Windows MSVC; full native `all` totals are 355 on Windows Zig and 356 on POSIX and
+Windows MSVC.
 
 ## Directory guide
 
@@ -26,7 +27,7 @@ POSIX and Windows MSVC.
 - `unit/`: C3 `@test` unit tests for the compiler model, numeric descriptors, layouts, memory
   helpers, and source-style rules.
 - `integration/`: compiler-level integration checks. It contains `lsp/`, `faults/`, `contracts/`,
-  `deterministic_artifacts.c3`, `tiny_budgets.c3`, and `fuzz_smoke.c3`.
+  `procedures/`, `deterministic_artifacts.c3`, `tiny_budgets.c3`, and `fuzz_smoke.c3`.
 - `oracles/`: independent execution and ownership models plus numeric8, numeric16, numeric32,
   numeric64, and exact-rational float32/float64 differential oracles with closed coverage masks.
 - `fixtures/`: RZA programs and their expected diagnostics or output, grouped by language area.
@@ -63,6 +64,23 @@ same basename. Do not rename a fixture merely to change its category.
    comparisons, and timing do not prove AArch64/RV64 execution.
 5. For a new differential family, add closed coverage masks, known-answer checks, and deliberate
    mismatch detection. A non-empty corpus alone is not sufficient evidence.
+
+The separate `procedure-fuzz` command contributes exactly one host-only PASS row, distinct from the
+directed `procedure-calls` command. Its test-only model executes a small three-procedure value world
+without calling production semantic helpers. The corpus contains 64 valid and 64 invalid semantic
+programs, including the dedicated 64/65-parameter boundary. Closed masks cover repeated actuals,
+unused formals, call chains, joins, discarded and bound results, wrong arity, unknown/comptime
+actuals, non-dominating values, wrong return forms, and missing results. Known-answer and
+flipped-expectation self-tests check the harness itself. A mismatch triggers shrinking of calls,
+parameters, and operations only while the original mismatch class and seed remain unchanged;
+shrink executions are diagnostics, never additional semantic tests. The generated smoke suite also
+compiles and executes a 96-procedure value-accumulation chain with an independently calculated
+result and unchanged budgets.
+
+`tests/support/corpus_compare.sh` checks both emit modes against a clean baseline. Accepted-side C
+output is validated even when the other side rejects the source, so a mixed accept-without-C/reject
+row increments both `tool_errors` and `status_mismatches` and still fails closed. Empty corpora,
+tool errors, status changes, and generated-C byte changes are failures.
 
 Target execution logs include mutation and shrink attempts, so execution counts are not semantic
 test counts. QEMU results do not imply real-hardware, big-endian, other-libc/ABI, or performance

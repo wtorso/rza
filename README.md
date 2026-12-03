@@ -233,24 +233,54 @@ jump or taken-branch arguments. Replace implicit entry to a parameterized label 
 
 ### Procedures and access contracts
 
-Named values have procedure scope. Procedure calls have no value parameters or return values;
-cells remain the exchange mechanism. Recursion is rejected.
-
-A parenthesized procedure header optionally declares mediator capabilities:
+Named values have procedure scope. Direct procedures can receive ordered 64-bit value parameters
+and return zero or one value. Calls name a previously declared procedure; recursion and indirect
+calls are rejected. The IR-B1 grammar is:
 
 ```asm
-proc convert(input_m: ro, result_m: rw):
+proc convert(delta)(input_m: ro, result_m: rw):
+    load input, [input_m + 0]
+    add converted, input, delta
+    ret converted
+
+call answer, convert(delta)
+call convert(delta)
 ```
 
-The names refer to existing global mediators and their cell layouts. `ro` permits reads,
-probes, views, and cascade inputs; `rw` also permits stores. Access through an unlisted
-mediator and new mediator declarations inside a contracted procedure are static violations.
-Local views inherit the source capability. A global view is a separate mediator: listing its
-source does not list the view. A contracted caller must expose every capability required by
-its callee and cannot escalate `ro` to `rw`, including through a call chain. Empty
-`proc pure():` contracts allow no mediator access. Legacy `proc name:` headers are unchanged.
-Contracts hold at most 64 mediators and erase completely before C generation. Access
-diagnostics name the procedure; call failures also name the direct callee.
+The first parenthesized list contains only value formals. The optional second list is the existing
+global-access contract suffix; its names refer to existing global mediators, not mediator
+parameters. A suffix with no entries is written `proc name(value)():`. With no value formals,
+`proc name:` is the uncontracted form and `proc pure():` retains its legacy meaning as an empty
+global contract. Mediator parameters are not available.
+
+A call reads existing named runtime actuals positionally into independent value snapshots before
+any callee instruction. Immediates and comptime expressions are not actuals; materialize them with
+`mov` first. Repeated actuals are allowed, and unused formals impose no result obligation. A
+procedure may have at most 64 value parameters; the 65th is a static `VIOLATION`. Wrong arity,
+unknown or non-dominating actuals, and invalid result definitions are also static violations.
+
+Each procedure has one terminal lexical `ret`. A void procedure uses `ret`; a value-returning
+procedure uses `ret value`, with one existing named runtime value defined on every path to that
+return. Immediates and comptime expressions require a named value here as well. Early or multiple
+returns and instructions after the terminal return are rejected. Result arity follows this return
+form. A caller may bind the result to a fresh destination or deliberately discard it with an unbound
+call. Binding a void procedure's result is invalid; discarding a value result does not skip the
+callee's return, drain, or cleanup.
+
+On successful value return, RZA reads the result snapshot, drains the existing program-wide async
+FIFO, checks for a drain fault, closes the procedure frame and subtree, and only then publishes the
+result to a requested destination. The queue is not per invocation. A fault publishes no result,
+cancels program-wide queued work, closes the frame, and propagates without rolling back completed
+writes. These rules also apply to discarded results.
+
+The global contract suffix retains its existing rules. `ro` permits reads, probes, views, and
+cascade inputs; `rw` also permits stores. Access through an unlisted mediator and new mediator
+declarations inside a contracted procedure are static violations. Local views inherit the source
+capability. A global view is a separate mediator: listing its source does not list the view. A
+contracted caller must expose every capability required by its callee and cannot escalate `ro` to
+`rw`, including through a call chain. Contracts hold at most 64 global mediators independently of
+the value-parameter limit and erase completely before C generation. Access diagnostics name the
+procedure; call failures also name the direct callee.
 
 ### Integer operations
 
@@ -503,7 +533,7 @@ CC="zig cc -target aarch64-linux-musl -static" \
 RZA_TARGET_ARCH=aarch64 \
 RZA_TARGET_LAUNCHER=qemu-aarch64-static \
 RZA_TARGET_LOG="$PWD/build/target-aarch64.exec.log" \
-RZA_TARGET_EXPECTED_PASS=218 \
+RZA_TARGET_EXPECTED_PASS=225 \
 bash run_tests.sh
 ```
 
@@ -512,8 +542,8 @@ Every target executable is checked centrally for ELF64, little-endian, and the r
 machine ID before QEMU execution. Missing settings or tools are an infrastructure failure,
 never a fallback to host execution.
 
-The validated target runs have `PASS=218` and 1546 logged executions on each target. The log
-includes mutation and shrink attempts, so 1546 is not a semantic test count. Coverage includes
+The validated target runs have `PASS=225` and 1552 logged executions on each target. The log
+includes mutation and shrink attempts, so 1552 is not a semantic test count. Coverage includes
 six numeric differential oracles, each with 64 valid and 64 fault programs, plus directed
 standalone, fault, contract, and async checks. C3/compiler internals, LSP, static diagnostics,
 deterministic artifacts, release/package checks, native Rust comparisons, and timing are
@@ -547,7 +577,12 @@ for its own pointers, offsets, and object lifetimes.
 `rza_boot` is single-shot and returns an `RzaResult`. Repeated boots and reentry from a
 diagnostic callback return `RZA_FAULT_ENTRY_STATE`. Exported procedures also return
 `RzaResult`; their implicit frames are closed on success and fault, so they may be called
-again. `rza_await` returns `RzaAwaitResult` with the completed count and result. Any `FAULT`
+again. Value-signature exports take source-derived `int64_t` arguments and, for a value result,
+an `int64_t *` result destination after those arguments. A null result pointer deliberately
+discards the value. A nonnull pointer must be valid writable storage; generated code publishes
+only after successful drain and cleanup and leaves it untouched on every non-OK result. Existing
+zero-parameter exports, ABI 5, and public runtime layouts are unchanged. `rza_await` returns
+`RzaAwaitResult` with the completed count and result. Any `FAULT`
 cancels queued tasks and clears their pending flags; completed writes remain, and cancelled
 OUT cells are not published.
 
