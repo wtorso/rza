@@ -252,13 +252,13 @@ jobs:
           RZA_TARGET_ARCH: ${{ matrix.arch }}
           RZA_TARGET_LAUNCHER: ${{ matrix.qemu }}
           RZA_TARGET_LOG: ${{ github.workspace }}/build/target-${{ matrix.arch }}.exec.log
-          RZA_TARGET_EXPECTED_PASS: "223"
+          RZA_TARGET_EXPECTED_PASS: "225"
         run: |
           bash tests/support/target_runner_cases.sh
           bash run_tests.sh 2>&1 | tee build/target-suite.log
           executions=$(wc -l < "$RZA_TARGET_LOG")
-          test "$executions" -eq 1551
-          printf 'TARGET %s PASS=223 EXECUTIONS=%s\n' "$RZA_TARGET_ARCH" "$executions"
+          test "$executions" -eq 1552
+          printf 'TARGET %s PASS=225 EXECUTIONS=%s\n' "$RZA_TARGET_ARCH" "$executions"
       - name: Upload failed target diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -457,7 +457,7 @@ jobs:
       matrix:
         include:
           - group: core
-            expected: "345"
+            expected: "347"
           - group: execution
             expected: "2"
           - group: integers
