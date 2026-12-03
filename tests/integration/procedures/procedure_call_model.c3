@@ -403,6 +403,8 @@ fn void procedure_emit_return(DString* source, ProcCallWorld* world, int proc) {
     }
     String result = procedure_slot_name(procedure.return_slot);
     if (procedure.join) {
+        source.append("    mov join_flag, 0\n    brnz join_flag, join_alternate\n");
+        source.appendf("    jmp joined(%s)\njoin_alternate:\n", result);
         source.appendf("    jmp joined(%s)\njoined(joined_value):\n", result);
         result = "joined_value";
     }
@@ -612,6 +614,17 @@ fn int procedure_call_model_selftest() {
             "independent nested repeated actual 5+5=10")) return 1;
     if (!expect(procedure_expected_output(&world) == "6",
             "independent top-level chain result 3+3=6")) return 1;
+    ProcCallWorld join_world = procedure_empty_world(1);
+    join_world.procs[2].returns_value = true;
+    join_world.procs[2].join = true;
+    join_world.top_bind = true;
+    String join_source = procedure_source(&join_world);
+    bool conditional = join_source.contains("    brnz join_flag, join_alternate\n");
+    bool direct = join_source.contains("    jmp joined(base)\njoin_alternate:\n");
+    bool alternate = join_source.contains(
+        "join_alternate:\n    jmp joined(base)\njoined(joined_value):\n");
+    if (!expect(conditional && direct && alternate,
+            "generated join must have two predecessors")) return 1;
     ProcCallWorld invalid = procedure_invalid_world(0);
     ProcExpectation expected = procedure_expectation(&invalid);
     if (!expect(!expected.valid && expected.mutation == ProcMutation.ARITY_FEW &&

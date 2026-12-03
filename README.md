@@ -208,11 +208,11 @@ has a program-unique `ValueId` and is `CONSTANT` or `RUNTIME`; blocks contain or
 instructions, and explicit successor edges. Label parameters are the block-input mechanism, with
 no hidden source-level phi insertion or physical-register namespace.
 
-The C23 backend emits a zero-initialized `int64_t` local for each live runtime `ValueId` and
-emits folded constants as immediates. Block arguments lower to parallel copies with bounded
-temporaries when needed. Generated async state captures only live outer runtime values in a
-compile-time-sized `values[N]` array. The C toolchain performs physical register allocation and
-spilling.
+The C23 backend emits value formals as `int64_t` C parameters. It emits a zero-initialized
+`int64_t` local for each other live runtime `ValueId` and folded constants as immediates. Block
+arguments lower to parallel copies with bounded temporaries when needed. Generated async state
+captures only live outer runtime values in a compile-time-sized `values[N]` array. The C toolchain
+performs physical register allocation and spilling.
 
 These are generated-C implementation details, not public ABI changes. `REZ3EXT_ABI` remains 5,
 public runtime layouts are unchanged, and generated async-state layouts remain internal. Fixed
