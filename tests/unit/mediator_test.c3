@@ -137,6 +137,30 @@ fn void formal_memory_access_and_probe_use_symbolic_layout() @test {
 	free_checker();
 }
 
+fn void dynamic_typed_access_offsets_accept_concrete_and_symbolic() @test {
+	prepare_checker("layout Entry: value:i64\nres entries, field, Entry[2]\n"
+		"med entries_m, entries, field\nproc generic(index, med input_m:rw:Entry):\n"
+		"load result, [input_m + index].value\nret result\nmov index, 1\n"
+		"call answer, generic(index, entries_m)\n"
+		"load concrete, [entries_m + index].value\nret\n");
+	bool concrete = false;
+	bool symbolic = false;
+	for (sz i = 0; i < instrs.len(); i++) {
+		Instr* ins = &instrs[i];
+		if (ins.op != Op.LOAD || ins.c < 0 || ins.y < 0) continue;
+		DString offset = dstring::temp();
+		append_access_offset(&offset, ins);
+		String expected = string::tformat("(uint64_t)%s * 8 + 0", value_cname(ins.c));
+		assert(offset.str_view() == expected);
+		if (med_concrete_cell(ins.x) >= 0) concrete = true;
+		if (med_has_symbolic_extent(ins.x)) symbolic = true;
+	}
+	assert(concrete && symbolic);
+	g_lib_mode = false;
+	assert(emit().len > 0 && violations == 0);
+	free_checker();
+}
+
 fn void formal_read_only_access_has_capability_diagnostic() @test {
 	expect_layout_error("proc p(med input_m:ro):\nmov value, 1\n"
 		"store [input_m + 0], value\nret\nret\n", 3, "STRUCT",

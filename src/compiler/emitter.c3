@@ -226,16 +226,17 @@ fn void append_access_offset(DString* out, Instr* ins) {
     int stride = layouts[layout].size_bytes;
     int field_offset = layout_fields[ins.y].offset_bytes;
     assert(stride > 0);
+    int ci = med_concrete_cell(ins.x);
+    if (ci >= 0) assert(cells[ci].element_count > 0);
     if (ins.c >= 0) {
         out.appendf("(uint64_t)%s * %d + %d",
             value_cname(ins.c), stride, field_offset);
     } else {
         assert(ins.b >= 0);
         long offset = (long)ins.b * stride + field_offset;
-        int ci = med_concrete_cell(ins.x);
         if (ci >= 0) {
             Cell* cell = &cells[ci];
-            assert(cell.element_count > 0 && ins.b < cell.element_count);
+            assert(ins.b < cell.element_count);
             int width = scalar_width(ins.scalar_type);
             assert(offset >= 0 && offset + width <= cell.size);
         }
