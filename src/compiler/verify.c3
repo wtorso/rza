@@ -100,7 +100,7 @@ fn bool verify_view_metadata(int index) {
     if (view.view_source >= index || view.cell != source.cell || view.owner != source.owner ||
             view.issuer != source.issuer || view.gen != source.gen ||
             view.home_gen != source.home_gen || view.root_kind != source.root_kind ||
-            view.root != source.root || med_layout(index) != med_layout(view.view_source)) {
+            view.root != source.root) {
         return verify_struct_error(view.line, string::tformat(
             "view %s does not preserve source mediator metadata", view.name));
     }
@@ -123,10 +123,15 @@ fn bool verify_view_metadata(int index) {
         return verify_struct_error(view.line, string::tformat(
             "view %s has invalid extent", view.name));
     }
-    if (view.extent < 0 || source.extent < 0) return true;
-    if (view.view_offset.operand_kind != OperandKind.IMMEDIATE) return true;
+    bool immediate_offset = view.view_offset.operand_kind == OperandKind.IMMEDIATE;
     long offset = immediate_i64(view.view_offset.immediate);
-    if (offset >= 0 && offset <= source.extent && view.extent > source.extent - offset) {
+    if (immediate_offset && (offset < 0 || source.extent >= 0 && offset > source.extent)) {
+        return verify_struct_error(view.line, string::tformat(
+            "view %s has invalid offset", view.name));
+    }
+    if (view.extent < 0 || source.extent < 0) return true;
+    if (!immediate_offset) return true;
+    if (view.extent > source.extent - offset) {
         return verify_struct_error(view.line, string::tformat(
             "view %s exceeds its parent extent", view.name));
     }

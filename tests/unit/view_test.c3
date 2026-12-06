@@ -27,6 +27,23 @@ fn void formal_views_preserve_symbolic_lineage_and_extents() @test {
     free_checker();
 }
 
+fn void formal_view_length_enforces_int_representation() @test {
+    prepare_checker("proc p(med input_m:ro):\n"
+        "view largest_m, input_m, 0, 2147483647\nret\nret\n");
+    assert(meds.len() == 2 && meds[1].extent == int::max);
+    free_checker();
+    start_invalid_layout("proc p(med input_m:ro):\n"
+        "view oversized_m, input_m, 0, 2147483648\nret\nret\n");
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].line == 2 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == "view length out of i32 range oversized_m");
+    assert(meds.len() == 1 && meds[0].extent == -1 && instrs.len() == 2);
+    free_checker();
+    expect_layout_error("proc p(med input_m:ro):\n"
+        "view oversized_m, input_m, 0, 9223372036854775807\nret\nret\n", 2,
+        "STRUCT", "view length out of i32 range oversized_m");
+}
+
 fn void formal_view_known_extents_retain_static_diagnostics() @test {
     expect_layout_error("proc p(med input_m:ro):\nview slice_m, input_m, -1, 1\n"
         "ret\nret\n", 2, "STRUCT", "view range out of bounds slice_m");

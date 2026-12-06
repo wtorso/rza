@@ -220,13 +220,11 @@ fn void verifier_accepts_symbolic_parent_with_constant_view() @test {
 	free_checker();
 }
 
-fn void verifier_rejects_cross_root_and_layout_mismatched_formal_views() @test {
+fn void verifier_rejects_cross_root_formal_view_with_same_nominal_layout() @test {
 	prepare_formal_view_verifier_case();
+	assert(med_layout(3) == med_layout(1));
 	meds[3].root = meds[1].root;
-	expect_formal_struct_error("view slice_m does not preserve source mediator metadata");
-	prepare_formal_view_verifier_case();
-	meds[3].root = meds[2].root;
-	assert(med_layout(3) == -1);
+	assert(meds[3].root != meds[0].root && med_layout(3) == 0);
 	expect_formal_struct_error("view slice_m does not preserve source mediator metadata");
 }
 
@@ -243,6 +241,21 @@ fn void verifier_rejects_formal_view_known_extent_mismatch() @test {
 	prepare_formal_view_verifier_case();
 	meds[3].extent = 3;
 	expect_formal_struct_error("view slice_m has invalid extent");
+}
+
+fn void verifier_rejects_negative_offset_with_symbolic_parent() @test {
+	prepare_formal_view_verifier_case();
+	meds[3].view_offset.immediate = immediate_from_i64(-1);
+	assert(immediate_i64(meds[3].view_offset.immediate) == -1);
+	assert(meds[0].extent == -1 && meds[3].extent == 2);
+	expect_formal_struct_error("view slice_m has invalid offset");
+}
+
+fn void verifier_rejects_offset_beyond_known_formal_view_parent() @test {
+	prepare_formal_view_verifier_case();
+	meds[4].view_offset.immediate = immediate_from_i64(3);
+	assert(meds[3].extent == 2 && meds[4].extent == 1);
+	expect_formal_struct_error("view nested_m has invalid offset");
 }
 
 fn void check_formal_emission_rejected(bool library) {

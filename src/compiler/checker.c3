@@ -756,6 +756,10 @@ fn bool view_range_valid(int source, String name, ViewOperand offset,
 		viol(line, "STRUCT", cat({ "view range out of bounds ", name }));
 		return false;
 	}
+	if (length_immediate && length_value > int::max) {
+		viol(line, "STRUCT", cat({ "view length out of i32 range ", name }));
+		return false;
+	}
 	if (meds[source].extent < 0 || !offset_immediate || !length_immediate) return true;
 	if (offset_value > meds[source].extent
 			|| length_value > meds[source].extent - offset_value) {
