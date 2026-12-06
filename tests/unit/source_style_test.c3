@@ -18,15 +18,15 @@ fn void line_style_ascii_boundaries() @test {
 fn void line_style_counts_codepoints_not_bytes() @test {
     DString text = dstring::temp();
     defer text.free();
-    for (int i = 0; i < 100; i++) text.append("д");
+    for (int i = 0; i < 100; i++) text.append("é");
     assert(!line_exceeds_limit(text.str_view(), 100));
-    text.append("д");
+    text.append("é");
     assert(line_exceeds_limit(text.str_view(), 100));
 }
 
 fn void line_style_reports_file_and_line() @test {
     StyleViolations result;
-    scan_line_style_text("example.md", "short\nдлинная строка\n", &result);
+    scan_line_style_text("example.md", "short\nlong é line\n", &result);
     assert(!result.error);
     assert(result.count == 0);
     DString text = dstring::temp("first\n");

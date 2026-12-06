@@ -15,12 +15,10 @@ import std::hash::sha256;
 extern fn CInt _setmode(CInt fd, CInt mode) @feat(WIN32);
 const CInt RZA_O_BINARY @feat(WIN32) = 0x8000;
 
-const String RZA_VERSION = "0.4.0";
 const String USAGE_TEXT = "Usage:\n"
     "  rez3asm <file.rza> [--emit-c | --emit-lib] [-o <file.c>]\n"
     "  rez3asm --lsp\n"
     "  rez3asm --help\n"
-    "  rez3asm --version\n"
     "\n"
     "Modes:\n"
     "  (default)       Validate the source without generating C.\n"
@@ -29,7 +27,6 @@ const String USAGE_TEXT = "Usage:\n"
     "  -o <file.c>     Write C to a file; also enables C generation.\n"
     "  --lsp           Start the LSP server on standard input and output.\n"
     "  --help          Print this help and exit.\n"
-    "  --version       Print the compiler version and exit.\n"
     "\n"
     "Without -o, generated C is written to standard output.\n"
     "\n"
@@ -56,14 +53,8 @@ fn void print_usage(bool error) {
 }
 
 fn int metadata_status(String[] args) {
-    if (args.len != 2) return -1;
-    if (args[1] == "--help") {
-        print_usage(false);
-        return 0;
-    }
-    if (args[1] != "--version") return -1;
-    metadata_binary_mode(false);
-    io::printfn("rez3asm %s", RZA_VERSION);
+    if (args.len != 2 || args[1] != "--help") return -1;
+    print_usage(false);
     return 0;
 }
 

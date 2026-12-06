@@ -350,9 +350,7 @@ fn void handle_message(Object* msg) {
 					+++ `"definitionProvider":true,"referencesProvider":true,`
 					+++ `"renameProvider":{"prepareProvider":true},"completionProvider":`
 					+++ `{"resolveProvider":false,"triggerCharacters":["."]}},`
-					+++ `"serverInfo":{"name":"rez3-lsp","version":"`
-					+++ RZA_VERSION
-					+++ `"}}`
+					+++ `"serverInfo":{"name":"rez3-lsp"}}`
 			);
 		case "initialized":
 			break;

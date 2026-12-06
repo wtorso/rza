@@ -1,10 +1,9 @@
 # RZA Ownership and Target Contract
 
-This document defines the current RZA ownership, lifetime, value, and backend contract. It is a
-normative counterpart to the language overview in `README.md`, not a proposal for a new language.
-The host ABI remains `REZ3EXT_ABI == 5`; public runtime layouts are outside this document's license
-to change. A divergence between code, tests, and this contract requires an audit, not a silent
-reinterpretation of either side.
+This document defines the RZA ownership, lifetime, value, and backend contract. It is the
+normative counterpart to the language overview in `README.md`. The host ABI is
+`REZ3EXT_ABI == 5`, and its public runtime layouts are fixed. A divergence between code, tests,
+and this contract requires an audit, not a silent reinterpretation of either side.
 
 ## 1. Model objects and invariants
 
@@ -225,11 +224,11 @@ Every backend, including the C23 reference emitter, must:
 - snapshot a result before the program-wide drain, close the frame, and publish only after success;
 - publish no result on fault and use the same program-wide cancellation without per-invocation
   queues;
-- leave public ABI 5 and public runtime layouts unchanged.
+- use public ABI 5 and its public runtime layouts.
 
 C initialization, C pointer arithmetic, optimizer behavior, and generated helper structure are not
-additional language semantics. Unaffected valid programs must retain byte-identical generated C when
-the emitter itself is unchanged.
+additional language semantics. For a fixed source and emitter, generated C is byte-identical across
+builds.
 
 ## 5. Evidence and limits
 
@@ -246,7 +245,7 @@ semantic skip.
 
 ## 6. Ownership conformance inventory
 
-Each entry names its required result class and current directed or independent evidence.
+Each entry names its required result class and directed or independent evidence.
 
 1. **Raised cell after home decay — runtime `FAULT`.**
    `tests/fixtures/ownership/raise_home.rza`; ownership oracle probes after child decay.

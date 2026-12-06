@@ -150,24 +150,6 @@ if [ -z "${RZA_COMPILER:-}" ]; then
 fi
 TR="$RZA_COMPILER"
 
-run_removed_register_scan() {
-    local matches
-    matches=$(git grep --recurse-submodules -n -E '%+r([0-9]+|%d)' \
-        -- src tests examples bench editors README.md README.ru.md run_tests.sh \
-        ':(exclude)tests/fixtures/values/viol_removed_register.rza' \
-        ':(exclude)tests/migration/**' || true)
-    if [ -n "$matches" ]; then
-        bad removed_register_scan "unapproved physical register syntax"
-        printf '%s\n' "$matches"
-        return
-    fi
-    ok removed_register_scan
-}
-
-case "$TEST_GROUP" in
-    all|core) run_removed_register_scan ;;
-esac
-
 compare_text() {
     local expected=$1 actual=$2
     tr --delete '\r' <"$expected" >"$BUILD/expected.lf"
@@ -348,7 +330,7 @@ run_viol_contract() {
 }
 
 run_cli_contract() {
-    local status version
+    local status
     "$TR" --help >"$BUILD/cli_help.out" 2>"$BUILD/cli_help.err"
     status=$?
     if [ "$status" -ne 0 ] || ! compare_text tests/fixtures/core/cli_help.expected \
@@ -356,13 +338,10 @@ run_cli_contract() {
         bad cli_contract "--help must print exact help to stdout and exit 0"
         return
     fi
-    version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' project.json)
-    printf 'rez3asm %s\n' "$version" >"$BUILD/cli_version.expected"
     "$TR" --version >"$BUILD/cli_version.out" 2>"$BUILD/cli_version.err"
     status=$?
-    if [ "$status" -ne 0 ] || ! compare_text "$BUILD/cli_version.expected" \
-            "$BUILD/cli_version.out" || [ -s "$BUILD/cli_version.err" ]; then
-        bad cli_contract "--version must match project.json and exit 0"
+    if [ "$status" -ne 2 ] || [ -s "$BUILD/cli_version.out" ]; then
+        bad cli_contract "--version must be rejected as an unknown flag"
         return
     fi
     "$TR" >"$BUILD/cli_noargs.out" 2>"$BUILD/cli_noargs.err"
@@ -635,7 +614,6 @@ run_c3_unit() {
             tests/unit/value_test.c3 tests/unit/block_test.c3 \
             tests/unit/procedure_test.c3 tests/unit/verify_test.c3 \
             tests/unit/comptime_test.c3 tests/unit/emitter_value_test.c3 \
-            tests/migration/legacy_values.c3 tests/migration/legacy_values_test.c3 \
             tests/unit/lsp_navigation_test.c3 \
             tests/support/harness.c3 tests/support/function_length.c3 \
             tests/support/source_style.c3 tests/unit/source_style_test.c3 \
@@ -855,7 +833,7 @@ run_reference_invalid() {
     check_ref_reject ref_await_extra STRUCT \
         < <(printf '%s\n' 'await first second') || return
     check_ref_reject ref_await_range STRUCT \
-        < <(printf '%s\n' 'await %rx') || return
+        < <(printf '%s\n' 'await @invalid') || return
     ok reference_invalid
 }
 
@@ -1256,12 +1234,9 @@ run_viol viol_shadow    DUP
 run_viol viol_res_overflow STRUCT
 run_viol viol_ret_casc I3
 run_viol viol_bad_name  STRUCT
-run_viol viol_bad_reg   STRUCT
 DIR=tests/fixtures/values run_viol viol_value_redefinition DUP
 DIR=tests/fixtures/values run_viol viol_value_cfg_scope SCOPE \
     tests/fixtures/values/viol_value_cfg_scope.stderr
-DIR=tests/fixtures/values \
-    run_viol viol_removed_register STRUCT tests/fixtures/values/viol_removed_register.stderr
 DIR=tests/fixtures/values run_viol viol_block_arity STRUCT
 DIR=tests/fixtures/values run_viol viol_implicit_fallthrough STRUCT
 DIR=tests/fixtures/values run_viol viol_cascade_escape SCOPE
@@ -1360,7 +1335,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=356
+EXPECTED_PASS=353
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1370,7 +1345,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=355; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=352; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

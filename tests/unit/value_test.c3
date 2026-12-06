@@ -54,7 +54,7 @@ fn void value_constants_keep_immediate_and_scalar_type() @test {
     free_checker();
 }
 
-fn void value_ids_start_without_legacy_predefinitions() @test {
+fn void value_ids_start_without_predefinitions() @test {
     prepare_checker("mov first, 1\nmov second, first\ninc third, second\n");
     assert(value_find("first", 0) == 0);
     assert(value_find("second", 0) == 1);
@@ -63,15 +63,6 @@ fn void value_ids_start_without_legacy_predefinitions() @test {
     assert(instrs[0].a == 0);
     assert(instrs[1].a == 1 && instrs[1].b == 0);
     assert(instrs[2].a == 2 && instrs[2].b == 1);
-    free_checker();
-}
-
-fn void removed_register_diagnostic_is_fixed() @test {
-    prepare_checker("");
-    assert(parse_removed_register(7) == -1);
-    assert(violations == 1 && lsp_diags.len() == 1);
-    assert(lsp_diags[0].line == 7 && lsp_diags[0].rule == "STRUCT");
-    assert(lsp_diags[0].msg == "physical register syntax was removed; use named values");
     free_checker();
 }
 

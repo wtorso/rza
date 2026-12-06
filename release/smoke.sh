@@ -11,12 +11,11 @@ archive=$1
 test -f "$archive"
 filename=${archive##*/}
 package=${filename%.tar.gz}
-version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' project.json)
 case "$package" in
-    "rza-$version-"*) ;;
+    rza-linux-x86_64|rza-windows-x86_64) ;;
     *) echo "FATAL: unexpected archive name: $filename" >&2; exit 2 ;;
 esac
-target=${package#"rza-$version-"}
+target=${package#rza-}
 
 mkdir --parents build
 work=$(mktemp -d "$PWD/build/release-smoke.XXXXXX")
@@ -51,12 +50,11 @@ if [ "${RZA_RELEASE_REQUIRE_CLEAN:-0}" = 1 ] && [ "$dirty" != 0 ]; then
     echo "FATAL: dirty archive is not a clean release" >&2
     exit 1
 fi
-printf '%s\n' "RZA_VERSION=$version" "RZA_COMMIT=$(git rev-parse HEAD)" \
+printf '%s\n' "RZA_COMMIT=$(git rev-parse HEAD)" \
     "RZA_TARGET=$target" "C3_VERSION=0.8.5_1" "RZA_DIRTY=$dirty" \
     >"$work/RELEASE.expected"
 diff --unified "$work/RELEASE.expected" "$root/RELEASE.txt"
 
-test "$("$compiler" --version)" = "rez3asm $version"
 "$compiler" --help >"$work/help.out" 2>"$work/help.err"
 diff --unified "$root/tests/fixtures/core/cli_help.expected" "$work/help.out"
 test ! -s "$work/help.err"

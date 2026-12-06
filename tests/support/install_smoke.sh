@@ -26,8 +26,6 @@ test -f "$include_dir/rez3.h"
 test -f "$include_dir/rez3ext.h"
 test -f "$stage$PREFIX/share/doc/rza/LICENSE"
 
-version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' project.json)
-test "$("$installed" --version)" = "rez3asm $version"
 "$installed" --help >"$work/help.out" 2>"$work/help.err"
 diff --unified tests/fixtures/core/cli_help.expected "$work/help.out"
 test ! -s "$work/help.err"
@@ -38,4 +36,4 @@ LDFLAGS=""
 rza_cc_init release
 rza_cc -I "$include_dir" "$work/hello.c" -o "$work/$executable_name"
 test "$("$work/$executable_name")" = 41
-printf 'INSTALL_SMOKE OK version=%s output=41\n' "$version"
+printf 'INSTALL_SMOKE OK output=41\n'

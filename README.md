@@ -1,7 +1,5 @@
 # RZA
 
-[Русская версия](README.ru.md)
-
 RZA is a low-level language and intermediate representation with explicit memory
 lifetimes, checked memory access, and assembly-like control flow. Source files use the
 `.rza` extension. The `rez3asm` compiler validates them and generates C23, leaving native
@@ -9,8 +7,7 @@ optimization and instruction selection to the C toolchain.
 
 RZA is intended for small kernels that benefit from fixed memory budgets and defined fault
 behavior. It is a tool for working explicitly with memory and control flow, not a high-level
-application framework. Version [0.4.0](https://github.com/wtorso/rza/releases/tag/v0.4.0)
-is a prerelease; the language and host interfaces can still change.
+application framework.
 
 **Start here:** [Build and run](#build-and-run) · [Language guide](#language-guide) ·
 [Examples and editors](#examples-and-editors) · [Embedding in C](#embedding-in-c) ·
@@ -26,8 +23,8 @@ a C compiler. Rust is optional when building or using the compiler; the complete
 requires `rustc` for comparison programs and benchmark checks.
 
 The commands below use a POSIX-compatible shell. CI also builds and tests the project on
-Windows with Bash, Zig, and MSVC. Release packages are currently provided only for Linux
-x86_64 and Windows x86_64. The Windows binary uses the dynamic Microsoft C runtime
+Windows with Bash, Zig, and MSVC. Binary packaging supports Linux x86_64 and Windows x86_64.
+The Windows binary uses the dynamic Microsoft C runtime
 (`VCRUNTIME140.dll`) and `dbghelp.dll`; static CRT is not included.
 
 ## Build and run
@@ -77,10 +74,10 @@ cascade, and backend invariants, together with their conformance evidence.
 
 ### Named values and memory
 
-Programs use named runtime values as 64-bit bit containers, not programmer-visible physical
-registers or nominally typed variables. Each instruction defines how those bits are interpreted,
-so different instructions can read the same value with different integer interpretations. Memory
-is organized into cells and is never addressed through a raw pointer in RZA code.
+Programs use named runtime values as 64-bit bit containers rather than nominally typed variables.
+Each instruction defines how those bits are interpreted, so different instructions can read the
+same value with different integer interpretations. Memory is organized into cells and is never
+addressed through a raw pointer in RZA code.
 
 A destination name defines a value. Strict single assignment gives every source name one
 definition in its procedure, including block parameters and cascade-local values. Redefinition or
@@ -118,9 +115,8 @@ parallel semantics: all arguments retain their pre-edge values, including swaps 
 between parameters.
 
 Values defined inside a cascade are local to that cascade and cannot be referenced after `endc`.
-Results leave through the existing cells and mediators. Outer runtime values can be read where
-region rules permit; async callbacks capture the required live values at enqueue. Existing OUT,
-cancellation, and generation behavior is unchanged.
+Results leave through cells and mediators. Outer runtime values can be read where
+region rules permit; async callbacks capture the required live values at enqueue.
 
 The example compiled above reserves one eight-byte cell, reads and writes it through a
 checked reference, and prints a value:
@@ -206,7 +202,7 @@ RZIR is the compiler's shared semantic model for the parser, checker, C23 backen
 oracles, and LSP. It is not a second source language or a stable textual serialization. A value
 has a program-unique `ValueId` and is `CONSTANT` or `RUNTIME`; blocks contain ordered parameters,
 instructions, and explicit successor edges. Label parameters are the block-input mechanism, with
-no hidden source-level phi insertion or physical-register namespace.
+no hidden source-level phi insertion.
 
 The C23 backend emits value formals as `int64_t` C parameters. It emits a zero-initialized
 `int64_t` local for each other live runtime `ValueId` and folded constants as immediates. Block
@@ -214,28 +210,16 @@ arguments lower to parallel copies with bounded temporaries when needed. Generat
 captures only live outer runtime values in a compile-time-sized `values[N]` array. The C toolchain
 performs physical register allocation and spilling.
 
-These are generated-C implementation details, not public ABI changes. `REZ3EXT_ABI` remains 5,
-public runtime layouts are unchanged, and generated async-state layouts remain internal. Fixed
-storage, no post-initialization heap allocation, bounds and lifetime checks, generation checks,
-checked arithmetic, async cancellation, diagnostics, and CRC behavior are preserved.
-
-### Migrating from physical registers
-
-`%rN` physical-register syntax is removed. The compiler reports a removed-physical-register
-diagnostic; there are no `%rN` aliases, compatibility lowering, hidden legacy mode, or parallel
-legacy compiler pipeline.
-
-Migrate old source before compiling it: give values meaningful unique names, create a fresh
-name for every reassignment, split one-operand read-modify-write instructions into separate output
-and input operands, and make loop or join state explicit with label parameters and positional
-jump or taken-branch arguments. Replace implicit entry to a parameterized label with an explicit
-`jmp`. Pure integer constants can move to `comptime` declarations with explicit types.
+Generated C uses `REZ3EXT_ABI` 5 and the public runtime layouts; async-state layouts are internal.
+It uses fixed storage, performs no post-initialization heap allocation, and implements bounds and
+lifetime checks, generation checks, checked arithmetic, async cancellation, diagnostics, and CRC
+behavior.
 
 ### Procedures and access contracts
 
 Named values have procedure scope. Direct procedures can receive ordered 64-bit value parameters
 and return zero or one value. Calls name a previously declared procedure; recursion and indirect
-calls are rejected. The IR-B1 grammar is:
+calls are rejected. The grammar is:
 
 ```asm
 proc convert(delta)(input_m: ro, result_m: rw):
@@ -247,11 +231,11 @@ call answer, convert(delta)
 call convert(delta)
 ```
 
-The first parenthesized list contains only value formals. The optional second list is the existing
-global-access contract suffix; its names refer to existing global mediators, not mediator
-parameters. A suffix with no entries is written `proc name(value)():`. With no value formals,
-`proc name:` is the uncontracted form and `proc pure():` retains its legacy meaning as an empty
-global contract. Mediator parameters are not available.
+The first parenthesized list contains only value formals. The optional second list is the
+global-access contract suffix; its names refer to global mediators, not mediator parameters.
+A suffix with no entries is written `proc name(value)():`. With no value formals,
+`proc name:` is the uncontracted form and `proc pure():` declares an empty global contract.
+Mediator parameters are not available.
 
 A call reads existing named runtime actuals positionally into independent value snapshots before
 any callee instruction. Immediates and comptime expressions are not actuals; materialize them with
@@ -267,13 +251,13 @@ form. A caller may bind the result to a fresh destination or deliberately discar
 call. Binding a void procedure's result is invalid; discarding a value result does not skip the
 callee's return, drain, or cleanup.
 
-On successful value return, RZA reads the result snapshot, drains the existing program-wide async
+On successful value return, RZA reads the result snapshot, drains the program-wide async
 FIFO, checks for a drain fault, closes the procedure frame and subtree, and only then publishes the
 result to a requested destination. The queue is not per invocation. A fault publishes no result,
 cancels program-wide queued work, closes the frame, and propagates without rolling back completed
 writes. These rules also apply to discarded results.
 
-The global contract suffix retains its existing rules. `ro` permits reads, probes, views, and
+The global contract suffix limits mediator access. `ro` permits reads, probes, views, and
 cascade inputs; `rw` also permits stores. Access through an unlisted mediator and new mediator
 declarations inside a contracted procedure are static violations. Local views inherit the source
 capability. A global view is a separate mediator: listing its source does not list the view. A
@@ -296,7 +280,7 @@ or unsigned semantics for `mov`, `load`, `store`, `add`, `sub`, `mul`, `inc`, `d
 `csub`, `cmul`, `cinc`, `cdec`, `and`, `or`, `xor`, `div`, `mod`, `shl`, and `ushr`. Signed
 types also support `shr` and `slt`; unsigned types support `ult`. The integer matrix contains
 172 active operation/type spellings. Invalid operation/type pairs are rejected.
-`loadb` and `storeb` remain aliases only for `load.u8` and `store.u8`.
+`loadb` and `storeb` are aliases only for `load.u8` and `store.u8`.
 
 Typed operations read only the low 8, 16, 32, or 64 bits of their value operands. Signed
 results sign-extend and unsigned results zero-extend into the 64-bit value container. Typed stores
@@ -318,10 +302,9 @@ Unsigned division and remainder fault only on zero. Shift counts are 0..7, 0..15
 Decimal literals use those same signed and unsigned ranges. Any leading minus on an unsigned
 literal, including `-0`, is rejected. Typed hex ranges are `0x0`..`0xff`, `0x0`..`0xffff`,
 `0x0`..`0xffffffff`, and `0x0`..`0xffffffffffffffff`; leading zeroes are allowed. Negative hex
-is rejected except for typed i64 value immediates, which retain the legacy compatibility
-rule. Shift-count immediates use legacy i64 parsing, including negative hex, and negative
-counts become a runtime shift fault. `print` remains signed i64 output, including for u64
-values above INT64_MAX.
+is accepted only for typed i64 value immediates. Shift-count immediates use i64 parsing, including
+negative hex, and negative counts become a runtime shift fault. `print` writes signed i64 output,
+including for u64 values above INT64_MAX.
 
 `crc32c DST, STATE, WORD` updates CRC32C over the eight little-endian bytes of `WORD`.
 Initial and final XOR remain explicit. The runtime uses SSE4.2 when the CPU supports it and
@@ -331,7 +314,7 @@ otherwise produces the same result through a bitwise fallback.
 
 `f32` and `f64` are IEEE binary32 and binary64 values stored in the same 64-bit value
 containers. An f32 result occupies the low 32 bits and has zero upper bits; f64 uses all 64
-bits. `print` remains signed i64 output, so it prints the container's bits rather than a
+bits. `print` writes signed i64 output, so it prints the container's bits rather than a
 floating-point rendering.
 
 Floating immediates are representation literals: exactly eight hexadecimal digits for f32 and
@@ -360,7 +343,7 @@ result rather than an integer division fault.
 conversions use mathematical signed or unsigned values and nearest-even rounding. Conversion to
 an integer truncates toward zero; NaN, infinity, and out-of-range results produce `FAULT` with
 `invalid conversion`, before storing a result or publishing async OUT. The fault uses the
-existing arithmetic-overflow result code, without changing host ABI 5.
+arithmetic-overflow result code in host ABI 5.
 
 Eight equal-width `bitcast.DST.SRC` forms connect f32 with i32/u32 and f64 with i64/u64 in both
 directions. Other pairs, same-type `cvt`, integer-to-integer `cvt`, f16/bf16, floating remainder,
@@ -423,7 +406,7 @@ ret
 
 The value after `+` is an element index for a typed cell, not a byte offset. The compiler
 calculates the record stride and field offsets from each type's width and alignment. For i64
-fields, both legacy `load`/`store` and typed `load.i64`/`store.i64` are valid. Every other typed
+fields, both `load`/`store` and typed `load.i64`/`store.i64` are valid. Every other typed
 field requires its exactly matching load/store suffix, including `load.u64` and `store.u64` for
 u64. Raw cells use byte offsets and have no field selector.
 
@@ -436,7 +419,6 @@ and fixed-capacity index arithmetic.
 rez3asm file.rza [--emit-c | --emit-lib] [-o file.c]
 rez3asm --lsp
 rez3asm --help
-rez3asm --version
 ```
 
 - With no output flag, the compiler performs validation only.
@@ -445,13 +427,12 @@ rez3asm --version
 - `-o` writes generated C to a file and enables generation even without an emit flag. Without
   `-o`, generated C is written to standard output.
 - `--lsp` starts the language server on standard input and output.
-- Sole `--help` prints usage and exits 0; no arguments prints it to stderr and exits 2. Sole
-  `--version` prints `rez3asm 0.4.0` and exits 0.
+- Sole `--help` prints usage and exits 0; no arguments prints it to stderr and exits 2.
 
 `build_compiler.sh` creates the compiler but does not install it into `PATH`; invoke it by
 its path or use the installer below.
 
-## Install and release packages
+## Install and binary packages
 
 ### User-local installation
 
@@ -476,22 +457,21 @@ RZA_COMPILER=./rez3asm PREFIX="$HOME/.local" bash install.sh
 
 ### Binary archives
 
-Download the desired archive and `SHA256SUMS` from the
-[0.4.0 release](https://github.com/wtorso/rza/releases/tag/v0.4.0), then verify and extract
-it. `--ignore-missing` lets you download only one platform archive:
+Build and verify an archive from a clean source checkout:
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf rza-0.4.0-linux-x86_64.tar.gz
-cd rza-0.4.0-linux-x86_64
-./rez3asm --version
+bash release/verify.sh
+tar -xzf build/release-verify/first/rza-linux-x86_64.tar.gz
+cd rza-linux-x86_64
+./rez3asm --help
 ```
 
-The archive contains the native compiler, runtime headers, source, tests, benchmarks, and
-examples. The quickstart above also works from this directory. `RELEASE.txt` records the
-version, full source commit, target, C3 version, and `RZA_DIRTY=0`. Packages are built in two
-clean checkouts and must be byte-identical before they can be published. Checksums verify
-integrity; they are not a signature.
+Use `rza-windows-x86_64.tar.gz` on Windows. The archive contains the native compiler, runtime
+headers, source, tests, benchmarks, and examples. The quickstart above also works from the
+extracted directory. `RELEASE.txt` records the full source commit, target, C3 version, and
+`RZA_DIRTY=0`. Release checks require byte-identical archives from repeated builds and independent
+checkout paths. `release/verify.sh` prints the archive checksum; checksums verify integrity and
+are not a signature.
 
 ## Generated programs on Linux ARM64 and RV64
 
@@ -533,7 +513,7 @@ CC="zig cc -target aarch64-linux-musl -static" \
 RZA_TARGET_ARCH=aarch64 \
 RZA_TARGET_LAUNCHER=qemu-aarch64-static \
 RZA_TARGET_LOG="$PWD/build/target-aarch64.exec.log" \
-RZA_TARGET_EXPECTED_PASS=225 \
+RZA_TARGET_EXPECTED_PASS=224 \
 bash run_tests.sh
 ```
 
@@ -542,7 +522,7 @@ Every target executable is checked centrally for ELF64, little-endian, and the r
 machine ID before QEMU execution. Missing settings or tools are an infrastructure failure,
 never a fallback to host execution.
 
-The validated target runs have `PASS=225` and 1552 logged executions on each target. The log
+The validated target runs have `PASS=224` and 1552 logged executions on each target. The log
 includes mutation and shrink attempts, so 1552 is not a semantic test count. Coverage includes
 six numeric differential oracles, each with 64 valid and 64 fault programs, plus directed
 standalone, fault, contract, and async checks. C3/compiler internals, LSP, static diagnostics,
@@ -551,7 +531,7 @@ host-only or separate native gates; they are not counted as ARM/RV64 execution e
 
 These results cover cross-build and QEMU user-mode validation only. They do not cover real
 hardware, big-endian targets, other libc implementations or ABIs, ARM32, RV32, or cross-target
-ASan/UBSan, and do not establish performance. Release archives still contain only the x86_64
+ASan/UBSan, and do not establish performance. Binary archives contain only the x86_64
 host compiler; no ARM/RV64 compiler assets are created.
 
 ## Embedding in C
@@ -580,8 +560,8 @@ diagnostic callback return `RZA_FAULT_ENTRY_STATE`. Exported procedures also ret
 again. Value-signature exports take source-derived `int64_t` arguments and, for a value result,
 an `int64_t *` result destination after those arguments. A null result pointer deliberately
 discards the value. A nonnull pointer must be valid writable storage; generated code publishes
-only after successful drain and cleanup and leaves it untouched on every non-OK result. Existing
-zero-parameter exports, ABI 5, and public runtime layouts are unchanged. `rza_await` returns
+only after successful drain and cleanup and leaves it untouched on every non-OK result. All exports
+use ABI 5 and the public runtime layouts. `rza_await` returns
 `RzaAwaitResult` with the completed count and result. Any `FAULT`
 cancels queued tasks and clears their pending flags; completed writes remain, and cancelled
 OUT cells are not published.
@@ -649,7 +629,7 @@ bash build_compiler.sh
 bash run_tests.sh
 ```
 
-Expected results are `PASS=347 FAIL=0` on POSIX and Windows MSVC, and `PASS=346 FAIL=0` on
+Expected results are `PASS=353 FAIL=0` on POSIX and Windows MSVC, and `PASS=352 FAIL=0` on
 Windows Zig. Benchmark correctness checks require `rustc` and run on POSIX and Windows MSVC.
 Windows Zig does not run the benchmark correctness checks because Rust static-library linking
 conflicts with Zig compiler-rt weak symbols; do not mask it with `FORCE:MULTIPLE`.
@@ -667,14 +647,14 @@ CC=cl bash run_tests.sh
 environment for Visual Studio 2022 with a Windows SDK. `cc.sh` supplies `/std:clatest`, `/W4`,
 `/WX`, and `/TC`; `clang-cl` is a different frontend and is not a substitute for this check.
 MSVC does not provide GCC-compatible UBSan, so sanitizer coverage remains with GCC, Clang,
-and Zig. Windows Zig remains supported with its existing UBSan and packaging checks.
+and Zig. Windows Zig supports UBSan and packaging checks.
 
 `RUST_CC` selects the linker for Rust static libraries; it does not replace the C compiler
 used for generated RZA code. CI runs Linux GCC/Clang/Zig, Windows Zig, Windows MSVC `cl.exe`,
 Linux AArch64/RV64 QEMU target jobs, and VS Code unit, packaging, Extension Host, and
 production-dependency checks. Linux Clang additionally runs the full suite with ASan and
 UBSan. Linux GCC and both Windows compilers also verify reproducible packages and staged
-installation. The Release workflow supports manual dry runs and publication from version tags.
+installation. The Release workflow runs manually and uploads verified archives.
 
 ## Repository layout
 
@@ -685,7 +665,7 @@ installation. The Release workflow supports manual dry runs and publication from
 - `include/rza/`: public fixed-storage C23 runtime headers.
 - `build/bin/`: ignored native compiler output.
 - `install.sh`: native compiler/header installation with `PREFIX` and `DESTDIR`.
-- `release/`: reproducible packaging, smoke checks, and release notes.
+- `release/`: reproducible packaging and smoke checks.
 - `examples/`: focused runnable examples and expected output.
 - `tests/`: support, unit, integration, oracles, fixtures, host drivers, and reference checks;
   see the [test suite guide](tests/README.md).

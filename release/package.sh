@@ -33,17 +33,12 @@ stage_sources() {
 }
 
 write_release() {
-    local root=$1 version=$2 target=$3 commit=$4 dirty=$5
-    printf '%s\n' "RZA_VERSION=$version" "RZA_COMMIT=$commit" \
+    local root=$1 target=$2 commit=$3 dirty=$4
+    printf '%s\n' "RZA_COMMIT=$commit" \
         "RZA_TARGET=$target" "C3_VERSION=0.8.5_1" "RZA_DIRTY=$dirty" \
         >"$root/RELEASE.txt"
 }
 
-version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' project.json)
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "FATAL: invalid project version: $version" >&2
-    exit 2
-fi
 target=$(release_target)
 commit=$(git rev-parse HEAD)
 dirty=0
@@ -70,11 +65,11 @@ mkdir --parents "$out"
 out=$(cd "$out" && pwd -P)
 stage=$(mktemp -d "$out/stage.XXXXXX")
 trap 'rm --recursive --force "$stage"' EXIT
-package="rza-$version-$target"
+package="rza-$target"
 root="$stage/$package"
 mkdir --parents "$root"
 stage_sources "$root"
-write_release "$root" "$version" "$target" "$commit" "$dirty"
+write_release "$root" "$target" "$commit" "$dirty"
 
 compiler="$out/compiler-bin/rez3asm"
 if [ "${OS:-}" = "Windows_NT" ]; then compiler="$out/compiler-bin/rez3asm.exe"; fi

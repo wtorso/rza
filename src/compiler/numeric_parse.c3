@@ -1,7 +1,6 @@
 module rez3asm;
 
 fn int parse_value(String token, int line) {
-	if (token.len > 0 && token[0] == '%') return parse_removed_register(line);
 	int id = token.len > 0 ? value_find(token, cur_block()) : -1;
 	if (id >= 0 && values[id].kind == ValueKind.CONSTANT) {
 		viol(line, "STRUCT", cat({ "comptime value ", token, " is not a runtime value" }));
@@ -22,7 +21,6 @@ fn int parse_value(String token, int line) {
 }
 
 fn int parse_destination(String token, int line, ScalarType scalar_type) {
-	if (token.len > 0 && token[0] == '%') return parse_removed_register(line);
 	if (!check_name(token, line)) return -1;
 	return value_define(token, cur_block(), scalar_type, line);
 }

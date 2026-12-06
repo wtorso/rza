@@ -141,7 +141,7 @@ fn int? run_token_cases(Rng* rng) {
         "endc", "ret", "decay main", "jmp nowhere", "label:", "mov first, 1",
         "add second, first, 2", "crc32c third, first, second", "loadb first, [x_m + 1]",
         "raise x, field",
-        "cav", "", "; comment", "out[field]junk", "%rx", "2147483648",
+        "cav", "", "; comment", "out[field]junk", "@invalid", "2147483648",
         "layout Entry: key:i64, value:i64", "res entries, field, Entry[2]",
         "load first, [entries_m + 0].key", "store [entries_m + second].value, first",
         "layout Entry: key:u32", "Entry[0]",

@@ -254,11 +254,6 @@ fn bool check_name(String name, int line) {
 	return true;
 }
 
-fn int parse_removed_register(int line) {
-	viol(line, "STRUCT", "physical register syntax was removed; use named values");
-	return -1;
-}
-
 // Split operands on commas into buf; return the token COUNT
 // (counts all tokens, even beyond buf; extras are caught by split_ops_exact)
 fn int split_ops(String rest, String[] buf) {
