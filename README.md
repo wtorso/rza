@@ -204,11 +204,15 @@ has a program-unique `ValueId` and is `CONSTANT` or `RUNTIME`; blocks contain or
 instructions, and explicit successor edges. Label parameters are the block-input mechanism, with
 no hidden source-level phi insertion.
 
-The C23 backend emits value formals as `int64_t` C parameters. It emits a zero-initialized
-`int64_t` local for each other live runtime `ValueId` and folded constants as immediates. Block
-arguments lower to parallel copies with bounded temporaries when needed. Generated async state
-captures only live outer runtime values in a compile-time-sized `values[N]` array. The C toolchain
-performs physical register allocation and spilling.
+The C23 backend emits ordered value formals as `int64_t` C parameters and mediator formals as
+by-value `RezCellMed` parameters. An optional `int64_t *` result pointer follows every formal.
+Direct calls pass mediator snapshots without taking their addresses and do not dereference them at
+entry; each memory operation or probe retains its checked dereference. This direct internal ABI
+does not change public host ABI 5 or open library emission for mediator formals. The backend emits
+a zero-initialized `int64_t` local for each other live runtime `ValueId` and folded constants as
+immediates. Block arguments lower to parallel copies with bounded temporaries when needed.
+Generated async state captures only live outer runtime values in a compile-time-sized `values[N]`
+array. The C toolchain performs physical register allocation and spilling.
 
 Generated C uses `REZ3EXT_ABI` 5 and the public runtime layouts; async-state layouts are internal.
 It uses fixed storage, performs no post-initialization heap allocation, and implements bounds and

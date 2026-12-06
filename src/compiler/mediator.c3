@@ -45,6 +45,10 @@ fn bool med_is_formal(int mi) {
 	return meds[mi].root_kind == MedRootKind.FORMAL;
 }
 
+fn bool med_is_formal_root(int mi) {
+	return med_is_formal(mi) && meds[mi].view_source < 0;
+}
+
 fn bool med_has_symbolic_extent(int mi) {
 	return med_is_formal(mi);
 }

@@ -229,6 +229,9 @@ mismatches, non-runtime or non-dominating value actuals, invalid result binding 
 and every unlisted or `ro`-to-`rw` call chain. Each invocation starts with fresh runtime values and,
 when needed, a reset procedure frame. Actuals are resolved in positional order before any callee
 instruction; no value argument aliases a caller value, and mediator forwarding preserves capability.
+Direct C lowering passes mediator snapshots as ordered by-value `RezCellMed` parameters, with an
+optional result pointer last. Passing a snapshot performs no call-entry dereference and exposes no
+new host ABI.
 
 A successful value return reads the result snapshot, drains the existing program-wide async FIFO,
 checks the drain result, closes the procedure frame and subtree, and only then publishes the

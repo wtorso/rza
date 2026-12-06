@@ -1,10 +1,39 @@
 module rza_tests;
 
+import std::core::dstring;
+import std::io;
+
 const int MED_MODEL_NODE_MAX = 24;
 const int MED_MODEL_CALL_MAX = 6;
 const int MED_MODEL_PARAM_MAX = 4;
 
 enum MedModelAlias : char { MAY_ALIAS, MUST_ALIAS, NO_ALIAS }
+
+enum MedModelDirectCase : char {
+    NONE,
+    RING,
+    ORDERED_ALIAS,
+    DEAD_FORMALS,
+    SHORT_ACCESS,
+    EMPTY_ACCESS,
+    SHORT_VIEW,
+    EMPTY_VIEW,
+    DEAD_BEFORE_BOUNDS,
+    PARTIAL_WRITE,
+}
+
+struct MedModelExpectation {
+    bool valid;
+    int status;
+    String output;
+    String error;
+}
+
+struct MedModelRing {
+    long read_pos;
+    long count;
+    long[2] values;
+}
 
 struct MedModelRegion {
     uint128 start;
@@ -33,6 +62,9 @@ struct MedModelCall {
 struct MedModelWorld {
     MedModelNode[MED_MODEL_NODE_MAX] nodes;
     MedModelCall[MED_MODEL_CALL_MAX] calls;
+    MedModelDirectCase direct_case;
+    int direct_line;
+    String direct_name;
 }
 
 struct MedModelResolved {
@@ -156,7 +188,7 @@ fn MedModelAlias mediator_model_alias(MedModelWorld* world, int call, int left, 
     return MedModelAlias.MAY_ALIAS;
 }
 
-fn bool mediator_model_expect(MedModelWorld* world, int call, int left, int right,
+fn bool mediator_model_expect_alias(MedModelWorld* world, int call, int left, int right,
         MedModelAlias want, String message) {
     return expect(mediator_model_alias(world, call, left, right) == want, message);
 }
@@ -185,33 +217,33 @@ fn void mediator_model_region_fixture(MedModelWorld* world) {
 }
 
 fn bool mediator_model_region_answers(MedModelWorld* world) {
-    bool ok = mediator_model_expect(world, -1, 0, 1, MedModelAlias.NO_ALIAS,
+    bool ok = mediator_model_expect_alias(world, -1, 0, 1, MedModelAlias.NO_ALIAS,
         "different concrete roots do not alias");
-    ok = mediator_model_expect(world, -1, 0, 0, MedModelAlias.MUST_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 0, 0, MedModelAlias.MUST_ALIAS,
         "same concrete path must alias") && ok;
-    ok = mediator_model_expect(world, -1, 0, 2, MedModelAlias.MUST_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 0, 2, MedModelAlias.MUST_ALIAS,
         "identical non-empty regions must alias") && ok;
-    ok = mediator_model_expect(world, -1, 3, 4, MedModelAlias.NO_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 3, 4, MedModelAlias.NO_ALIAS,
         "disjoint non-empty regions do not alias") && ok;
-    ok = mediator_model_expect(world, -1, 4, 5, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 4, 5, MedModelAlias.MAY_ALIAS,
         "partial overlap is may alias") && ok;
-    ok = mediator_model_expect(world, -1, 4, 6, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 4, 6, MedModelAlias.MAY_ALIAS,
         "subset is may alias") && ok;
-    ok = mediator_model_expect(world, -1, 7, 8, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 7, 8, MedModelAlias.MAY_ALIAS,
         "equal empty regions prove no non-empty access") && ok;
-    ok = mediator_model_expect(world, -1, 7, 9, MedModelAlias.NO_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 7, 9, MedModelAlias.NO_ALIAS,
         "empty views of different roots retain root identity") && ok;
-    ok = mediator_model_expect(world, -1, 0, 10, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 0, 10, MedModelAlias.MAY_ALIAS,
         "dynamic region is may alias") && ok;
-    ok = mediator_model_expect(world, -1, 11, 13, MedModelAlias.NO_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 11, 13, MedModelAlias.NO_ALIAS,
         "typed views use byte strides") && ok;
-    ok = mediator_model_expect(world, -1, 11, 14, MedModelAlias.MUST_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 11, 14, MedModelAlias.MUST_ALIAS,
         "identical typed views must alias") && ok;
-    ok = mediator_model_expect(world, -1, 4, 12, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 4, 12, MedModelAlias.MAY_ALIAS,
         "nested view subset is may alias") && ok;
-    ok = mediator_model_expect(world, -1, 15, 16, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 15, 16, MedModelAlias.MAY_ALIAS,
         "region addition overflow falls back to may alias") && ok;
-    return mediator_model_expect(world, -1, 17, 18, MedModelAlias.MAY_ALIAS,
+    return mediator_model_expect_alias(world, -1, 17, 18, MedModelAlias.MAY_ALIAS,
         "region multiplication overflow falls back to may alias") && ok;
 }
 
@@ -232,28 +264,159 @@ fn void mediator_model_call_fixture(MedModelWorld* world) {
 }
 
 fn bool mediator_model_call_answers(MedModelWorld* world) {
-    bool ok = mediator_model_expect(world, -1, 19, 20, MedModelAlias.MAY_ALIAS,
+    bool ok = mediator_model_expect_alias(world, -1, 19, 20, MedModelAlias.MAY_ALIAS,
         "generic formals are may alias");
-    ok = mediator_model_expect(world, -1, 19, 0, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 19, 0, MedModelAlias.MAY_ALIAS,
         "generic formal and global are may alias") && ok;
-    ok = mediator_model_expect(world, -1, 21, 22, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, -1, 21, 22, MedModelAlias.MAY_ALIAS,
         "generic formal-derived views are may alias") && ok;
-    ok = mediator_model_expect(world, 0, 19, 20, MedModelAlias.MUST_ALIAS,
+    ok = mediator_model_expect_alias(world, 0, 19, 20, MedModelAlias.MUST_ALIAS,
         "pair(a,a) must alias only at its call") && ok;
-    ok = mediator_model_expect(world, 1, 19, 20, MedModelAlias.NO_ALIAS,
+    ok = mediator_model_expect_alias(world, 1, 19, 20, MedModelAlias.NO_ALIAS,
         "pair(a,b) does not alias at its call") && ok;
-    ok = mediator_model_expect(world, 0, 21, 22, MedModelAlias.MUST_ALIAS,
+    ok = mediator_model_expect_alias(world, 0, 21, 22, MedModelAlias.MUST_ALIAS,
         "formal views compose at pair(a,a)") && ok;
-    ok = mediator_model_expect(world, 2, 21, 22, MedModelAlias.NO_ALIAS,
+    ok = mediator_model_expect_alias(world, 2, 21, 22, MedModelAlias.NO_ALIAS,
         "formal views compose through disjoint actuals") && ok;
-    ok = mediator_model_expect(world, 3, 19, 20, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, 3, 19, 20, MedModelAlias.MAY_ALIAS,
         "forwarded caller formal remains symbolic after one substitution") && ok;
-    ok = mediator_model_expect(world, 4, 19, 20, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, 4, 19, 20, MedModelAlias.MAY_ALIAS,
         "distinct symbolic forwarding roots remain may alias") && ok;
-    ok = mediator_model_expect(world, 5, 19, 20, MedModelAlias.MAY_ALIAS,
+    ok = mediator_model_expect_alias(world, 5, 19, 20, MedModelAlias.MAY_ALIAS,
         "wrong callee context has no formal substitution") && ok;
-    return mediator_model_expect(world, -2, 0, 1, MedModelAlias.MAY_ALIAS,
+    return mediator_model_expect_alias(world, -2, 0, 1, MedModelAlias.MAY_ALIAS,
         "invalid call context is may alias") && ok;
+}
+
+fn void mediator_model_direct_fixture(MedModelWorld* world, MedModelDirectCase kind,
+        int line, String name) {
+    mediator_model_reset(world);
+    world.direct_case = kind;
+    world.direct_line = line;
+    world.direct_name = name;
+}
+
+fn void mediator_model_print(MedModelExpectation* expected, DString* output, long value) {
+    if (output.len() > 0) output.append_string("\n");
+    output.appendf("%d", value);
+    expected.output = output.str_view();
+}
+
+fn long mediator_model_ring_push(MedModelRing* ring, long value) {
+    if (ring.count == 2) return -1;
+    long write_index = (ring.read_pos + ring.count) % 2;
+    ring.values[write_index] = value;
+    ring.count++;
+    return ring.count;
+}
+
+fn long mediator_model_ring_pop(MedModelRing* ring) {
+    if (ring.count == 0) return -1;
+    long value = ring.values[ring.read_pos];
+    ring.read_pos = (ring.read_pos + 1) % 2;
+    ring.count--;
+    return value;
+}
+
+fn MedModelExpectation mediator_model_ring_expect() {
+    MedModelExpectation expected = { .valid = true };
+    DString output = dstring::temp();
+    MedModelRing a;
+    MedModelRing b;
+    (void)mediator_model_ring_push(&a, 10);
+    mediator_model_print(&expected, &output, mediator_model_ring_push(&a, 20));
+    mediator_model_print(&expected, &output, mediator_model_ring_push(&b, 70));
+    mediator_model_print(&expected, &output, mediator_model_ring_pop(&a));
+    long peeked = 100 + a.values[a.read_pos] + 1;
+    mediator_model_print(&expected, &output, peeked);
+    (void)mediator_model_ring_push(&a, 30);
+    mediator_model_print(&expected, &output, mediator_model_ring_pop(&a));
+    mediator_model_print(&expected, &output, mediator_model_ring_pop(&a));
+    mediator_model_print(&expected, &output, mediator_model_ring_pop(&b));
+    mediator_model_print(&expected, &output, mediator_model_ring_pop(&a));
+    mediator_model_print(&expected, &output, a.count);
+    mediator_model_print(&expected, &output, b.count);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_ordered_expect() {
+    MedModelExpectation expected = { .valid = true };
+    DString output = dstring::temp();
+    long[2] cells;
+    long* left = &cells[0];
+    long* right = left;
+    *left = 1;
+    *right = 2;
+    long first = *left;
+    *left = 3;
+    long second = *right;
+    mediator_model_print(&expected, &output, first + second);
+    mediator_model_print(&expected, &output, cells[0]);
+    cells[1] = 73;
+    mediator_model_print(&expected, &output, cells[1]);
+    mediator_model_print(&expected, &output, cells[1]);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_access_expect(MedModelWorld* world,
+        bool alive, int size, int offset, int width) {
+    String reason = "out of bounds";
+    if (!alive) {
+        reason = "dead mediator";
+    } else if (offset > size || width > size - offset) {
+        reason = "out of bounds";
+    } else {
+        return { .valid = true };
+    }
+    MedModelExpectation expected = { .valid = true, .status = 1 };
+    expected.error = string::tformat("FAULT line %d: %s %s",
+        world.direct_line, reason, world.direct_name);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_view_expect(MedModelWorld* world,
+        int size, int length) {
+    int elements = size / 8;
+    if (size % 8 == 0 && length <= elements) return { .valid = true };
+    MedModelExpectation expected = { .valid = true, .status = 1 };
+    expected.error = string::tformat("FAULT line %d: invalid view %s",
+        world.direct_line, world.direct_name);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_partial_expect(MedModelWorld* world) {
+    MedModelExpectation expected = { .valid = true, .status = 1 };
+    DString output = dstring::temp();
+    long caller_cell = 91;
+    mediator_model_print(&expected, &output, caller_cell);
+    expected.error = string::tformat("FAULT line %d: out of bounds %s",
+        world.direct_line, world.direct_name);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_expect(MedModelWorld* world) {
+    switch (world.direct_case) {
+        case MedModelDirectCase.NONE:
+            return { .status = 1, .error = "missing direct model case" };
+        case MedModelDirectCase.RING:
+            return mediator_model_ring_expect();
+        case MedModelDirectCase.ORDERED_ALIAS:
+            return mediator_model_ordered_expect();
+        case MedModelDirectCase.DEAD_FORMALS:
+            return { .valid = true, .output = "42\nDEAD" };
+        case MedModelDirectCase.SHORT_ACCESS:
+            return mediator_model_access_expect(world, true, 4, 0, 8);
+        case MedModelDirectCase.EMPTY_ACCESS:
+            return mediator_model_access_expect(world, true, 0, 0, 8);
+        case MedModelDirectCase.SHORT_VIEW:
+            return mediator_model_view_expect(world, 8, 2);
+        case MedModelDirectCase.EMPTY_VIEW:
+            return mediator_model_view_expect(world, 0, 1);
+        case MedModelDirectCase.DEAD_BEFORE_BOUNDS:
+            return mediator_model_access_expect(world, false, 0, 0, 8);
+        case MedModelDirectCase.PARTIAL_WRITE:
+            return mediator_model_partial_expect(world);
+    }
 }
 
 fn int mediator_model_known_answers() {
@@ -263,5 +426,10 @@ fn int mediator_model_known_answers() {
     mediator_model_call_fixture(&world);
     bool regions_ok = mediator_model_region_answers(&world);
     bool calls_ok = mediator_model_call_answers(&world);
-    return regions_ok && calls_ok ? 0 : 1;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.RING, 0, "");
+    MedModelExpectation direct = mediator_model_expect(&world);
+    bool direct_ok = expect(direct.valid && direct.status == 0 && direct.error.len == 0 &&
+        direct.output == "2\n1\n10\n121\n20\n30\n70\n-1\n0\n0",
+        "two independent Rings follow the direct-call model");
+    return regions_ok && calls_ok && direct_ok ? 0 : 1;
 }

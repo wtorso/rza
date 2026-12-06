@@ -399,7 +399,7 @@ run_proc_contracts() { run_c3 proc_contracts contracts; }
 run_contract_fuzz() { run_c3 contract_fuzz contract-fuzz; }
 run_procedure_calls() {
     if [ -n "${RZA_TARGET_ARCH:-}" ]; then
-        echo "HOST_ONLY procedure_calls value call integration"
+        echo "HOST_ONLY procedure_calls value and ordered mediator call integration"
     else
         run_c3 procedure_calls procedure-calls
     fi

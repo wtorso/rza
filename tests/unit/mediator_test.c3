@@ -217,6 +217,9 @@ fn void verifier_accepts_symbolic_parent_with_constant_view() @test {
 	prepare_formal_view_verifier_case();
 	assert(meds.len() == 5 && meds[3].extent == 2 && meds[4].extent == 1);
 	assert(med_layout(3) == 0 && med_formal_param(4) == 0);
+	assert(med_is_formal_root(0) && !med_is_formal_root(3));
+	assert(!med_is_formal_root(4) && med_has_symbolic_extent(4));
+	assert(!med_is_formal_root(-1) && !med_is_formal_root((int)meds.len()));
 	free_checker();
 }
 
@@ -258,19 +261,20 @@ fn void verifier_rejects_offset_beyond_known_formal_view_parent() @test {
 	expect_formal_struct_error("view nested_m has invalid offset");
 }
 
-fn void check_formal_emission_rejected(bool library) {
+fn void c_emission_opens_only_direct_mediator_formals() @test {
 	prepare_checker("proc p(med input_m:ro):\nret\nret\n");
-	g_lib_mode = library;
+	g_lib_mode = false;
 	String code = emit();
+	assert(code.len > 0 && violations == 0);
+	assert(code.contains("static bool p_p(RezCellMed m_Pp_0)"));
+	free_checker();
+	prepare_checker("proc p(med input_m:ro):\nret\nret\n");
+	g_lib_mode = true;
+	code = emit();
 	assert(code.len == 0 && violations == 1 && lsp_diags.len() == 1);
 	assert(lsp_diags[0].rule == "STRUCT");
 	assert(lsp_diags[0].msg == "C emission for mediator formals is not implemented");
 	free_checker();
-}
-
-fn void c_emission_temporarily_rejects_mediator_formals() @test {
-	check_formal_emission_rejected(false);
-	check_formal_emission_rejected(true);
 }
 
 

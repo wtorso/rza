@@ -51,6 +51,104 @@ const String CRC_VALUE_HOST = "\nstatic int exercise_crc_value(void) {\n"
     "    printf(\"CRC32C_VALUE_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
     "    return 0;\n}\n";
 
+const String DIRECT_ARTIFACT_SOURCE = "res raw, field, 16\nmed raw_m, raw, field\n"
+    "proc mixed(med first_m:rw, value, med middle_m:ro, other, med last_m:rw):\n"
+    "    crc32c result, value, other\n    ret result\nmov x, 1\nmov y, 2\n"
+    "call answer, mixed(raw_m, x, raw_m, y, raw_m)\n"
+    "call mixed(raw_m, x, raw_m, y, raw_m)\nret\n";
+const String ORDERED_ALIAS_SOURCE = "layout Entry: value:i64\n"
+    "res entries, field, Entry[2]\nmed entries_m, entries, field\n"
+    "proc pair(med left_m:rw:Entry, med right_m:rw:Entry):\n"
+    "    mov one, 1\n    store [left_m + 0].value, one\n"
+    "    mov two, 2\n    store [right_m + 0].value, two\n"
+    "    load first, [left_m + 0].value\n    mov three, 3\n"
+    "    store [left_m + 0].value, three\n    load second, [right_m + 0].value\n"
+    "    add result, first, second\n    ret result\n"
+    "proc symbolic(med input_m:rw:Entry):\n    cav scratch, symbolic\n"
+    "    view window_m, input_m, 0, 1\n    mov value, 73\n"
+    "    store [window_m + 0].value, value\n    load result, [window_m + 0].value\n"
+    "    ret result\ncall answer, pair(entries_m, entries_m)\nprint answer\n"
+    "load final, [entries_m + 0].value\nprint final\n"
+    "call viewed, symbolic(entries_m)\nprint viewed\n"
+    "load preserved, [entries_m + 0].value\nprint preserved\nret\n";
+const String DEAD_FORMAL_SOURCE = "cav temporary, field\nres dead, temporary, 8\n"
+    "med dead_m, dead, temporary\nproc unused(med input_m:ro):\n"
+    "    mov result, 42\n    ret result\nproc inspect(med input_m:ro):\n"
+    "    probe input_m\n    ret\ndecay temporary\ncall answer, unused(dead_m)\n"
+    "print answer\ncall inspect(dead_m)\nret\n";
+const String SHORT_ACCESS_SOURCE = "res storage, field, 4\nmed storage_m, storage, field\n"
+    "proc read(med input_m:ro):\n    load result, [input_m + 0]\n"
+    "    print result\n    ret result\ncall answer, read(storage_m)\n"
+    "print answer\nret\n";
+const String EMPTY_ACCESS_SOURCE = "res storage, field, 8\nmed storage_m, storage, field\n"
+    "view empty_m, storage_m, 0, 0\nproc read(med input_m:ro):\n"
+    "    load result, [input_m + 0]\n    print result\n    ret result\n"
+    "call answer, read(empty_m)\nprint answer\nret\n";
+const String SHORT_VIEW_SOURCE = "layout Entry: value:i64\nres entries, field, Entry[1]\n"
+    "med entries_m, entries, field\nproc make_view(med input_m:rw:Entry):\n"
+    "    view window_m, input_m, 0, 2\n    ret\ncall make_view(entries_m)\nret\n";
+const String EMPTY_VIEW_SOURCE = "layout Entry: value:i64\nres entries, field, Entry[1]\n"
+    "med entries_m, entries, field\nview empty_m, entries_m, 0, 0\n"
+    "proc make_view(med input_m:rw:Entry):\n    view window_m, input_m, 0, 1\n"
+    "    ret\ncall make_view(empty_m)\nret\n";
+const String DEAD_BOUNDS_SOURCE = "cav temporary, field\nres storage, temporary, 8\n"
+    "med storage_m, storage, temporary\nview empty_dead_m, storage_m, 0, 0\n"
+    "proc read(med input_m:ro):\n    load result, [input_m + 0]\n"
+    "    ret result\ndecay temporary\ncall answer, read(empty_dead_m)\n"
+    "print answer\nret\n";
+const String PARTIAL_WRITE_SOURCE = "res caller, field, 8\nmed caller_m, caller, field\n"
+    "res empty_storage, field, 8\nmed empty_storage_m, empty_storage, field\n"
+    "view empty_m, empty_storage_m, 0, 0\ncav temporary, field\n"
+    "res dead, temporary, 8\nmed dead_m, dead, temporary\n"
+    "proc fail(med output_m:rw, med first_m:rw, med second_m:rw):\n"
+    "    mov visible, 91\n    store [output_m + 0], visible\n"
+    "    load written, [output_m + 0]\n    print written\n"
+    "    store [first_m + 0], visible\n    store [second_m + 0], visible\n"
+    "    ret visible\ndecay temporary\n"
+    "call answer, fail(caller_m, empty_m, dead_m)\nprint answer\nret\n";
+
+const String DIRECT_RING_SOURCE = "layout Ring: read_pos:i64, count:i64\n"
+    "layout Slot: value:i64\nres ring_a, field, Ring\nres slots_a, field, Slot[2]\n"
+    "res ring_b, field, Ring\nres slots_b, field, Slot[2]\n"
+    "med ring_a_m, ring_a, field\nmed slots_a_m, slots_a, field\n"
+    "med ring_b_m, ring_b, field\nmed slots_b_m, slots_b, field\n"
+    "proc ring_push(med ring_m:rw:Ring, input, med slots_m:rw:Slot):\n"
+    "    cav push_scratch, ring_push\n    load count, [ring_m + 0].count\n"
+    "    mov capacity, 2\n    sub remaining, capacity, count\n"
+    "    brz remaining, push_full\n    load read_pos, [ring_m + 0].read_pos\n"
+    "    add write_pos, read_pos, count\n    mod write_index, write_pos, capacity\n"
+    "    store [slots_m + write_index].value, input\n    inc next_count, count\n"
+    "    store [ring_m + 0].count, next_count\n    jmp push_done(next_count)\n"
+    "push_full:\n    mov rejected, -1\n    jmp push_done(rejected)\n"
+    "push_done(accepted):\n    ret accepted\n"
+    "proc ring_pop(ignored, med ring_m:rw:Ring, med slots_m:rw:Slot):\n"
+    "    cav pop_scratch, ring_pop\n    load count, [ring_m + 0].count\n"
+    "    brz count, pop_empty\n    load read_pos, [ring_m + 0].read_pos\n"
+    "    load output, [slots_m + read_pos].value\n    inc next_pos, read_pos\n"
+    "    mov capacity, 2\n    mod wrapped_pos, next_pos, capacity\n"
+    "    store [ring_m + 0].read_pos, wrapped_pos\n    dec next_count, count\n"
+    "    store [ring_m + 0].count, next_count\n    jmp pop_done(output)\n"
+    "pop_empty:\n    mov rejected, -1\n    jmp pop_done(rejected)\n"
+    "pop_done(answer):\n    ret answer\n"
+    "proc ring_peek(first, med ring_m:ro:Ring, second, med slots_m:ro:Slot):\n"
+    "    load read_pos, [ring_m + 0].read_pos\n"
+    "    load value, [slots_m + read_pos].value\n    add subtotal, first, value\n"
+    "    add result, subtotal, second\n    ret result\n"
+    "mov ten, 10\nmov twenty, 20\nmov thirty, 30\nmov seventy, 70\n"
+    "mov zero, 0\nmov hundred, 100\nmov one, 1\n"
+    "call ring_push(ring_a_m, ten, slots_a_m)\n"
+    "call a_filled, ring_push(ring_a_m, twenty, slots_a_m)\nprint a_filled\n"
+    "call b_filled, ring_push(ring_b_m, seventy, slots_b_m)\nprint b_filled\n"
+    "call a_first, ring_pop(zero, ring_a_m, slots_a_m)\nprint a_first\n"
+    "call peeked, ring_peek(hundred, ring_a_m, one, slots_a_m)\nprint peeked\n"
+    "call ring_push(ring_a_m, thirty, slots_a_m)\n"
+    "call a_second, ring_pop(zero, ring_a_m, slots_a_m)\nprint a_second\n"
+    "call a_third, ring_pop(zero, ring_a_m, slots_a_m)\nprint a_third\n"
+    "call b_only, ring_pop(zero, ring_b_m, slots_b_m)\nprint b_only\n"
+    "call a_empty, ring_pop(zero, ring_a_m, slots_a_m)\nprint a_empty\n"
+    "load a_count, [ring_a_m + 0].count\nprint a_count\n"
+    "load b_count, [ring_b_m + 0].count\nprint b_count\nret\n";
+
 fn int? check_source(String name, String source, int status, String expected_out,
         String expected_err) {
     String path = temp_path(name);
@@ -428,9 +526,91 @@ fn int? check_value_artifacts() {
     return check_value_call_artifact();
 }
 
+fn int? check_direct_source(String name, String source, MedModelDirectCase kind,
+        int line, String med_name) {
+    MedModelWorld world;
+    mediator_model_direct_fixture(&world, kind, line, med_name);
+    MedModelExpectation expected = mediator_model_expect(&world);
+    if (!expect(expected.valid, "direct model accepts directed source")) return 1;
+    return check_source(name, source, expected.status, expected.output, expected.error);
+}
+
+fn int? check_direct_runtime() {
+    if (check_direct_source("direct-rings.rza", DIRECT_RING_SOURCE,
+            MedModelDirectCase.RING, 0, "")! != 0) return 1;
+    if (check_direct_source("direct-alias.rza", ORDERED_ALIAS_SOURCE,
+            MedModelDirectCase.ORDERED_ALIAS, 0, "")! != 0) return 1;
+    if (check_direct_source("direct-dead-formals.rza", DEAD_FORMAL_SOURCE,
+            MedModelDirectCase.DEAD_FORMALS, 0, "")! != 0) return 1;
+    if (check_direct_source("direct-short-access.rza", SHORT_ACCESS_SOURCE,
+            MedModelDirectCase.SHORT_ACCESS, 4, "input_m")! != 0) return 1;
+    if (check_direct_source("direct-empty-access.rza", EMPTY_ACCESS_SOURCE,
+            MedModelDirectCase.EMPTY_ACCESS, 5, "input_m")! != 0) return 1;
+    if (check_direct_source("direct-short-view.rza", SHORT_VIEW_SOURCE,
+            MedModelDirectCase.SHORT_VIEW, 5, "window_m")! != 0) return 1;
+    if (check_direct_source("direct-empty-view.rza", EMPTY_VIEW_SOURCE,
+            MedModelDirectCase.EMPTY_VIEW, 6, "window_m")! != 0) return 1;
+    if (check_direct_source("direct-dead-before-bounds.rza", DEAD_BOUNDS_SOURCE,
+            MedModelDirectCase.DEAD_BEFORE_BOUNDS, 6, "input_m")! != 0) return 1;
+    return check_direct_source("direct-partial-write.rza", PARTIAL_WRITE_SOURCE,
+        MedModelDirectCase.PARTIAL_WRITE, 14, "first_m");
+}
+
+fn int? check_direct_library_closed() {
+    String path = temp_path("direct-lib-closed.rza");
+    write_file(path, DIRECT_ARTIFACT_SOURCE)!;
+    String generated = temp_path("direct-lib-closed.c");
+    ProcessResult result = run_simple({compiler_path(), path, "--emit-lib", "-o", generated})!;
+    bool valid = result.status == 1 && result.stdout_text.len == 0 &&
+        normalize_lines(result.stderr_text) ==
+            "VIOLATION line 0 [STRUCT]: C emission for mediator formals is not implemented";
+    if (!expect(valid, "direct mediator library emission remains closed")) {
+        print_result(result);
+        return 1;
+    }
+    return 0;
+}
+
+fn int? check_direct_artifacts() {
+    String path = temp_path("direct-artifact.rza");
+    write_file(path, DIRECT_ARTIFACT_SOURCE)!;
+    String core = dstring::temp(emit_artifact(path, temp_path("direct-artifact.c"))!).str_view();
+    String signature = "static bool p_mixed(RezCellMed m_Pmixed_0, int64_t v0, "
+        "RezCellMed m_Pmixed_2, int64_t v1, RezCellMed m_Pmixed_4, "
+        "int64_t *rza_result) {";
+    String bound = "if (!p_mixed(m_raw_m, v3, m_raw_m, v4, m_raw_m, &v5)) "
+        "goto rza_fault;";
+    String discarded = "if (!p_mixed(m_raw_m, v3, m_raw_m, v4, m_raw_m, NULL)) "
+        "goto rza_fault;";
+    String hardware = "return p_mixed_crc0_sse42(m_Pmixed_0, v0, m_Pmixed_2, v1, "
+        "m_Pmixed_4, rza_result);";
+    String portable = "return p_mixed_crc0_portable(m_Pmixed_0, v0, m_Pmixed_2, v1, "
+        "m_Pmixed_4, rza_result);";
+    bool ordered = core.contains(signature) && core.contains(bound) &&
+        core.contains(discarded) && core.contains(hardware) && core.contains(portable) &&
+        !core.contains("&m_raw_m") && !core.contains("static RezCellMed m_Pmixed");
+    if (!expect(ordered, "ordered by-value mediator signatures forwarding and calls")) return 1;
+    String mixed = artifact_function(core, signature);
+    if (!expect(mixed.len > 0 && !mixed.contains("rez_deref_cell"),
+            "unused mixed formals have no call-entry dereference")) return 1;
+    path = temp_path("direct-dead-artifact.rza");
+    write_file(path, DEAD_FORMAL_SOURCE)!;
+    core = dstring::temp(emit_artifact(path, temp_path("direct-dead-artifact.c"))!).str_view();
+    String unused = artifact_function(core,
+        "static bool p_unused(RezCellMed m_Punused_0, int64_t *rza_result) {");
+    String inspect = artifact_function(core, "static bool p_inspect(RezCellMed m_Pinspect_0) {");
+    bool no_entry = unused.len > 0 && !unused.contains("rez_deref_cell") &&
+        inspect.len > 0 && inspect.contains("rez_deref_cell(m_Pinspect_0)") &&
+        !inspect.contains("void *p_input_m");
+    if (!expect(no_entry, "dead formals are dereferenced only by their operations")) return 1;
+    return check_direct_library_closed();
+}
+
 fn int? procedure_calls_run() {
     reset_temp_dir()!;
     if (mediator_model_known_answers() != 0) return 1;
+    if (check_direct_runtime()! != 0) return 1;
+    if (check_direct_artifacts()! != 0) return 1;
     if (check_header_matrix()! != 0) return 1;
     if (check_nested_and_zero()! != 0) return 1;
     if (check_parameter_boundary()! != 0) return 1;

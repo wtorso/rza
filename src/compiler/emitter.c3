@@ -199,41 +199,46 @@ fn void emit_decay_subtree(Output* out, int ind, int f) {
     }
 }
 
-fn Cell* validated_access_cell(Instr* ins) {
+fn int validated_access_layout(Instr* ins) {
     assert(ins.x >= 0 && ins.x < (int)meds.len());
-    Cell* cell = &cells[meds[ins.x].cell];
+    int layout = med_layout(ins.x);
     if (ins.y < 0) {
-        assert(cell.layout == -1);
+        assert(layout == -1);
         assert(ins.y == -1);
-        return cell;
+        return layout;
     }
-    assert(cell.layout >= 0 && cell.layout < (int)layouts.len());
-    Layout layout = layouts[cell.layout];
-    assert(ins.y >= layout.first_field);
-    assert(ins.y < layout.first_field + layout.field_count);
+    assert(layout >= 0 && layout < (int)layouts.len());
+    Layout typed = layouts[layout];
+    assert(ins.y >= typed.first_field);
+    assert(ins.y < typed.first_field + typed.field_count);
     assert(ins.y < (int)layout_fields.len());
     assert(ins.scalar_type == layout_fields[ins.y].scalar_type);
-    return cell;
+    return layout;
 }
 
 fn void append_access_offset(DString* out, Instr* ins) {
-    Cell* cell = validated_access_cell(ins);
-    if (cell.layout < 0) {
+    int layout = validated_access_layout(ins);
+    if (layout < 0) {
         if (ins.c >= 0) { out.appendf("%s", value_cname(ins.c)); }
         else { out.appendf("%d", ins.b); }
         return;
     }
-    int stride = layouts[cell.layout].size_bytes;
+    int stride = layouts[layout].size_bytes;
     int field_offset = layout_fields[ins.y].offset_bytes;
-    assert(stride > 0 && cell.element_count > 0);
+    assert(stride > 0);
     if (ins.c >= 0) {
         out.appendf("(uint64_t)%s * %d + %d",
             value_cname(ins.c), stride, field_offset);
     } else {
-        assert(ins.b >= 0 && ins.b < cell.element_count);
+        assert(ins.b >= 0);
         long offset = (long)ins.b * stride + field_offset;
-        int width = scalar_width(ins.scalar_type);
-        assert(offset >= 0 && offset + width <= cell.size);
+        int ci = med_concrete_cell(ins.x);
+        if (ci >= 0) {
+            Cell* cell = &cells[ci];
+            assert(cell.element_count > 0 && ins.b < cell.element_count);
+            int width = scalar_width(ins.scalar_type);
+            assert(offset >= 0 && offset + width <= cell.size);
+        }
         out.appendf("%d", offset);
     }
     assert(out.len() < OFFSET_STRING_BYTES);
@@ -331,17 +336,17 @@ fn void emit_fault_support(Output* out) {
 }
 
 fn void emit_dynamic_bounds_guard(Output* out, int ind, Instr* ins) {
-    Cell* cell = validated_access_cell(ins);
+    int layout = validated_access_layout(ins);
     int width = scalar_width(ins.scalar_type);
     pad(out, ind);
-    if (cell.layout >= 0 && ins.c >= 0) {
-        int stride = layouts[cell.layout].size_bytes;
+    if (layout >= 0 && ins.c >= 0) {
+        int stride = layouts[layout].size_bytes;
         out.appendf("if (%s < 0 || (uint64_t)%s >= %s.size / %d) {\n",
             value_cname(ins.c), value_cname(ins.c), meds[ins.x].cname, stride);
     } else {
         long offset = ins.b;
-        if (cell.layout >= 0) {
-            int stride = layouts[cell.layout].size_bytes;
+        if (layout >= 0) {
+            int stride = layouts[layout].size_bytes;
             offset = offset * stride + layout_fields[ins.y].offset_bytes;
         }
         if (ins.c >= 0) {
@@ -364,9 +369,9 @@ fn void emit_bounds_guard(Output* out, int ind, Instr* ins) {
         return;
     }
     if (ins.c < 0) return;
-    Cell* cell = validated_access_cell(ins);
+    int layout = validated_access_layout(ins);
     pad(out, ind);
-    if (cell.layout >= 0) {
+    if (layout >= 0) {
         out.appendf("if (%s < 0 || (uint64_t)%s >= %d) {\n",
             value_cname(ins.c), value_cname(ins.c), extent);
     } else {
@@ -898,8 +903,8 @@ fn String view_snapshot_name(int mi, String kind) {
 fn void emit_view_build(Output* out, int ind, int mi) {
 	int source = meds[mi].view_source;
 	assert(source >= 0 && source < (int)meds.len());
-	int ci = meds[mi].cell;
-	int stride = cells[ci].layout >= 0 ? layouts[cells[ci].layout].size_bytes : 1;
+	int layout = med_layout(mi);
+	int stride = layout >= 0 ? layouts[layout].size_bytes : 1;
 	pad(out, ind);
 	out.append_string("if (!rez_view_cell(\n");
 	pad(out, ind + 1);
@@ -1448,8 +1453,12 @@ fn void emit_proc_signature(Output* out, Proc* p, String cname) {
     bool separator = false;
     for (int i = 0; i < p.param_count; i++) {
         ProcParam param = proc_params[(sz)(p.first_param + i)];
-        if (param.kind != ProcParamKind.VALUE) continue;
-        out.appendf("%sint64_t %s", separator ? ", " : "", value_cname(param.value));
+        if (param.kind == ProcParamKind.VALUE) {
+            out.appendf("%sint64_t %s", separator ? ", " : "", value_cname(param.value));
+        } else {
+            assert(param.kind == ProcParamKind.MEDIATOR);
+            out.appendf("%sRezCellMed %s", separator ? ", " : "", meds[param.med].cname);
+        }
         separator = true;
     }
     if (p.returns_value) {
@@ -1464,8 +1473,12 @@ fn void emit_proc_forward_arguments(Output* out, Proc* p, String result) {
     bool separator = false;
     for (int i = 0; i < p.param_count; i++) {
         ProcParam param = proc_params[(sz)(p.first_param + i)];
-        if (param.kind != ProcParamKind.VALUE) continue;
-        out.appendf("%s%s", separator ? ", " : "", value_cname(param.value));
+        if (param.kind == ProcParamKind.VALUE) {
+            out.appendf("%s%s", separator ? ", " : "", value_cname(param.value));
+        } else {
+            assert(param.kind == ProcParamKind.MEDIATOR);
+            out.appendf("%s%s", separator ? ", " : "", meds[param.med].cname);
+        }
         separator = true;
     }
     if (p.returns_value) out.appendf("%s%s", separator ? ", " : "", result);
@@ -1475,14 +1488,20 @@ fn void emit_call(Output* out, int ind, Instr* ins) {
     Proc* callee = &procs[ins.x];
     pad(out, ind);
     out.appendf("if (!%s(", callee.cname);
+    bool separator = false;
     for (int i = 0; i < ins.c; i++) {
         CallArg arg = call_args[ins.b + i];
-        if (arg.kind != ProcParamKind.VALUE) continue;
-        out.appendf("%s%s", i == 0 ? "" : ", ", value_cname(arg.value));
+        if (arg.kind == ProcParamKind.VALUE) {
+            out.appendf("%s%s", separator ? ", " : "", value_cname(arg.value));
+        } else {
+            assert(arg.kind == ProcParamKind.MEDIATOR);
+            out.appendf("%s%s", separator ? ", " : "", meds[arg.med].cname);
+        }
+        separator = true;
     }
     if (callee.returns_value) {
         String result = ins.a >= 0 ? cat({ "&", value_cname(ins.a) }) : "NULL";
-        out.appendf("%s%s", ins.c == 0 ? "" : ", ", result);
+        out.appendf("%s%s", separator ? ", " : "", result);
     }
     out.append_string(")) goto rza_fault;\n");
 }
@@ -1672,6 +1691,14 @@ fn void emit_proc_result_publish(Output* out, Proc* p) {
     out.appendf("    if (rza_result != NULL) *rza_result = ret_P_%s;\n", p.name);
 }
 
+fn void emit_proc_mediator_references(Output* out, Proc* p) {
+    for (int i = 0; i < p.param_count; i++) {
+        ProcParam param = proc_params[(sz)(p.first_param + i)];
+        if (param.kind != ProcParamKind.MEDIATOR) continue;
+        out.appendf("    (void)%s;\n", meds[param.med].cname);
+    }
+}
+
 fn void emit_proc_body(Output* out, int pi, bool lifecycle) {
     Proc* p = &procs[pi];
     scan_live_values(pi + 1, &function_live_values);
@@ -1680,6 +1707,7 @@ fn void emit_proc_body(Output* out, int pi, bool lifecycle) {
     emit_body(out, pi + 1);
     emit_proc_drain(out, lifecycle);
     emit_value_writeonly(out, 1, &function_live_values);
+    emit_proc_mediator_references(out, p);
     emit_drain_result_check(out);
     if (lifecycle) emit_proc_frame_decay(out, p);
     emit_proc_result_publish(out, p);
@@ -1836,6 +1864,7 @@ fn void emit_host_api(Output* out) {
                     frames[i].name, fexpr((int)i));
     }
     for (sz i = 0; i < meds.len(); i++) {
+        if (med_has_symbolic_extent((int)i)) continue;
         int ci = meds[i].cell;
         assert(ci >= 0);
         assert(ci < (int)cells.len());
@@ -1895,6 +1924,22 @@ fn void emit_view_snapshot_storage(Output* out, int mi) {
                 view_snapshot_name(mi, "init"));
 }
 
+fn void emit_global_med_and_view_storage(Output* out) {
+    for (sz i = 0; i < meds.len(); i++) {
+        assert(meds[i].cname.len > 0);
+        if (med_is_formal_root((int)i)) continue;
+        if (!med_has_symbolic_extent((int)i)) {
+            assert(meds[i].cell >= 0);
+            assert(meds[i].cell < (int)cells.len());
+            assert(meds[i].gen > 0);
+            if (meds[i].scope == 0) {
+                out.appendf("[[maybe_unused]] static RezCellMed %s;\n", meds[i].cname);
+            }
+        }
+        if (meds[i].view_source >= 0) emit_view_snapshot_storage(out, (int)i);
+    }
+}
+
 fn void emit_static_storage(Output* out) {
     out.append_string("static RezCavity S_field;\n");
     out.append_string("static RezCavity *f_field = &S_field;\n");
@@ -1921,16 +1966,7 @@ fn void emit_static_storage(Output* out) {
             out.appendf("static void *%s;\n", cells[i].cname);
         }
     }
-    for (sz i = 0; i < meds.len(); i++) {
-        assert(meds[i].cell >= 0);
-        assert(meds[i].cell < (int)cells.len());
-        assert(meds[i].cname.len > 0);
-        assert(meds[i].gen > 0);
-        if (meds[i].scope == 0) {
-            out.appendf("[[maybe_unused]] static RezCellMed %s;\n", meds[i].cname);
-        }
-        if (meds[i].view_source >= 0) emit_view_snapshot_storage(out, (int)i);
-    }
+    emit_global_med_and_view_storage(out);
     for (sz i = 0; i < procs.len(); i++) {
         assert(procs[i].frame >= 0);
         assert(procs[i].frame < (int)frames.len());
@@ -1954,9 +1990,12 @@ fn void emit_static_storage(Output* out) {
             }
         }
         for (sz j = 0; j < meds.len(); j++) {
-            assert(meds[j].cell >= 0);
-            assert(meds[j].cell < (int)cells.len());
-            assert(meds[j].gen > 0);
+            if (med_is_formal_root((int)j)) continue;
+            if (!med_has_symbolic_extent((int)j)) {
+                assert(meds[j].cell >= 0);
+                assert(meds[j].cell < (int)cells.len());
+                assert(meds[j].gen > 0);
+            }
             if (meds[j].scope == pscope) {
                 out.appendf("[[maybe_unused]] static RezCellMed %s;\n", meds[j].cname);
             }
@@ -1966,7 +2005,7 @@ fn void emit_static_storage(Output* out) {
 }
 
 fn bool reject_mediator_formal_emission() {
-    if (!program_has_mediator_formals()) return false;
+    if (!g_lib_mode || !program_has_mediator_formals()) return false;
     viol(0, "STRUCT", "C emission for mediator formals is not implemented");
     return true;
 }
