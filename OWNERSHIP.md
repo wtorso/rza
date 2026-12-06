@@ -70,6 +70,20 @@ callee declares, so `ro` cannot become `rw` through a direct or transitive call 
 hold at most 64 global mediators independently of the ordered-parameter limit and are erased
 before C generation without altering the host ABI.
 
+Alias provenance is separate from lifetime. Different concrete cells do not alias even when they
+share a home frame. Views retain their root while immediate offset and length chains normalize to
+half-open byte regions using checked `uint128` addition and multiplication; typed views use the
+nominal root layout's stride. Identical non-empty regions of one root may be `MustAlias`, and
+disjoint non-empty regions may be `NoAlias`. Overlap, subset, nested, dynamic, unknown, and empty
+same-root regions are `MayAlias`. Empty ranges are not access-validity proofs.
+
+Generic formal/formal and formal/global queries are `MayAlias`. A query tied to one explicit call
+instruction substitutes only that callee's formal roots through its ordered actuals, composing any
+formal-derived views over the actual regions. A forwarded caller formal remains symbolic after
+that one substitution. `AliasProof` retains the query coordinates, and validation recomputes the
+relation and rejects forged coordinates, relations, callees, or call contexts. There is no global
+alias cache, trusted noalias annotation, unconditional callsite summary, or runtime-check elision.
+
 ### Cascades
 
 A cascade has ordered input mediators and one eight-byte OUT cell. A synchronous cascade uses an

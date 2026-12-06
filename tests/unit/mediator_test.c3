@@ -417,3 +417,180 @@ fn void value_actual_with_same_named_mediator_uses_value_namespace() @test {
 	assert(call_args[0].med == -1);
 	free_checker();
 }
+
+fn void assert_alias(int left, int right, int call, AliasRelation want) {
+	AliasProof proof = med_alias_proof(left, right, call);
+	assert(proof.relation == want);
+	assert(proof.left == left && proof.right == right && proof.call == call);
+	assert(med_alias_proof_valid(proof, left, right, call));
+}
+
+fn void checked_region_arithmetic_uses_uint128_boundaries() @test {
+	uint128 maximum = ~((uint128)0);
+	uint128 result = 0;
+	assert(region_add(5, 7, &result) && result == 12);
+	assert(region_add(maximum, 0, &result) && result == maximum);
+	assert(region_add(maximum - 1, 1, &result) && result == maximum);
+	assert(!region_add(maximum, 1, &result));
+	assert(region_mul(0, maximum, &result) && result == 0);
+	assert(region_mul(6, 7, &result) && result == 42);
+	assert(region_mul(maximum, 1, &result) && result == maximum);
+	assert(region_mul(maximum / 2, 2, &result) && result == maximum - 1);
+	assert(!region_mul(maximum, 2, &result));
+	assert(!region_mul(maximum / 2 + 1, 2, &result));
+}
+
+fn void concrete_alias_regions_use_roots_and_checked_byte_extents() @test {
+	prepare_checker("layout Entry: value:i64\nres a, field, Entry[8]\n"
+		"res b, field, Entry[8]\nmed a_m, a, field\nmed b_m, b, field\n"
+		"mov offset, 3\nview whole_m, a_m, 0, 8\nview head_m, a_m, 0, 4\n"
+		"view tail_m, a_m, 4, 4\nview overlap_m, a_m, 3, 3\n"
+		"view subset_m, a_m, 1, 2\nview nested_m, subset_m, 0, 1\n"
+		"view dynamic_offset_m, a_m, offset, 2\n"
+		"view dynamic_length_m, a_m, 0, offset\nview empty_m, a_m, 2, 0\n"
+		"view empty_again_m, a_m, 2, 0\nret\n");
+	int a = find_med("a_m", 0);
+	int b = find_med("b_m", 0);
+	int whole = find_med("whole_m", 0);
+	int head = find_med("head_m", 0);
+	int tail = find_med("tail_m", 0);
+	int overlap = find_med("overlap_m", 0);
+	int subset = find_med("subset_m", 0);
+	int nested = find_med("nested_m", 0);
+	int dynamic_offset = find_med("dynamic_offset_m", 0);
+	int dynamic_length = find_med("dynamic_length_m", 0);
+	int empty = find_med("empty_m", 0);
+	int empty_again = find_med("empty_again_m", 0);
+	assert(cells[meds[a].root].home == cells[meds[b].root].home);
+	assert_alias(a, b, -1, AliasRelation.NO_ALIAS);
+	assert_alias(a, a, -1, AliasRelation.MUST_ALIAS);
+	assert_alias(a, whole, -1, AliasRelation.MUST_ALIAS);
+	assert_alias(head, tail, -1, AliasRelation.NO_ALIAS);
+	assert_alias(head, overlap, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(head, subset, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(subset, nested, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(head, nested, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(a, dynamic_offset, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(a, dynamic_length, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(dynamic_offset, dynamic_length, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(empty, empty, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(empty, empty_again, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(empty, b, -1, AliasRelation.NO_ALIAS);
+	free_checker();
+}
+
+fn void prepare_alias_call_case() {
+	prepare_checker("layout Entry: value:i64\nres a, field, Entry[8]\n"
+		"res b, field, Entry[8]\nmed a_m, a, field\nmed b_m, b, field\n"
+		"view a_head_m, a_m, 0, 4\nview a_tail_m, a_m, 4, 4\n"
+		"view a_same_m, a_m, 0, 4\nview a_overlap_m, a_m, 3, 3\n"
+		"view a_empty_m, a_m, 2, 0\n"
+		"proc pair(med left_m:ro:Entry, med right_m:ro:Entry):\n"
+		"view left_view_m, left_m, 1, 2\nview nested_m, left_view_m, 0, 1\n"
+		"view right_view_m, right_m, 1, 2\nret\n"
+		"proc single(med only_m:ro:Entry):\nret\n"
+		"proc forward(med caller_left_m:rw:Entry, med caller_right_m:rw:Entry):\n"
+		"call pair(caller_left_m, caller_left_m)\n"
+		"call pair(caller_left_m, caller_right_m)\nret\n"
+		"call pair(a_m, a_m)\ncall pair(a_m, b_m)\n"
+		"call pair(a_head_m, a_tail_m)\ncall pair(a_head_m, a_same_m)\n"
+		"call pair(a_head_m, a_overlap_m)\ncall pair(a_empty_m, a_empty_m)\n"
+		"call single(a_m)\ncall forward(a_m, a_m)\ncall forward(a_m, b_m)\nret\n");
+}
+
+fn int alias_call_at_line(int line) {
+	for (sz i = 0; i < instrs.len(); i++) {
+		if (instrs[i].op == Op.CALL && instrs[i].line == line) return (int)i;
+	}
+	return -1;
+}
+
+fn int alias_formal_med(int proc, int position) {
+	return proc_params[(sz)(procs[(sz)proc].first_param + position)].med;
+}
+
+fn void generic_formal_and_derived_views_remain_conservative() @test {
+	prepare_alias_call_case();
+	int a = find_med("a_m", 0);
+	int left = alias_formal_med(0, 0);
+	int right = alias_formal_med(0, 1);
+	int left_view = find_med("left_view_m", 1);
+	int right_view = find_med("right_view_m", 1);
+	assert_alias(left, right, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(left, a, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(left_view, right_view, -1, AliasRelation.MAY_ALIAS);
+	assert_alias(left_view, a, -1, AliasRelation.MAY_ALIAS);
+	free_checker();
+}
+
+fn void callsite_alias_proofs_are_ordered_and_local() @test {
+	prepare_alias_call_case();
+	int left = alias_formal_med(0, 0);
+	int right = alias_formal_med(0, 1);
+	int left_view = find_med("left_view_m", 1);
+	int nested = find_med("nested_m", 1);
+	int right_view = find_med("right_view_m", 1);
+	int same = alias_call_at_line(22);
+	int different = alias_call_at_line(23);
+	int disjoint = alias_call_at_line(24);
+	int identical = alias_call_at_line(25);
+	int overlap = alias_call_at_line(26);
+	int empty = alias_call_at_line(27);
+	assert(same >= 0 && different >= 0 && disjoint >= 0 && identical >= 0);
+	assert(overlap >= 0 && empty >= 0);
+	assert_alias(left, right, same, AliasRelation.MUST_ALIAS);
+	assert_alias(left, right, different, AliasRelation.NO_ALIAS);
+	assert_alias(left, right, disjoint, AliasRelation.NO_ALIAS);
+	assert_alias(left, right, identical, AliasRelation.MUST_ALIAS);
+	assert_alias(left, right, overlap, AliasRelation.MAY_ALIAS);
+	assert_alias(left, right, empty, AliasRelation.MAY_ALIAS);
+	assert_alias(left_view, right_view, same, AliasRelation.MUST_ALIAS);
+	assert_alias(left_view, right_view, different, AliasRelation.NO_ALIAS);
+	assert_alias(left_view, right_view, disjoint, AliasRelation.NO_ALIAS);
+	assert_alias(left_view, nested, same, AliasRelation.MAY_ALIAS);
+	free_checker();
+}
+
+fn void forwarded_formals_stop_after_one_call_substitution() @test {
+	prepare_alias_call_case();
+	int left = alias_formal_med(0, 0);
+	int right = alias_formal_med(0, 1);
+	int caller_left = alias_formal_med(2, 0);
+	int caller_right = alias_formal_med(2, 1);
+	int repeated = alias_call_at_line(19);
+	int distinct = alias_call_at_line(20);
+	int top_same = alias_call_at_line(29);
+	int top_different = alias_call_at_line(30);
+	assert(repeated >= 0 && distinct >= 0 && top_same >= 0 && top_different >= 0);
+	assert_alias(left, right, repeated, AliasRelation.MAY_ALIAS);
+	assert_alias(left, right, distinct, AliasRelation.MAY_ALIAS);
+	assert_alias(caller_left, caller_right, top_same, AliasRelation.MUST_ALIAS);
+	assert_alias(caller_left, caller_right, top_different, AliasRelation.NO_ALIAS);
+	free_checker();
+}
+
+fn void forged_and_wrong_context_alias_proofs_are_rejected() @test {
+	prepare_alias_call_case();
+	int left = alias_formal_med(0, 0);
+	int right = alias_formal_med(0, 1);
+	int same = alias_call_at_line(22);
+	int different = alias_call_at_line(23);
+	int wrong_callee = alias_call_at_line(28);
+	AliasProof proof = med_alias_proof(left, right, same);
+	assert(!med_alias_proof_valid(proof, left, right, different));
+	assert(!med_alias_proof_valid(proof, right, left, same));
+	assert(!med_alias_proof_valid(proof, left, right, -1));
+	AliasProof forged = proof;
+	forged.relation = AliasRelation.NO_ALIAS;
+	assert(!med_alias_proof_valid(forged, left, right, same));
+	forged = med_alias_proof(left, right, different);
+	forged.relation = AliasRelation.MUST_ALIAS;
+	assert(!med_alias_proof_valid(forged, left, right, different));
+	AliasProof wrong = med_alias_proof(left, right, wrong_callee);
+	assert(wrong.relation == AliasRelation.MAY_ALIAS);
+	assert(!med_alias_proof_valid(wrong, left, right, wrong_callee));
+	assert(!med_alias_proof_valid(proof, left, right, -2));
+	assert(!med_alias_proof_valid(proof, left, right, (int)instrs.len()));
+	assert(!med_alias_proof_valid(proof, -1, right, same));
+	free_checker();
+}

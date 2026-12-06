@@ -89,6 +89,7 @@ build_test_runner() {
             tests/integration/contracts/contract_fuzz.c3 \
             tests/integration/procedures/procedure_calls.c3 \
             tests/integration/procedures/procedure_call_model.c3 \
+            tests/integration/procedures/mediator_call_model.c3 \
             tests/integration/procedures/procedure_call_fuzz.c3 \
             tests/integration/lsp/lsp_smoke.c3 \
             tests/integration/lsp/lsp_navigation_smoke.c3 \

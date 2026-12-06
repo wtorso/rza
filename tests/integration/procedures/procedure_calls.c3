@@ -430,6 +430,7 @@ fn int? check_value_artifacts() {
 
 fn int? procedure_calls_run() {
     reset_temp_dir()!;
+    if (mediator_model_known_answers() != 0) return 1;
     if (check_header_matrix()! != 0) return 1;
     if (check_nested_and_zero()! != 0) return 1;
     if (check_parameter_boundary()! != 0) return 1;
