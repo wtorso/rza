@@ -33,6 +33,18 @@ fn int med_home(int mi) {
 	return cells[med.root].home;
 }
 
+fn int med_actual_access(int caller, int actual_med) {
+	if (caller < 0 || caller > (int)procs.len() || actual_med < 0 ||
+			actual_med >= (int)meds.len()) return -1;
+	if (med_is_formal(actual_med)) {
+		int position = proc_mediator_param(actual_med, caller);
+		if (position < 0) return -1;
+		Proc proc = procs[(sz)(caller - 1)];
+		return proc_params[(sz)(proc.first_param + position)].read_only ? 0 : 1;
+	}
+	return proc_med_access(actual_med, caller);
+}
+
 fn int proc_mediator_param(int med, int func) {
 	if (med < 0 || med >= (int)meds.len() || func <= 0 ||
 			func > (int)procs.len()) return -1;

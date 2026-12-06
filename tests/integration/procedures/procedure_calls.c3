@@ -83,6 +83,28 @@ fn int? check_valid_source(String name, String source, String expected) {
     return check_source(name, source, 0, expected, "");
 }
 
+fn int? check_validation_only_source(String name, String source) {
+    String path = temp_path(name);
+    write_file(path, source)!;
+    ProcessResult result = run_simple({compiler_path(), path})!;
+    bool valid = result.status == 0 && result.stdout_text.len == 0 && result.stderr_text.len == 0;
+    if (!expect(valid, name)) {
+        print_result(result);
+        return 1;
+    }
+    return 0;
+}
+
+fn int? check_mediator_actual_validation() {
+    String source = "layout Entry: value:i64\nres raw, field, 8\nres entries, field, Entry[2]\n"
+        "med raw_m, raw, field\nmed entries_m, entries, field\n"
+        "proc leaf(value, med input_m:rw:Entry):\n    ret\n"
+        "proc middle(med input_m:rw:Entry, value):\n    call leaf(value, input_m)\n"
+        "    ret\nmov value, 7\ncall leaf(value, entries_m)\n"
+        "call middle(entries_m, value)\ncall middle(entries_m, value)\nret\n";
+    return check_validation_only_source("mediator-actuals.rza", source);
+}
+
 fn int? check_invalid_source(String name, String source, String expected) {
     String path = temp_path(name);
     write_file(path, source)!;
@@ -243,6 +265,27 @@ fn int? check_call_diagnostics() {
         "comptime value X is not a runtime value");
 }
 
+fn int? check_mediator_actual_diagnostics() {
+    if (expect_invalid("mediator-as-value.rza", "res raw, field, 8\nmed raw_m, raw, field\n"
+            "proc id(value):\n    ret value\ncall id(raw_m)\nret\n", 5, "STRUCT",
+            "call id: mediator raw_m is not a value actual")! != 0) return 1;
+    if (expect_invalid("value-as-mediator.rza", "res raw, field, 8\nmed raw_m, raw, field\n"
+            "proc consume(med input_m:ro):\n    ret\nmov x, 1\ncall consume(x)\nret\n", 6,
+            "STRUCT", "call consume: value x is not a mediator actual")! != 0) return 1;
+    if (expect_invalid("mediator-return.rza", "res raw, field, 8\nmed raw_m, raw, field\n"
+            "proc bad():\n    ret raw_m\n", 4, "STRUCT", "unknown value raw_m")! != 0) return 1;
+    if (expect_invalid("mediator-block.rza", "res raw, field, 8\nmed raw_m, raw, field\n"
+            "jmp join(raw_m)\njmp done\njoin(value):\n    print value\n    jmp done\n"
+            "done:\nret\n", 3, "STRUCT", "unknown value raw_m")! != 0) return 1;
+    if (expect_invalid("mediator-scalar.rza", "res raw, field, 8\nmed raw_m, raw, field\n"
+            "print raw_m\nret\n", 3, "STRUCT", "unknown value raw_m")! != 0) return 1;
+    String escalation = "res raw, field, 8\nmed raw_m, raw, field\n"
+        "proc leaf(med input_m:rw):\n    ret\nproc middle(med input_m:ro):\n"
+        "    call leaf(input_m)\n    ret\ncall middle(raw_m)\nret\n";
+    return expect_invalid("mediator-ro-rw.rza", escalation, 6, "STRUCT",
+        "proc middle: call requires rw access to input_m (callee leaf)");
+}
+
 fn int? check_return_diagnostics() {
     if (expect_invalid("top-return.rza", "mov x, 1\nret x\n", 2, "STRUCT",
             "top-level ret cannot return a value")! != 0) return 1;
@@ -382,6 +425,8 @@ fn int? procedure_calls_run() {
     if (check_parameter_boundary()! != 0) return 1;
     if (check_header_diagnostics()! != 0) return 1;
     if (check_call_diagnostics()! != 0) return 1;
+    if (check_mediator_actual_diagnostics()! != 0) return 1;
+    if (check_mediator_actual_validation()! != 0) return 1;
     if (check_return_diagnostics()! != 0) return 1;
     if (check_direct_procedure_diagnostics()! != 0) return 1;
     if (check_call_cfg_diagnostics()! != 0) return 1;

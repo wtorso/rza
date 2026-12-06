@@ -338,12 +338,34 @@ fn bool verify_edges() {
 }
 
 fn bool verify_call_argument(CallArg arg, int line) {
+    if (arg.kind == ProcParamKind.MEDIATOR) {
+        if (arg.value != -1 || !verify_med_index(arg.med)) {
+            return verify_struct_error(line, "invalid call argument mediator");
+        }
+        return true;
+    }
     if (arg.kind != ProcParamKind.VALUE) {
         return verify_struct_error(line, "invalid call argument kind");
     }
     if (!verify_value_index(arg.value) || values[arg.value].kind != ValueKind.RUNTIME ||
             arg.med != -1) {
         return verify_struct_error(line, "invalid call argument value");
+    }
+    return true;
+}
+
+fn bool verify_mediator_call_argument(Instr ins, ProcParam formal, CallArg actual) {
+    if (med_layout(actual.med) != formal.layout) {
+        return verify_struct_error(ins.line, "invalid call argument layout");
+    }
+    Med med = meds[actual.med];
+    int access = med_actual_access(ins.func, actual.med);
+    bool wrong_scope = med.scope != 0 && med.scope != ins.func;
+    if (med.cascade >= 0 || wrong_scope || access < 0) {
+        return verify_struct_error(ins.line, "invalid call argument substitution");
+    }
+    if (!formal.read_only && access == 0) {
+        return verify_struct_error(ins.line, "invalid call argument capability");
     }
     return true;
 }
@@ -362,7 +384,9 @@ fn bool verify_call_signature(Instr ins) {
         if (actual.kind != formal.kind) {
             return verify_struct_error(ins.line, "invalid call argument signature");
         }
-        if (values[actual.value].block != ins.block) {
+        if (formal.kind == ProcParamKind.MEDIATOR) {
+            if (!verify_mediator_call_argument(ins, formal, actual)) return false;
+        } else if (values[actual.value].block != ins.block) {
             return verify_struct_error(ins.line, "invalid call argument value");
         }
     }

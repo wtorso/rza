@@ -49,11 +49,16 @@ Its root is the corresponding global `proc_params` index, with no concrete cell,
 generation, or extent. The same source name is valid in different procedures. Shadowing a global
 mediator, a suffix entry, another formal, or a local mediator or view is invalid.
 
-Calls read existing named runtime value actuals positionally into independent snapshots. Immediates
-and comptime expressions require an explicit `mov` first. A procedure has one terminal `ret` or
-`ret value`; its result source is also a named runtime value defined on every path. A caller may
-bind a value result to a fresh destination or discard it with an unbound call. Binding a void result
-is a violation, and discarding never skips the callee's normal return obligations.
+Calls resolve actuals positionally by formal kind. Value actuals are existing named runtime values
+read into independent snapshots. Immediates and comptime expressions require an explicit `mov`
+first. Mediator actuals name visible mediators and retain their ordered IDs, including repetitions.
+Raw formals accept only raw actuals; typed formals require the same nominal layout, independent of
+the actual cell's element count. Forwarding a formal preserves its identity and access. Wrong
+actual kinds, unknown actuals, and layout mismatches are static violations. A procedure has one
+terminal `ret` or `ret value`; its result source is also a named runtime value defined on every
+path. A caller may bind a value result to a fresh destination or discard it with an unbound call.
+Binding a void result is a violation, and discarding never skips the callee's normal return
+obligations.
 
 Global-access contracts are a separate suffix after the ordered parameter list, not mediator
 parameters. A contracted procedure lists existing global mediators as `ro` or `rw`. A mediator
@@ -200,11 +205,11 @@ do not publish OUT. Empty await succeeds with zero.
 
 ### `call` and `ret`
 
-Static rules reject unknown procedures, recursion, wrong arity, non-runtime or non-dominating
-actuals, invalid result binding and return forms, and every unlisted or `ro`-to-`rw` call chain.
-Each invocation starts with fresh runtime values and, when needed, a reset procedure frame. Actuals
-are read in positional order before any callee instruction; no value argument aliases a caller
-value.
+Static rules reject unknown procedures, recursion, wrong arity, actual kind or nominal layout
+mismatches, non-runtime or non-dominating value actuals, invalid result binding and return forms,
+and every unlisted or `ro`-to-`rw` call chain. Each invocation starts with fresh runtime values and,
+when needed, a reset procedure frame. Actuals are resolved in positional order before any callee
+instruction; no value argument aliases a caller value, and mediator forwarding preserves capability.
 
 A successful value return reads the result snapshot, drains the existing program-wide async FIFO,
 checks the drain result, closes the procedure frame and subtree, and only then publishes the

@@ -253,11 +253,55 @@ fn void verifier_rejects_reserved_call_argument_metadata() @test {
     free_checker();
 }
 
-fn void verifier_rejects_mediator_actuals_in_ir_b1() @test {
-    prepare_value_call();
+fn void prepare_mediator_actual_call() {
+    prepare_checker("layout Entry: value:i64\nlayout Other: value:i64\n"
+        "res entries, field, Entry[2]\nres others, field, Other[2]\n"
+        "med entries_m, entries, field\nmed other_m, others, field\n"
+        "proc consume(value, med input_m:rw:Entry):\nret\n"
+        "mov input, 7\ncall consume(input, entries_m)\nret\n");
+}
+
+fn void verifier_accepts_mediator_actual_structure() @test {
+    prepare_mediator_actual_call();
+    assert(call_arg_count == 2 && call_args[0].kind == ProcParamKind.VALUE);
+    assert(call_args[0].med == -1 && call_args[1].kind == ProcParamKind.MEDIATOR);
+    assert(call_args[1].value == -1 && call_args[1].med == 0);
+    verify_model();
+    assert(violations == 0 && lsp_diags.len() == 0);
+    free_checker();
+}
+
+fn void verifier_rejects_wrong_mediator_actual_kind() @test {
+    prepare_mediator_actual_call();
     call_args[0].kind = ProcParamKind.MEDIATOR;
     call_args[0].value = -1;
-    expect_procedure_struct_error("invalid call argument kind");
+    call_args[0].med = call_args[1].med;
+    expect_procedure_struct_error("invalid call argument signature");
+    free_checker();
+}
+
+fn void verifier_rejects_wrong_mediator_actual_layout() @test {
+    prepare_mediator_actual_call();
+    call_args[1].med = 1;
+    expect_procedure_struct_error("invalid call argument layout");
+    free_checker();
+}
+
+fn void verifier_rejects_invalid_mediator_actual_substitution() @test {
+    prepare_mediator_actual_call();
+    call_args[1].med = proc_params[1].med;
+    expect_procedure_struct_error("invalid call argument substitution");
+    free_checker();
+}
+
+fn void verifier_rejects_wrong_mediator_actual_capability() @test {
+    prepare_checker("layout Entry: value:i64\nres entries, field, Entry[2]\n"
+        "med entries_m, entries, field\nproc leaf(med input_m:rw:Entry):\nret\n"
+        "proc middle(med input_m:rw:Entry):\ncall leaf(input_m)\nret\n"
+        "call middle(entries_m)\nret\n");
+    proc_params[1].read_only = true;
+    meds[proc_params[1].med].read_only = true;
+    expect_procedure_struct_error("invalid call argument capability");
     free_checker();
 }
 

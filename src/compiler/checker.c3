@@ -1384,6 +1384,72 @@ fn int proc_call_argument_count(String args) {
 	return split_ops(args, &tokens);
 }
 
+fn int parse_call_value(Proc* p, String token, int line) {
+	if (is_name(token) && value_find_in_scope(token, cur_block()) < 0 &&
+			find_med(token, cur_proc) >= 0) {
+		viol(line, "STRUCT", cat({
+			"call ", p.name, ": mediator ", token, " is not a value actual",
+		}));
+		return -1;
+	}
+	return parse_value(token, line);
+}
+
+fn bool check_call_capability(
+	Proc* p,
+	ProcParam formal,
+	int actual,
+	String token,
+	int line
+) {
+	int access = med_actual_access(cur_proc, actual);
+	if (access >= 0 && (formal.read_only || access > 0)) return true;
+	String caller = procs[(sz)(cur_proc - 1)].name;
+	if (access < 0) {
+		viol(line, "STRUCT", cat({
+			"proc ", caller, ": call uses unlisted mediator ", token,
+			" (callee ", p.name, ")",
+		}));
+	} else {
+		viol(line, "STRUCT", cat({
+			"proc ", caller, ": call requires rw access to ", token,
+			" (callee ", p.name, ")",
+		}));
+	}
+	return false;
+}
+
+fn int parse_call_mediator(Proc* p, ProcParam formal, String token, int line) {
+	if (!check_name(token, line)) return -1;
+	int actual = find_med(token, cur_proc);
+	if (actual == -2) {
+		scope_viol(line, "mediator", token);
+		return -1;
+	}
+	if (actual < 0) {
+		if (value_find(token, cur_block()) >= 0) {
+			viol(line, "STRUCT", cat({
+				"call ", p.name, ": value ", token, " is not a mediator actual",
+			}));
+		} else {
+			viol(line, "STRUCT", cat({ "call ", p.name, ": unknown mediator ", token }));
+		}
+		return -1;
+	}
+	if (!med_visible_here(actual)) {
+		cascade_scope_viol(line, token);
+		return -1;
+	}
+	if (med_layout(actual) != formal.layout) {
+		viol(line, "STRUCT", cat({
+			"call ", p.name, ": mediator layout mismatch for ", token,
+		}));
+		return -1;
+	}
+	if (!check_call_capability(p, formal, actual, token, line)) return -1;
+	return actual;
+}
+
 fn bool parse_call_arguments(Proc* p, String args, int line, int* first, int* count) {
 	*first = call_arg_count;
 	*count = proc_call_argument_count(args);
@@ -1397,15 +1463,20 @@ fn bool parse_call_arguments(Proc* p, String args, int line, int* first, int* co
 	int parsed = split_ops(args, &tokens);
 	assert(parsed == *count);
 	for (int i = 0; i < *count; i++) {
-		int value = parse_value(tokens[i], line);
-		if (value < 0) return false;
+		ProcParam formal = proc_params[(sz)(p.first_param + i)];
+		CallArg actual = { .kind = formal.kind, .value = -1, .med = -1 };
+		if (formal.kind == ProcParamKind.VALUE) {
+			actual.value = parse_call_value(p, tokens[i], line);
+			if (actual.value < 0) return false;
+		} else {
+			actual.med = parse_call_mediator(p, formal, tokens[i], line);
+			if (actual.med < 0) return false;
+		}
 		if (call_arg_count >= NODE_MAX) {
 			viol(line, "STRUCT", "too many call arguments");
 			return false;
 		}
-		call_args[call_arg_count++] = {
-			.kind = ProcParamKind.VALUE, .value = value, .med = -1
-		};
+		call_args[call_arg_count++] = actual;
 	}
 	return true;
 }
