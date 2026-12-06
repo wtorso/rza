@@ -741,17 +741,18 @@ fn bool parse_view_operand(String text, int line, ViewOperand* operand) {
 
 fn bool view_range_valid(int source, String name, ViewOperand offset,
 		ViewOperand length, int line) {
-	int ci = meds[source].cell;
-	int max = cells[ci].layout >= 0 ? cells[ci].element_count : cells[ci].size;
+	int ci = med_concrete_cell(source);
+	int max = -1;
+	if (ci >= 0) max = cells[ci].layout >= 0 ? cells[ci].element_count : cells[ci].size;
 	bool offset_immediate = offset.operand_kind == OperandKind.IMMEDIATE;
 	bool length_immediate = length.operand_kind == OperandKind.IMMEDIATE;
 	long offset_value = immediate_i64(offset.immediate);
 	long length_value = immediate_i64(length.immediate);
-	if (offset_immediate && (offset_value < 0 || offset_value > max)) {
+	if (offset_immediate && (offset_value < 0 || max >= 0 && offset_value > max)) {
 		viol(line, "STRUCT", cat({ "view range out of bounds ", name }));
 		return false;
 	}
-	if (length_immediate && (length_value < 0 || length_value > max)) {
+	if (length_immediate && (length_value < 0 || max >= 0 && length_value > max)) {
 		viol(line, "STRUCT", cat({ "view range out of bounds ", name }));
 		return false;
 	}
@@ -782,10 +783,6 @@ fn int resolve_view_source(String name, int line) {
 		viol(line, "STRUCT", cat({ "cascade body addresses non-input mediator ", name }));
 		return -1;
 	}
-	if (med_is_formal(source)) {
-		viol(line, "STRUCT", "views of mediator formals are not supported");
-		return -1;
-	}
 	if (!check_proc_med_access(source, line, "view", false)) return -1;
 	return source;
 }
@@ -814,8 +811,8 @@ fn void op_view(String rest, int line) {
 		return;
 	}
 	if (at_capacity(meds.len(), line, "mediators")) return;
-	int ci = meds[source].cell;
-	if (cells[ci].med_count >= CELL_MED_MAX) {
+	int ci = med_concrete_cell(source);
+	if (ci >= 0 && cells[ci].med_count >= CELL_MED_MAX) {
 		viol(line, "STRUCT", "too many mediators for one cell");
 		return;
 	}
@@ -834,8 +831,10 @@ fn void op_view(String rest, int line) {
 	meds.push(m);
 	int mi = (int)meds.len() - 1;
 	med_map.set(name, mi);
-	cells[ci].med_idxs[cells[ci].med_count] = mi;
-	cells[ci].med_count++;
+	if (ci >= 0) {
+		cells[ci].med_idxs[cells[ci].med_count] = mi;
+		cells[ci].med_count++;
+	}
 	add_instr({ .op = Op.VIEW, .line = line, .x = mi });
 }
 
@@ -1055,8 +1054,8 @@ fn int resolve_mem_med(
 		return -1;
 	}
 	if (!check_proc_med_access(mi, line, opname, desc.write)) return -1;
-	int ci = meds[mi].cell;
-	if (cells[ci].layout >= 0) {
+	int layout = med_layout(mi);
+	if (layout >= 0) {
 		if (!check_typed_access(
 			mi,
 			field_name,
@@ -1523,6 +1522,11 @@ fn int proc_med_access(int mi, int func) {
 	if (!p.contracted) return 1;
 	if (meds[mi].view_source >= 0 && meds[mi].scope == func) {
 		return meds[mi].read_only ? 0 : 1;
+	}
+	if (med_is_formal(mi)) {
+		int position = proc_mediator_param(mi, func);
+		if (position < 0) return -1;
+		return proc_params[(sz)(p.first_param + position)].read_only ? 0 : 1;
 	}
 	for (sz i = 0; i < p.med_count; i++) {
 		if (p.med_idxs[i] == mi) return p.med_write[i] ? 1 : 0;

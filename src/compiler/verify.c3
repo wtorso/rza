@@ -100,11 +100,26 @@ fn bool verify_view_metadata(int index) {
     if (view.view_source >= index || view.cell != source.cell || view.owner != source.owner ||
             view.issuer != source.issuer || view.gen != source.gen ||
             view.home_gen != source.home_gen || view.root_kind != source.root_kind ||
-            view.root != source.root) {
+            view.root != source.root || med_layout(index) != med_layout(view.view_source)) {
+        return verify_struct_error(view.line, string::tformat(
+            "view %s does not preserve source mediator metadata", view.name));
+    }
+    int access = proc_med_access(view.view_source, view.scope);
+    if (access < 0 || view.read_only != (access == 0)) {
         return verify_struct_error(view.line, string::tformat(
             "view %s does not preserve source mediator metadata", view.name));
     }
     if (view.extent < -1 || source.extent < -1) {
+        return verify_struct_error(view.line, string::tformat(
+            "view %s has invalid extent", view.name));
+    }
+    if (view.view_length.operand_kind == OperandKind.IMMEDIATE) {
+        long length = immediate_i64(view.view_length.immediate);
+        if (length < 0 || view.extent < 0 || length != (long)view.extent) {
+            return verify_struct_error(view.line, string::tformat(
+                "view %s has invalid extent", view.name));
+        }
+    } else if (view.extent != -1) {
         return verify_struct_error(view.line, string::tformat(
             "view %s has invalid extent", view.name));
     }
@@ -114,6 +129,21 @@ fn bool verify_view_metadata(int index) {
     if (offset >= 0 && offset <= source.extent && view.extent > source.extent - offset) {
         return verify_struct_error(view.line, string::tformat(
             "view %s exceeds its parent extent", view.name));
+    }
+    return true;
+}
+
+fn bool verify_formal_view(int index) {
+    if (!verify_view_metadata(index)) return false;
+    Med med = meds[index];
+    if (med.cell != -1 || med.owner != -1 || med.issuer != -1 || med.gen != 0 ||
+            med.home_gen != 0) {
+        return verify_struct_error(med.line, string::tformat(
+            "mediator %s has invalid symbolic metadata", med.name));
+    }
+    if (med_formal_param(index) < 0) {
+        return verify_struct_error(med.line, string::tformat(
+            "mediator %s has invalid symbolic root", med.name));
     }
     return true;
 }
@@ -140,8 +170,14 @@ fn bool verify_formal_med(int index) {
 fn bool verify_meds() {
     for (sz i = 0; i < meds.len(); i++) {
         Med med = meds[i];
+        if (med.view_source < -1 || med.view_source >= (int)meds.len()) {
+            return verify_struct_error(med.line, string::tformat(
+                "mediator %s has invalid view source", med.name));
+        }
         if (med.root_kind == MedRootKind.FORMAL) {
-            if (!verify_formal_med((int)i)) return false;
+            bool valid = med.view_source >= 0 ? verify_formal_view((int)i) :
+                verify_formal_med((int)i);
+            if (!valid) return false;
             continue;
         }
         if (med.root_kind != MedRootKind.CELL || !verify_cell_index(med.cell) ||
@@ -149,10 +185,6 @@ fn bool verify_meds() {
                 !verify_frame_index(med.issuer) || med.gen == 0 || med.home_gen == 0) {
             return verify_struct_error(med.line, string::tformat(
                 "mediator %s has invalid ownership metadata", med.name));
-        }
-        if (med.view_source < -1 || med.view_source >= (int)meds.len()) {
-            return verify_struct_error(med.line, string::tformat(
-                "mediator %s has invalid view source", med.name));
         }
         if (med.view_source >= 0) {
             if (!verify_view_metadata((int)i)) return false;

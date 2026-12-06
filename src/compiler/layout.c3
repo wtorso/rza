@@ -240,15 +240,16 @@ fn bool check_typed_access(
 	int line,
 	int* field_index
 ) {
-	Cell* cell = &cells[meds[mediator_index].cell];
-	assert(cell.layout >= 0);
+	int layout = med_layout(mediator_index);
+	int ci = med_concrete_cell(mediator_index);
+	assert(layout >= 0);
 	assert(desc != null && desc.has_scalar_type);
 	String opname = desc.source_name;
 	if (field_name.len == 0) {
 		viol(line, "STRUCT", cat({ "typed cell requires field selector in ", opname }));
 		return false;
 	}
-	int found = find_layout_field(cell.layout, field_name);
+	int found = find_layout_field(layout, field_name);
 	if (found < 0) {
 		viol(line, "STRUCT", cat({ "unknown layout field ", field_name }));
 		return false;
@@ -258,16 +259,16 @@ fn bool check_typed_access(
 		return false;
 	}
 	int extent = meds[mediator_index].extent;
-	bool outside_cell = index < 0 || index >= cell.element_count;
+	bool outside_cell = index < 0 || ci >= 0 && index >= cells[ci].element_count;
 	bool outside_extent = extent >= 0 && index >= extent;
 	if (index_reg < 0 && (outside_cell || outside_extent)) {
 		viol(line, "STRUCT", cat({ opname, " element index out of bounds" }));
 		return false;
 	}
-	int stride = layouts[cell.layout].size_bytes;
+	int stride = layouts[layout].size_bytes;
 	int offset = layout_fields[found].offset_bytes;
 	assert(stride > 0);
-	assert(cell.element_count > 0);
+	assert(ci < 0 || cells[ci].element_count > 0);
 	assert(offset >= 0 && offset < stride);
 	*field_index = found;
 	return true;

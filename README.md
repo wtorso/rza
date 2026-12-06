@@ -240,6 +240,11 @@ a value formal. `med input_m:ro` declares a raw read-only mediator formal;
 element extent. Mediator names end in `_m`. The exact `med ` prefix distinguishes these formals from
 legacy global entries, so `proc p(input_m:rw):` remains a global contract.
 
+Generic bodies are checked once without substituting actual extents. Raw and typed formals support
+loads, stores, probes, and views. Typed field resolution uses the formal's nominal layout. Unknown
+symbolic parent extents do not make direct constant accesses or constant views static bounds errors;
+a derived view's own constant extent still enables static access diagnostics.
+
 The optional second list is the global-access contract suffix; its names refer to global mediators,
 not mediator parameters. A suffix with no entries is written `proc name(value)():`. With no ordered
 formals, `proc name:` is the uncontracted form and `proc pure():` declares an empty global contract.
@@ -382,11 +387,12 @@ loadb result, [payload_m + index]
 ```
 
 Offsets and lengths are bytes for raw cells and elements for typed cells. Each operand can be
-an i64 immediate or a named value. Negative or impossible constant ranges are `VIOLATION`;
-dynamic failures and dead sources are `FAULT`. An immediate length fixes the destination
-extent for static access checks even when the offset or parent extent is dynamic. Dynamic
-lengths retain runtime bounds checks. Empty views, including one at the end of a cell, are
-valid; nested views cannot widen their parent.
+an i64 immediate or a named value. Negative constant operands and ranges outside a known parent
+extent are `VIOLATION`; dynamic failures and dead sources are `FAULT`. A formal source has an
+unknown symbolic parent extent, so creating a constant view does not require a concrete-parent
+bound. An immediate length fixes the destination extent for static access checks even when the
+offset or parent extent is dynamic. Dynamic lengths retain runtime bounds checks. Empty views,
+including one at the end of a cell, are valid; nested views cannot widen their parent.
 
 Views inherit owner, home, lifetime, and generation checks. Host-created mediators must
 contain valid aligned metadata and describe the actual object extent. The runtime checks

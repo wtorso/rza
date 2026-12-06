@@ -5,6 +5,15 @@ fn bool med_is_formal(int mi) {
 	return meds[mi].root_kind == MedRootKind.FORMAL;
 }
 
+fn bool med_has_symbolic_extent(int mi) {
+	return med_is_formal(mi);
+}
+
+fn int med_concrete_cell(int mi) {
+	if (mi < 0 || mi >= (int)meds.len() || med_has_symbolic_extent(mi)) return -1;
+	return meds[mi].cell;
+}
+
 fn int med_formal_param(int mi) {
 	if (!med_is_formal(mi)) return -1;
 	int root = meds[mi].root;

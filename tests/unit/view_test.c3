@@ -1,5 +1,54 @@
 module rez3asm;
 
+fn void formal_views_preserve_symbolic_lineage_and_extents() @test {
+    prepare_checker("res storage, field, 32\nmed global_m, storage, field\n"
+        "layout Entry: key:i64\n"
+        "proc generic(offset, length, med raw_m:rw, med entries_m:ro:Entry):\n"
+        "view raw_v_m, raw_m, 2, 8\nview dynamic_m, raw_v_m, offset, length\n"
+        "view nested_m, dynamic_m, 1, 4\nview typed_m, entries_m, 3, 2\n"
+        "view empty_m, typed_m, 2, 0\nret\nret\n");
+    assert(meds.len() == 8 && cells.len() == 1 && cells[0].med_count == 1);
+    assert(!med_has_symbolic_extent(0) && med_concrete_cell(0) == 0);
+    for (int i = 1; i < 8; i++) {
+        assert(med_has_symbolic_extent(i) && med_concrete_cell(i) == -1);
+        assert(meds[i].cell == -1 && meds[i].owner == -1 && meds[i].issuer == -1);
+        assert(meds[i].gen == 0 && meds[i].home_gen == 0);
+    }
+    assert(med_has_symbolic_extent(3) && meds[3].extent == 8);
+    assert(meds[3].view_source == 1 && meds[3].root == meds[1].root);
+    assert(meds[4].view_source == 3 && meds[4].extent == -1);
+    assert(meds[5].view_source == 4 && meds[5].extent == 4);
+    assert(meds[6].view_source == 2 && meds[6].extent == 2 && meds[6].read_only);
+    assert(meds[7].view_source == 6 && meds[7].extent == 0 && meds[7].read_only);
+    assert(!meds[3].read_only && !meds[4].read_only && !meds[5].read_only);
+    assert(med_layout(3) == -1 && med_layout(6) == 0);
+    assert(med_formal_param(3) == 2 && med_formal_param(6) == 3);
+    assert(!med_has_symbolic_extent(-1) && med_concrete_cell(-1) == -1);
+    free_checker();
+}
+
+fn void formal_view_known_extents_retain_static_diagnostics() @test {
+    expect_layout_error("proc p(med input_m:ro):\nview slice_m, input_m, -1, 1\n"
+        "ret\nret\n", 2, "STRUCT", "view range out of bounds slice_m");
+    expect_layout_error("proc p(med input_m:ro):\nview slice_m, input_m, 0, -1\n"
+        "ret\nret\n", 2, "STRUCT", "view range out of bounds slice_m");
+    expect_layout_error("proc p(med input_m:ro):\nview slice_m, input_m, 0, 4\n"
+        "loadb result, [slice_m + 4]\nret\nret\n", 3,
+        "STRUCT", "loadb out of bounds via slice_m");
+    expect_layout_error("layout Entry: key:i64\nproc p(med input_m:ro:Entry):\n"
+        "view slice_m, input_m, 0, 2\nload result, [slice_m + 2].key\nret\nret\n", 4,
+        "STRUCT", "load element index out of bounds");
+    expect_layout_error("proc p(med input_m:ro):\nview parent_m, input_m, 0, 4\n"
+        "view child_m, parent_m, 1, 4\nret\nret\n", 3,
+        "STRUCT", "view range out of bounds child_m");
+}
+
+fn void formal_view_capability_cannot_be_strengthened() @test {
+    expect_layout_error("proc p(med input_m:ro):\nview slice_m, input_m, 0, 4\n"
+        "mov value, 1\nstore [slice_m + 0], value\nret\nret\n", 4,
+        "STRUCT", "proc p: store via read-only mediator slice_m");
+}
+
 fn void view_declarations_and_extents() @test {
     prepare_checker("res raw, field, 32\nmed raw_m, raw, field\n"
         "layout Entry: key:i64, value:i64\nres entries, field, Entry[4]\n"

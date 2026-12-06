@@ -118,21 +118,29 @@ fn void formal_names_allow_non_mediator_globals_in_both_orders() @test {
 	check_non_mediator_global_order(false);
 }
 
-fn void formal_view_source_direct_checker_is_controlled() @test {
-	prepare_checker("proc p(med input_m:ro):\nret\nret\n");
-	procs[0].contracted = false;
-	cur_proc = 1;
-	op_view("slice_m, input_m, 0, 1", 3);
-	assert(violations == 1 && lsp_diags.len() == 1);
-	assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "STRUCT");
-	assert(lsp_diags[0].msg == "views of mediator formals are not supported");
-	assert(meds.len() == 1 && cells.len() == 0 && instrs.len() == 2);
+fn void formal_memory_access_and_probe_use_symbolic_layout() @test {
+	prepare_checker("layout Entry: key:i64, value:i64\n"
+		"proc generic(med bytes_m:rw, med entries_m:rw:Entry):\n"
+		"mov input, 42\nstore [bytes_m + 24], input\n"
+		"load raw_copy, [bytes_m + 24]\nstore [entries_m + 12].key, input\n"
+		"load typed_copy, [entries_m + 12].value\nprobe bytes_m\nprobe entries_m\n"
+		"ret\nret\n");
+	assert(meds.len() == 2 && cells.len() == 0 && instrs.len() == 9);
+	assert(instrs[1].op == Op.STORE && instrs[1].x == 0 && instrs[1].y == -1);
+	assert(instrs[2].op == Op.LOAD && instrs[2].x == 0 && instrs[2].b == 24);
+	int key = find_layout_field(0, "key");
+	int value = find_layout_field(0, "value");
+	assert(instrs[3].op == Op.STORE && instrs[3].x == 1 && instrs[3].y == key);
+	assert(instrs[4].op == Op.LOAD && instrs[4].x == 1 && instrs[4].y == value);
+	assert(instrs[5].op == Op.PROBE && instrs[5].x == 0);
+	assert(instrs[6].op == Op.PROBE && instrs[6].x == 1);
 	free_checker();
 }
 
-fn void formal_view_source_has_controlled_lsp_diagnostic() @test {
-	expect_layout_error("proc p(med input_m:ro):\nview slice_m, input_m, 0, 1\nret\nret\n",
-		2, "STRUCT", "views of mediator formals are not supported");
+fn void formal_read_only_access_has_capability_diagnostic() @test {
+	expect_layout_error("proc p(med input_m:ro):\nmov value, 1\n"
+		"store [input_m + 0], value\nret\nret\n", 3, "STRUCT",
+		"proc p: store via read-only mediator input_m");
 }
 
 fn void formal_inventory_uses_symbolic_roots() @test {
@@ -197,6 +205,44 @@ fn void verifier_rejects_duplicate_formal_scope_identity() @test {
 	proc_params[2].name = proc_params[1].name;
 	meds[2].name = meds[1].name;
 	expect_formal_struct_error("invalid procedure parameter scope");
+}
+
+fn void prepare_formal_view_verifier_case() {
+	prepare_checker("layout Entry: value:i64\n"
+		"proc generic(med input_m:rw:Entry, med other_m:rw:Entry, med raw_m:ro):\n"
+		"view slice_m, input_m, 1, 2\nview nested_m, slice_m, 0, 1\nret\nret\n");
+}
+
+fn void verifier_accepts_symbolic_parent_with_constant_view() @test {
+	prepare_formal_view_verifier_case();
+	assert(meds.len() == 5 && meds[3].extent == 2 && meds[4].extent == 1);
+	assert(med_layout(3) == 0 && med_formal_param(4) == 0);
+	free_checker();
+}
+
+fn void verifier_rejects_cross_root_and_layout_mismatched_formal_views() @test {
+	prepare_formal_view_verifier_case();
+	meds[3].root = meds[1].root;
+	expect_formal_struct_error("view slice_m does not preserve source mediator metadata");
+	prepare_formal_view_verifier_case();
+	meds[3].root = meds[2].root;
+	assert(med_layout(3) == -1);
+	expect_formal_struct_error("view slice_m does not preserve source mediator metadata");
+}
+
+fn void verifier_rejects_formal_view_lifetime_and_capability_mismatch() @test {
+	prepare_formal_view_verifier_case();
+	meds[3].gen++;
+	expect_formal_struct_error("view slice_m does not preserve source mediator metadata");
+	prepare_formal_view_verifier_case();
+	meds[3].read_only = true;
+	expect_formal_struct_error("view slice_m does not preserve source mediator metadata");
+}
+
+fn void verifier_rejects_formal_view_known_extent_mismatch() @test {
+	prepare_formal_view_verifier_case();
+	meds[3].extent = 3;
+	expect_formal_struct_error("view slice_m has invalid extent");
 }
 
 fn void check_formal_emission_rejected(bool library) {

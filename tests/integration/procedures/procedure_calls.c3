@@ -105,6 +105,16 @@ fn int? check_mediator_actual_validation() {
     return check_validation_only_source("mediator-actuals.rza", source);
 }
 
+fn int? check_mediator_symbolic_extent_validation() {
+    String source = "layout Entry: value:i64\nres entries, field, Entry[1]\n"
+        "med entries_m, entries, field\nview empty_m, entries_m, 0, 0\n"
+        "view short_m, entries_m, 0, 1\nproc generic(med input_m:rw:Entry):\n"
+        "    load value, [input_m + 4].value\n"
+        "    view slice_m, input_m, 4, 1\n    store [slice_m + 0].value, value\n"
+        "    ret\ncall generic(empty_m)\ncall generic(short_m)\nret\n";
+    return check_validation_only_source("mediator-symbolic-extents.rza", source);
+}
+
 fn int? check_invalid_source(String name, String source, String expected) {
     String path = temp_path(name);
     write_file(path, source)!;
@@ -427,6 +437,7 @@ fn int? procedure_calls_run() {
     if (check_call_diagnostics()! != 0) return 1;
     if (check_mediator_actual_diagnostics()! != 0) return 1;
     if (check_mediator_actual_validation()! != 0) return 1;
+    if (check_mediator_symbolic_extent_validation()! != 0) return 1;
     if (check_return_diagnostics()! != 0) return 1;
     if (check_direct_procedure_diagnostics()! != 0) return 1;
     if (check_call_cfg_diagnostics()! != 0) return 1;

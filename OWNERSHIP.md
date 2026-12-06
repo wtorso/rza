@@ -132,12 +132,16 @@ dead at runtime; conditional mediator construction is not definite assignment fo
 ### `view dst, source, offset, length`
 
 Static rules require a visible source, `ro` capability, cascade visibility/input permission, valid
-operands, and non-widening constant ranges. Invalid constant ranges are `VIOLATION`. Async bodies do
-not construct views. At runtime the source must be alive and internally consistent; offset, length,
-stride, and pointer arithmetic must define a subrange of the actual parent. Failure produces `FAULT`
-with `invalid view` and clears the destination. Success changes mediator metadata only. Async OUT
-views retain their bounded offset and length for generation-checked reconstruction after
-publication.
+operands, and non-widening constant ranges against known parent extents. Negative constant operands
+are `VIOLATION` even when the parent extent is symbolic. A constant view over an unknown symbolic
+parent is not statically too short. Formal-derived views retain the formal root, source lineage,
+symbolic ownership sentinels, and source capability without consuming concrete cell mediator
+capacity. Generic bodies are checked once; actual extents do not change definition-site diagnostics.
+Async bodies do not construct views. At runtime the source must be alive and internally consistent;
+offset, length, stride, and pointer arithmetic must define a subrange of the actual parent. Failure
+produces `FAULT` with `invalid view` and clears the destination. Success changes mediator metadata
+only. Async OUT views retain their bounded offset and length for generation-checked reconstruction
+after publication.
 
 ### `raise cell, ancestor`
 
@@ -163,12 +167,13 @@ probe fault.
 
 ### `load` and `store`
 
-Static rules require a visible mediator, exact raw/layout access spelling, constant bounds validity,
-cascade input permission, and `rw` for stores under a contract. Runtime first dereferences the
-mediator and then checks the dynamic extent. A dead mediator therefore faults before an access
-bounds error. Access outside the view or cell is `FAULT`, never C pointer overflow or out-of-bounds
-C access. Loads and stores copy exactly the declared width. A failed access does not perform its
-data transfer; earlier writes remain.
+Static rules require a visible mediator, exact raw/layout access spelling, constant bounds validity
+against known extents, cascade input permission, and `rw` for stores under a contract. A symbolic
+parent extent does not create a concrete-cell bounds diagnostic; a known constant view extent still
+does. Runtime first dereferences the mediator and then checks the dynamic extent. A dead mediator
+therefore faults before an access bounds error. Access outside the view or cell is `FAULT`, never C
+pointer overflow or out-of-bounds C access. Loads and stores copy exactly the declared width. A
+failed access does not perform its data transfer; earlier writes remain.
 
 ### `casc ... endc`
 
