@@ -99,6 +99,42 @@ fn void formal_names_reject_global_formal_and_local_duplicates() @test {
 		"DUP", "duplicate name global_m");
 }
 
+fn void check_non_mediator_global_order(bool globals_first) {
+	if (globals_first) {
+		prepare_checker("res cell_m, field, 8\ncav frame_m, field\n"
+			"proc p(med cell_m:ro, med frame_m:ro):\nret\nret\n");
+	} else {
+		prepare_checker("proc p(med cell_m:ro, med frame_m:ro):\nret\n"
+			"res cell_m, field, 8\ncav frame_m, field\nret\n");
+	}
+	assert(cells.len() == 1 && find_cell("cell_m", 0) >= 0);
+	assert(find_frame("frame_m", 0) >= 0);
+	assert(meds.len() == 2 && proc_params.len() == 2 && med_map.count == 0);
+	free_checker();
+}
+
+fn void formal_names_allow_non_mediator_globals_in_both_orders() @test {
+	check_non_mediator_global_order(true);
+	check_non_mediator_global_order(false);
+}
+
+fn void formal_view_source_direct_checker_is_controlled() @test {
+	prepare_checker("proc p(med input_m:ro):\nret\nret\n");
+	procs[0].contracted = false;
+	cur_proc = 1;
+	op_view("slice_m, input_m, 0, 1", 3);
+	assert(violations == 1 && lsp_diags.len() == 1);
+	assert(lsp_diags[0].line == 3 && lsp_diags[0].rule == "STRUCT");
+	assert(lsp_diags[0].msg == "views of mediator formals are not supported");
+	assert(meds.len() == 1 && cells.len() == 0 && instrs.len() == 2);
+	free_checker();
+}
+
+fn void formal_view_source_has_controlled_lsp_diagnostic() @test {
+	expect_layout_error("proc p(med input_m:ro):\nview slice_m, input_m, 0, 1\nret\nret\n",
+		2, "STRUCT", "views of mediator formals are not supported");
+}
+
 fn void formal_inventory_uses_symbolic_roots() @test {
 	prepare_checker("layout Entry: value:i64\nres raw, field, 8\n"
 		"res entries, field, Entry[2]\nmed raw_m, raw, field\n"

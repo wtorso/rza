@@ -381,15 +381,20 @@ fn bool check_dup(String name, int line, int scope) {
 			return false;
 		}
 	}
-	for (sz i = 0; i < meds.len(); i++) {
-		if (meds[i].root_kind == MedRootKind.FORMAL && meds[i].name == name &&
-				(scope == 0 || meds[i].scope == scope)) {
+	if (try mi = med_map.get(name)) {
+		if (meds[mi].scope == scope) {
 			viol(line, "DUP", cat({ "duplicate name ", name }));
 			return false;
 		}
 	}
-	if (try mi = med_map.get(name)) {
-		if (meds[mi].scope == scope) {
+	return true;
+}
+
+fn bool check_med_dup(String name, int line, int scope) {
+	if (!check_dup(name, line, scope)) return false;
+	for (sz i = 0; i < meds.len(); i++) {
+		if (meds[i].root_kind == MedRootKind.FORMAL && meds[i].name == name &&
+				(scope == 0 || meds[i].scope == scope)) {
 			viol(line, "DUP", cat({ "duplicate name ", name }));
 			return false;
 		}
@@ -680,7 +685,7 @@ fn void op_med(String rest, int line) {
 		viol(line, "I2", cat({ "link issued by non-owner non-ancestor ", issuer, " ", cn }));
 		return;
 	}
-	if (!check_dup(name, line, cur_proc)) return;
+	if (!check_med_dup(name, line, cur_proc)) return;
 	// Host API exports every mediator: names are globally unique.
 	if (med_map.has_key(name)) {
 		viol(line, "DUP", cat({ "duplicate mediator ", name }));
@@ -777,6 +782,10 @@ fn int resolve_view_source(String name, int line) {
 		viol(line, "STRUCT", cat({ "cascade body addresses non-input mediator ", name }));
 		return -1;
 	}
+	if (med_is_formal(source)) {
+		viol(line, "STRUCT", "views of mediator formals are not supported");
+		return -1;
+	}
 	if (!check_proc_med_access(source, line, "view", false)) return -1;
 	return source;
 }
@@ -799,7 +808,7 @@ fn void op_view(String rest, int line) {
 	if (!parse_view_operand(buf[2], line, &offset)) return;
 	if (!parse_view_operand(buf[3], line, &length)) return;
 	if (!view_range_valid(source, name, offset, length, line)) return;
-	if (!check_dup(name, line, cur_proc)) return;
+	if (!check_med_dup(name, line, cur_proc)) return;
 	if (med_map.has_key(name)) {
 		viol(line, "DUP", cat({ "duplicate mediator ", name }));
 		return;
@@ -1921,7 +1930,7 @@ fn bool add_mediator_formal(Proc* p, String token, int line) {
 	bool read_only;
 	if (!parse_mediator_formal(token, line, &name, &layout, &read_only)) return false;
 	if (formal_name_duplicate(p, name, line, false)) return false;
-	if (!check_dup(name, line, cur_proc)) return false;
+	if (!check_med_dup(name, line, cur_proc)) return false;
 	if (try existing = med_map.get(name)) {
 		if (meds[existing].scope == 0) {
 			viol(line, "DUP", cat({ "duplicate name ", name }));
