@@ -26,7 +26,7 @@ trap 'rm --force "$NEW" "$NEW.exe" "$NEW.pdb" "$OLD.exe" "$OLD.pdb" \
     2>/dev/null || true' EXIT
 
 if ! $C3C compile src/rez3asm.c3 src/compiler/model.c3 \
-        src/compiler/value.c3 src/compiler/block.c3 \
+        src/compiler/mediator.c3 src/compiler/value.c3 src/compiler/block.c3 \
         src/compiler/numeric.c3 src/compiler/numeric_parse.c3 src/compiler/layout.c3 \
         src/compiler/comptime.c3 src/compiler/checker.c3 \
         src/compiler/value_emit.c3 src/compiler/verify.c3 \

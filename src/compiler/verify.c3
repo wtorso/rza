@@ -99,7 +99,8 @@ fn bool verify_view_metadata(int index) {
     Med source = meds[view.view_source];
     if (view.view_source >= index || view.cell != source.cell || view.owner != source.owner ||
             view.issuer != source.issuer || view.gen != source.gen ||
-            view.home_gen != source.home_gen) {
+            view.home_gen != source.home_gen || view.root_kind != source.root_kind ||
+            view.root != source.root) {
         return verify_struct_error(view.line, string::tformat(
             "view %s does not preserve source mediator metadata", view.name));
     }
@@ -117,10 +118,34 @@ fn bool verify_view_metadata(int index) {
     return true;
 }
 
+fn bool verify_formal_med(int index) {
+    Med med = meds[index];
+    if (med.cell != -1 || med.owner != -1 || med.issuer != -1 || med.gen != 0 ||
+            med.home_gen != 0 || med.extent != -1 || med.view_source != -1 || med.cascade != -1) {
+        return verify_struct_error(med.line, string::tformat(
+            "mediator %s has invalid symbolic metadata", med.name));
+    }
+    int param = med_formal_param(index);
+    if (param < 0 || proc_params[param].med != index) {
+        return verify_struct_error(med.line, string::tformat(
+            "mediator %s has invalid symbolic root", med.name));
+    }
+    if (med.name != proc_params[param].name || med.read_only != proc_params[param].read_only) {
+        return verify_struct_error(med.line, string::tformat(
+            "mediator %s has invalid symbolic metadata", med.name));
+    }
+    return true;
+}
+
 fn bool verify_meds() {
     for (sz i = 0; i < meds.len(); i++) {
         Med med = meds[i];
-        if (!verify_cell_index(med.cell) || !verify_frame_index(med.owner) ||
+        if (med.root_kind == MedRootKind.FORMAL) {
+            if (!verify_formal_med((int)i)) return false;
+            continue;
+        }
+        if (med.root_kind != MedRootKind.CELL || !verify_cell_index(med.cell) ||
+                med.root != med.cell || !verify_frame_index(med.owner) ||
                 !verify_frame_index(med.issuer) || med.gen == 0 || med.home_gen == 0) {
             return verify_struct_error(med.line, string::tformat(
                 "mediator %s has invalid ownership metadata", med.name));
@@ -144,6 +169,13 @@ fn bool verify_meds() {
 }
 
 fn bool verify_proc_param(ProcParam param) {
+    if (param.kind == ProcParamKind.MEDIATOR) {
+        if (param.value != -1 || !verify_med_index(param.med) || param.layout < -1 ||
+                param.layout >= (int)layouts.len() || !med_is_formal(param.med)) {
+            return verify_struct_error(param.line, "invalid procedure parameter metadata");
+        }
+        return true;
+    }
     if (param.kind != ProcParamKind.VALUE) {
         return verify_struct_error(param.line, "invalid procedure parameter kind");
     }
@@ -156,14 +188,24 @@ fn bool verify_proc_param(ProcParam param) {
     return true;
 }
 
-fn bool verify_proc_value_scope(Proc proc, int func, ProcParam param, int position) {
-    Value value = values[param.value];
+fn bool verify_proc_param_scope(Proc proc, int func, ProcParam param, int position) {
     for (int i = 0; i < position; i++) {
         ProcParam previous = proc_params[(sz)(proc.first_param + i)];
-        if (previous.kind == ProcParamKind.VALUE && previous.name == param.name) {
+        if (previous.name == param.name) {
             return verify_struct_error(param.line, "invalid procedure parameter scope");
         }
     }
+    if (param.kind == ProcParamKind.MEDIATOR) {
+        Med med = meds[param.med];
+        String cname = cat({ "m_P", proc.name, "_", string::tformat("%d", position) });
+        if (!proc.contracted || med.scope != func || med.root != proc.first_param + position ||
+                med.name != param.name || med.cname != cname ||
+                proc_mediator_param(param.med, func) != position) {
+            return verify_struct_error(param.line, "invalid procedure parameter scope");
+        }
+        return true;
+    }
+    Value value = values[param.value];
     if (value.kind != ValueKind.RUNTIME || value.block != proc.block ||
             param.name != value.source_name || proc_value_param(param.value, func) != position ||
             verify_param_entry[param.value] != 0) {
@@ -209,7 +251,7 @@ fn bool verify_procs() {
         for (int j = 0; j < proc.param_count; j++) {
             ProcParam param = proc_params[(sz)(proc.first_param + j)];
             if (!verify_proc_param(param) ||
-                    !verify_proc_value_scope(proc, (int)i + 1, param, j)) return false;
+                    !verify_proc_param_scope(proc, (int)i + 1, param, j)) return false;
         }
         total_params += proc.param_count;
         if (!verify_proc_return(proc, (int)i + 1)) return false;

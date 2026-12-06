@@ -15,6 +15,7 @@
       "sources": [
         "src/rez3asm.c3",
         "src/compiler/model.c3",
+        "src/compiler/mediator.c3",
         "src/compiler/numeric.c3",
         "src/compiler/numeric_parse.c3",
         "src/compiler/layout.c3",

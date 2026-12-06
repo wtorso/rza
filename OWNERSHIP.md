@@ -41,21 +41,29 @@ permits no element access. Dynamic extents remain subject to runtime bounds chec
 
 ### Procedures and capabilities
 
-Procedure values are local to an invocation. A value header declares zero to 64 ordered 64-bit value
-parameters; each formal is an entry definition in the callee. Calls read existing named runtime
-actuals positionally into independent snapshots. Immediates and comptime expressions require an
-explicit `mov` first. A procedure has one terminal `ret` or `ret value`; its result source is also a
-named runtime value defined on every path. A caller may bind a value result to a fresh destination
-or discard it with an unbound call. Binding a void result is a violation, and discarding never
-skips the callee's normal return obligations.
+Procedure values and mediator formals are local to an invocation. A header declares zero to 64
+ordered value and mediator parameters. Each value formal is an entry definition in the callee.
+`med input_m:ro` declares a raw read-only formal; `med entries_m:rw:Entry` declares a writable
+formal with nominal layout `Entry`. A formal's identity is its procedure and parameter position.
+Its root is the corresponding global `proc_params` index, with no concrete cell, owner, home,
+generation, or extent. The same source name is valid in different procedures. Shadowing a global
+mediator, a suffix entry, another formal, or a local mediator or view is invalid.
 
-Global-access contracts are a separate suffix after the value parameter list, not mediator
-parameters. A contracted procedure lists existing global mediators as `ro` or `rw`. `ro` permits
-loads, probes, views, and cascade inputs; `rw` additionally permits stores. Unlisted access and new
+Calls read existing named runtime value actuals positionally into independent snapshots. Immediates
+and comptime expressions require an explicit `mov` first. A procedure has one terminal `ret` or
+`ret value`; its result source is also a named runtime value defined on every path. A caller may
+bind a value result to a fresh destination or discard it with an unbound call. Binding a void result
+is a violation, and discarding never skips the callee's normal return obligations.
+
+Global-access contracts are a separate suffix after the ordered parameter list, not mediator
+parameters. A contracted procedure lists existing global mediators as `ro` or `rw`. A mediator
+formal also makes its procedure contracted and carries its own capability. `ro` permits loads,
+probes, views, and cascade inputs; `rw` additionally permits stores. Unlisted global access and new
 mediator declarations in a contracted procedure are violations. A local view inherits its source
 capability. A global view is a distinct contract entry. A caller must provide every capability its
-callee declares, so `ro` cannot become `rw` through a direct or transitive call chain. Contracts are
-erased before C generation and do not alter the host ABI.
+callee declares, so `ro` cannot become `rw` through a direct or transitive call chain. Contracts
+hold at most 64 global mediators independently of the ordered-parameter limit and are erased
+before C generation without altering the host ABI.
 
 ### Cascades
 

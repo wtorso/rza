@@ -1965,10 +1965,16 @@ fn void emit_static_storage(Output* out) {
     out.append_string("\n");
 }
 
+fn bool reject_mediator_formal_emission() {
+    if (!program_has_mediator_formals()) return false;
+    viol(0, "STRUCT", "C emission for mediator formals is not implemented");
+    return true;
+}
+
 fn String emit() {
     assert(violations == 0);
-    assert(frames.len() > 0);
-    assert(frames[0].is_field);
+    assert(frames.len() > 0 && frames[0].is_field);
+    if (reject_mediator_formal_emission()) return "";
     Output out;
     out.init(8192, OUTPUT_BYTES_MAX);
     assert(frames.len() <= NODE_MAX);

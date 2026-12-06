@@ -222,11 +222,12 @@ fn void verifier_rejects_reserved_value_formal_metadata() @test {
     free_checker();
 }
 
-fn void verifier_rejects_mediator_formals_in_ir_b1() @test {
-    prepare_checker("proc id(a):\nret a\nret\n");
-    proc_params[0].kind = ProcParamKind.MEDIATOR;
-    proc_params[0].value = -1;
-    expect_procedure_struct_error("invalid procedure parameter kind");
+fn void verifier_accepts_symbolic_mediator_formal_structure() @test {
+    prepare_checker("proc consume(value, med input_m:rw):\nret\nret\n");
+    assert(proc_params[1].kind == ProcParamKind.MEDIATOR);
+    assert(proc_params[1].value == -1 && proc_params[1].med == 0);
+    verify_model();
+    assert(violations == 0 && lsp_diags.len() == 0);
     free_checker();
 }
 

@@ -218,8 +218,8 @@ behavior.
 ### Procedures and access contracts
 
 Named values have procedure scope. Direct procedures can receive ordered 64-bit value parameters
-and return zero or one value. Calls name a previously declared procedure; recursion and indirect
-calls are rejected. The grammar is:
+and mediator parameters and return zero or one value. Calls name a previously declared procedure;
+recursion and indirect calls are rejected. The grammar is:
 
 ```asm
 proc convert(delta)(input_m: ro, result_m: rw):
@@ -227,21 +227,32 @@ proc convert(delta)(input_m: ro, result_m: rw):
     add converted, input, delta
     ret converted
 
+proc ring_push(value, med ring_m:rw:Ring):
+    ret
+
 call answer, convert(delta)
 call convert(delta)
 ```
 
-The first parenthesized list contains only value formals. The optional second list is the
-global-access contract suffix; its names refer to global mediators, not mediator parameters.
-A suffix with no entries is written `proc name(value)():`. With no value formals,
-`proc name:` is the uncontracted form and `proc pure():` declares an empty global contract.
-Mediator parameters are not available.
+The first parenthesized list is one ordered list of value and mediator formals. A bare name declares
+a value formal. `med input_m:ro` declares a raw read-only mediator formal;
+`med entries_m:rw:Entry` declares a writable formal with nominal layout `Entry` and symbolic
+element extent. Mediator names end in `_m`. The exact `med ` prefix distinguishes these formals from
+legacy global entries, so `proc p(input_m:rw):` remains a global contract.
 
-A call reads existing named runtime actuals positionally into independent value snapshots before
-any callee instruction. Immediates and comptime expressions are not actuals; materialize them with
-`mov` first. Repeated actuals are allowed, and unused formals impose no result obligation. A
-procedure may have at most 64 value parameters; the 65th is a static `VIOLATION`. Wrong arity,
-unknown or non-dominating actuals, and invalid result definitions are also static violations.
+The optional second list is the global-access contract suffix; its names refer to global mediators,
+not mediator parameters. A suffix with no entries is written `proc name(value)():`. With no ordered
+formals, `proc name:` is the uncontracted form and `proc pure():` declares an empty global contract.
+A mediator formal makes its procedure contracted. Formal identity is the procedure and parameter
+position. The same formal name may appear in different procedures, but shadowing a global mediator,
+a suffix entry, another formal, or a local mediator or view is invalid.
+
+For value formals, a call reads existing named runtime actuals positionally into independent value
+snapshots before any callee instruction. Immediates and comptime expressions are not value actuals;
+materialize them with `mov` first. Repeated actuals are allowed, and unused formals impose no result
+obligation. Values and mediator formals share one 64-parameter limit; the 65th is a static
+`VIOLATION`. Wrong arity, unknown or non-dominating value actuals, and invalid result definitions
+are also static violations.
 
 Each procedure has one terminal lexical `ret`. A void procedure uses `ret`; a value-returning
 procedure uses `ret value`, with one existing named runtime value defined on every path to that
@@ -263,7 +274,7 @@ declarations inside a contracted procedure are static violations. Local views in
 capability. A global view is a separate mediator: listing its source does not list the view. A
 contracted caller must expose every capability required by its callee and cannot escalate `ro` to
 `rw`, including through a call chain. Contracts hold at most 64 global mediators independently of
-the value-parameter limit and erase completely before C generation. Access diagnostics name the
+the ordered-parameter limit and erase completely before C generation. Access diagnostics name the
 procedure; call failures also name the direct callee.
 
 ### Integer operations

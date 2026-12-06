@@ -310,6 +310,13 @@ fn int find_cell(String name, int scope) {
 fn int find_med(String name, int scope) {
 	assert(name.len > 0);
 	assert(scope >= 0);
+	if (scope > 0 && scope <= (int)procs.len()) {
+		Proc proc = procs[(sz)(scope - 1)];
+		for (int i = 0; i < proc.param_count; i++) {
+			ProcParam param = proc_params[(sz)(proc.first_param + i)];
+			if (param.kind == ProcParamKind.MEDIATOR && param.name == name) return param.med;
+		}
+	}
 	int? mi = med_map.get(name);
 	if (catch mi) return -1;
 	if (scope == 0) return meds[mi].scope == 0 ? mi : -1;
@@ -370,6 +377,13 @@ fn bool check_dup(String name, int line, int scope) {
 	}
 	if (try ci = cell_map.get(name)) {
 		if (cells[ci].scope == scope) {
+			viol(line, "DUP", cat({ "duplicate name ", name }));
+			return false;
+		}
+	}
+	for (sz i = 0; i < meds.len(); i++) {
+		if (meds[i].root_kind == MedRootKind.FORMAL && meds[i].name == name &&
+				(scope == 0 || meds[i].scope == scope)) {
 			viol(line, "DUP", cat({ "duplicate name ", name }));
 			return false;
 		}
@@ -682,6 +696,8 @@ fn void op_med(String rest, int line) {
 		.line = line,
 		.name_column = source_column(name),
 		.cell = ci,
+		.root_kind = MedRootKind.CELL,
+		.root = ci,
 		.owner = cells[ci].owner,
 		.issuer = is,
 		.gen = frames[cells[ci].owner].gen,
@@ -796,7 +812,8 @@ fn void op_view(String rest, int line) {
 	}
 	Med m = {
 		.name = name, .line = line, .name_column = source_column(name),
-		.cell = ci, .owner = meds[source].owner, .issuer = meds[source].issuer,
+		.cell = ci, .root_kind = meds[source].root_kind, .root = meds[source].root,
+		.owner = meds[source].owner, .issuer = meds[source].issuer,
 		.gen = meds[source].gen, .home_gen = meds[source].home_gen,
 		.cname = cname_for("m_", name), .scope = cur_proc,
 		.cascade = cur_casc,
@@ -1789,7 +1806,11 @@ fn void parse_instr(String line, int n, bool in_casc) {
 	}
 }
 
-fn bool proc_entries_have_colon(String entries) {
+enum ProcEntryClass : char { EMPTY, GLOBAL, FORMALS, MIXED }
+
+fn ProcEntryClass classify_proc_entries(String entries) {
+	bool global = false;
+	bool formals = false;
 	String rest = entries;
 	while (rest.len > 0) {
 		sz? comma = rest.index_of_char(',');
@@ -1799,26 +1820,29 @@ fn bool proc_entries_have_colon(String entries) {
 		} else {
 			token = rest.trim();
 		}
-		if (token.len > 0 && @ok(token.index_of_char(':'))) return true;
+		if (token.len > 0) {
+			if (token.starts_with("med ") || !@ok(token.index_of_char(':'))) {
+				formals = true;
+			} else {
+				global = true;
+			}
+		}
 		if (catch comma) break;
 		rest = rest[comma + 1..];
 	}
-	return false;
+	if (global && formals) return ProcEntryClass.MIXED;
+	if (formals) return ProcEntryClass.FORMALS;
+	if (global) return ProcEntryClass.GLOBAL;
+	return ProcEntryClass.EMPTY;
 }
 
-fn bool proc_entries_have_value(String entries) {
-	String rest = entries;
-	while (rest.len > 0) {
-		sz? comma = rest.index_of_char(',');
-		String token;
-		if (try comma) {
-			token = rest[:comma].trim();
-		} else {
-			token = rest.trim();
+fn bool formal_name_duplicate(Proc* p, String name, int line, bool mediator_only) {
+	for (int i = 0; i < p.param_count; i++) {
+		ProcParam param = proc_params[(sz)(p.first_param + i)];
+		if (param.name == name && (!mediator_only || param.kind == ProcParamKind.MEDIATOR)) {
+			viol(line, "DUP", cat({ "duplicate name ", name }));
+			return true;
 		}
-		if (token.len > 0 && !@ok(token.index_of_char(':'))) return true;
-		if (catch comma) break;
-		rest = rest[comma + 1..];
 	}
 	return false;
 }
@@ -1833,6 +1857,7 @@ fn bool add_value_formal(Proc* p, String token, int line) {
 		return false;
 	}
 	if (!check_name(token, line)) return false;
+	if (formal_name_duplicate(p, token, line, true)) return false;
 	if (proc_params.len() >= NODE_MAX) {
 		viol(line, "STRUCT", "too many procedure parameters");
 		return false;
@@ -1845,14 +1870,102 @@ fn bool add_value_formal(Proc* p, String token, int line) {
 	return true;
 }
 
-fn bool parse_value_formals(Proc* p, String entries, int line) {
+fn bool parse_mediator_formal(String token, int line, String* name, int* layout,
+		bool* read_only) {
+	String body = token[4..].trim();
+	sz? separator = body.index_of_char(':');
+	if (catch separator) {
+		viol(line, "STRUCT", "malformed mediator parameter");
+		return false;
+	}
+	String capability = body[separator + 1..].trim();
+	String layout_name = "";
+	sz? layout_separator = capability.index_of_char(':');
+	if (try layout_separator) {
+		layout_name = capability[layout_separator + 1..].trim();
+		capability = capability[:layout_separator].trim();
+		if (layout_name.len == 0 || @ok(layout_name.index_of_char(':'))) {
+			viol(line, "STRUCT", "malformed mediator parameter");
+			return false;
+		}
+	}
+	*name = body[:separator].trim();
+	if (!check_name(*name, line)) return false;
+	if (!name.ends_with("_m")) {
+		viol(line, "STRUCT", cat({ "mediator name ", *name, " must end with _m" }));
+		return false;
+	}
+	if (capability != "ro" && capability != "rw") {
+		viol(line, "STRUCT", cat({ "invalid mediator parameter capability ", capability }));
+		return false;
+	}
+	*read_only = capability == "ro";
+	*layout = -1;
+	if (layout_name.len > 0) {
+		*layout = find_layout(layout_name);
+		if (*layout < 0) {
+			viol(line, "STRUCT", cat({ "unknown layout ", layout_name }));
+			return false;
+		}
+	}
+	return true;
+}
+
+fn bool add_mediator_formal(Proc* p, String token, int line) {
+	if (p.param_count >= PROC_PARAM_MAX) {
+		viol(line, "STRUCT", "procedure parameter capacity exceeded");
+		return false;
+	}
+	String name;
+	int layout;
+	bool read_only;
+	if (!parse_mediator_formal(token, line, &name, &layout, &read_only)) return false;
+	if (formal_name_duplicate(p, name, line, false)) return false;
+	if (!check_dup(name, line, cur_proc)) return false;
+	if (try existing = med_map.get(name)) {
+		if (meds[existing].scope == 0) {
+			viol(line, "DUP", cat({ "duplicate name ", name }));
+			return false;
+		}
+	}
+	if (proc_params.len() >= NODE_MAX) {
+		viol(line, "STRUCT", "too many procedure parameters");
+		return false;
+	}
+	if (at_capacity(meds.len(), line, "mediators")) return false;
+	int mi = (int)meds.len();
+	int root = (int)proc_params.len();
+	String cname = cat({ "m_P", p.name, "_", string::tformat("%d", p.param_count) });
+	meds.push({
+		.name = name, .line = line, .name_column = source_column(name),
+		.cell = -1, .root_kind = MedRootKind.FORMAL, .root = root,
+		.owner = -1, .issuer = -1, .gen = 0, .home_gen = 0,
+		.cname = cname, .scope = cur_proc, .view_source = -1, .cascade = -1,
+		.read_only = read_only, .extent = -1
+	});
+	proc_params.push({
+		.name = name, .line = line, .name_column = source_column(name),
+		.kind = ProcParamKind.MEDIATOR, .value = -1, .med = mi,
+		.layout = layout, .read_only = read_only
+	});
+	p.param_count++;
+	p.contracted = true;
+	return true;
+}
+
+fn bool add_ordered_formal(Proc* p, String token, int line) {
+	if (token.starts_with("med ")) return add_mediator_formal(p, token, line);
+	return add_value_formal(p, token, line);
+}
+
+fn bool parse_ordered_formals(Proc* p, String entries, int line) {
 	String rest = entries.trim();
 	while (rest.len > 0) {
 		sz? comma = rest.index_of_char(',');
-		if (catch comma) return add_value_formal(p, rest.trim(), line);
-		if (!add_value_formal(p, rest[:comma].trim(), line)) return false;
+		if (catch comma) return add_ordered_formal(p, rest.trim(), line);
+		if (!add_ordered_formal(p, rest[:comma].trim(), line)) return false;
 		rest = rest[comma + 1..];
-		if (rest.trim().len == 0) return add_value_formal(p, "", line);
+		if (rest.trim().len == 0) return add_ordered_formal(p, "", line);
 	}
 	return true;
 }
@@ -1877,12 +1990,13 @@ fn bool parse_proc_header(String header, sz opening, int line) {
 	}
 	String entries = header[opening + 1..first_close - 1];
 	String suffix = first_close + 1 < header.len ? header[first_close + 1..].trim() : "";
-	bool value_entries = proc_entries_have_value(entries);
-	if (suffix.len > 0 && suffix[0] != '(' && !value_entries) {
+	ProcEntryClass entry_class = classify_proc_entries(entries);
+	bool ordered = entry_class == ProcEntryClass.FORMALS || entry_class == ProcEntryClass.MIXED;
+	if (suffix.len > 0 && suffix[0] != '(' && !ordered) {
 		entries = header[opening + 1..header.len - 2];
 		suffix = "";
 	}
-	bool contract_entries = proc_entries_have_colon(entries);
+	entry_class = classify_proc_entries(entries);
 	String name = header[:opening].trim();
 	if (!is_name(name)) {
 		viol(line, "STRUCT", "malformed proc contract");
@@ -1892,11 +2006,11 @@ fn bool parse_proc_header(String header, sz opening, int line) {
 	open_proc(name, line);
 	if (procs.len() == before) return false;
 	Proc* p = &procs[before];
-	if (value_entries && contract_entries) {
+	if (entry_class == ProcEntryClass.MIXED) {
 		viol(line, "STRUCT", "mixed value parameters and global contract entries");
 		return false;
 	}
-	if (!value_entries) {
+	if (entry_class != ProcEntryClass.FORMALS) {
 		if (suffix.len > 0) {
 			viol(line, "STRUCT", "global contract suffix requires value parameters");
 			return false;
@@ -1905,7 +2019,7 @@ fn bool parse_proc_header(String header, sz opening, int line) {
 		if (entries.trim().len > 0) parse_proc_contract(p, entries, line);
 		return true;
 	}
-	if (!parse_value_formals(p, entries, line)) return false;
+	if (!parse_ordered_formals(p, entries, line)) return false;
 	return suffix.len == 0 || parse_proc_suffix(p, suffix, line);
 }
 

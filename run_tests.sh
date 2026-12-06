@@ -598,7 +598,7 @@ run_c3_unit() {
         c3c_bin="${LOCALAPPDATA:-}/c3/c3c.exe"
     fi
     if ! "$c3c_bin" compile-test src/rez3asm.c3 src/compiler/model.c3 \
-            src/compiler/value.c3 src/compiler/block.c3 \
+            src/compiler/mediator.c3 src/compiler/value.c3 src/compiler/block.c3 \
             src/compiler/numeric.c3 src/compiler/numeric_parse.c3 \
             src/compiler/layout.c3 src/compiler/comptime.c3 \
             src/compiler/checker.c3 src/compiler/value_emit.c3 \
@@ -611,7 +611,7 @@ run_c3_unit() {
             tests/unit/numeric16_test.c3 tests/unit/numeric32_test.c3 \
             tests/unit/numeric64_test.c3 tests/unit/float_test.c3 \
             tests/unit/layout_test.c3 tests/unit/view_test.c3 \
-            tests/unit/value_test.c3 tests/unit/block_test.c3 \
+            tests/unit/mediator_test.c3 tests/unit/value_test.c3 tests/unit/block_test.c3 \
             tests/unit/procedure_test.c3 tests/unit/verify_test.c3 \
             tests/unit/comptime_test.c3 tests/unit/emitter_value_test.c3 \
             tests/unit/lsp_navigation_test.c3 \

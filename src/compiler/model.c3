@@ -112,11 +112,15 @@ struct ViewOperand {
 	Immediate immediate;
 }
 
+enum MedRootKind : char { CELL, FORMAL }
+
 struct Med {
 	String name;
 	int line;
 	int name_column;
-	int cell; // Cell index
+	int cell; // Cell index, -1 for symbolic roots
+	MedRootKind root_kind;
+	int root; // CELL: cell index; FORMAL: global proc_params index
 	int owner; // owner when the mediator was declared
 	int issuer; // frame that issued the mediator
 	uint gen;
