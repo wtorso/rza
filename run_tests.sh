@@ -57,6 +57,9 @@ build_test_runner() {
             tests/integration/tiny_budgets.c3 tests/integration/fuzz_smoke.c3 \
             tests/oracles/ownership/ownership_model.c3 \
             tests/oracles/ownership/ownership_fuzz.c3 \
+            tests/oracles/context/context_model.c3 \
+            tests/oracles/context/context_coverage.c3 \
+            tests/oracles/context/context_fuzz.c3 \
             tests/oracles/execution/execution_oracle.c3 \
             tests/oracles/execution/execution_proc_oracle.c3 \
             tests/oracles/execution/execution_proc_model.c3 \
@@ -388,6 +391,13 @@ run_fuzz() {
     fi
 }
 run_ownership_fuzz() { run_c3 ownership_fuzz ownership; }
+run_context_fuzz() {
+    if [ -n "${RZA_TARGET_ARCH:-}" ]; then
+        echo "HOST_ONLY context_fuzz independent lifecycle and interleaving model"
+    else
+        run_c3 context_fuzz context-fuzz
+    fi
+}
 run_execution_oracle() { run_c3 execution_oracle oracle; }
 run_numeric8_oracle() { run_c3 numeric8_oracle numeric8-oracle; }
 run_numeric16_oracle() { run_c3 numeric16_oracle numeric16-oracle; }
@@ -1331,6 +1341,7 @@ if [ "$TEST_GROUP" = all ] || [ "$TEST_GROUP" = core ]; then
     run_fault_smoke
     run_proc_contracts
     run_contract_fuzz
+    run_context_fuzz
     run_procedure_calls
     run_procedure_fuzz
     run_mediator_fuzz
@@ -1345,7 +1356,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=354
+EXPECTED_PASS=355
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1355,7 +1366,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=353; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=354; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

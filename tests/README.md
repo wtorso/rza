@@ -16,8 +16,8 @@ runs the eight execution, ownership, and numeric oracles. The `execution`, `inte
 `floats` groups select two, four, and two of those oracles respectively. Individual
 `numeric8`/`numeric16`/`numeric32`/`numeric64` and `float32`/`float64` groups select one.
 The default `all` runs everything and is required for target evidence. `RZA_EXPECTED_PASS`
-optionally enforces the expected count. Core-group CI totals are 345 on Windows Zig and 346 on
-POSIX and Windows MSVC; full native `all` totals are 353 on Windows Zig and 354 on POSIX and
+optionally enforces the expected count. Core-group CI totals are 346 on Windows Zig and 347 on
+POSIX and Windows MSVC; full native `all` totals are 354 on Windows Zig and 355 on POSIX and
 Windows MSVC.
 
 ## Directory guide
@@ -28,8 +28,9 @@ Windows MSVC.
   helpers, and source-style rules.
 - `integration/`: compiler-level integration checks. It contains `lsp/`, `faults/`, `contracts/`,
   `procedures/`, `deterministic_artifacts.c3`, `tiny_budgets.c3`, and `fuzz_smoke.c3`.
-- `oracles/`: independent execution and ownership models plus numeric8, numeric16, numeric32,
-  numeric64, and exact-rational float32/float64 differential oracles with closed coverage masks.
+- `oracles/`: independent execution, ownership, and context lifecycle/interleaving models plus
+  numeric8, numeric16, numeric32, numeric64, and exact-rational float32/float64 differential
+  oracles with closed coverage masks.
 - `fixtures/`: RZA programs and their expected diagnostics or output, grouped by language area.
 - `host/`: C drivers for public ABI, fault, canary, runtime-safety, and architecture-vector checks.
 - `reference/`: the C23 reference checker and static reference program.
@@ -62,6 +63,16 @@ same basename. Do not rename a fixture merely to change its category.
    comparisons, and timing do not prove AArch64/RV64 execution.
 5. For a new differential family, add closed coverage masks, known-answer checks, and deliberate
    mismatch detection. A non-empty corpus alone is not sufficient evidence.
+
+The separate `context-fuzz` command contributes exactly one host-only PASS row. Its independent
+model owns two contexts, lifecycle/activity states, epochs, generation counters, descriptors,
+queues, diagnostics, and abstract completed writes. It calls no production semantic helper and
+performs no post-exit process-memory inspection. The corpus executes 64 valid and 64 invalid host
+operation sequences with closed `0xffff`, `0xff`, and `0xfff` scenario/operation masks. Known
+answers cover lifecycle transitions, fault retry, exhausted awaits, reset persistence, stale and
+cross-context descriptors, callsite-local aliases, RO/RW narrowing, explicit FIFO drains, and A/B
+isolation. Flipped-observation self-tests check mismatch detection; shrinking preserves the seed
+and mismatch class. The command exercises the model directly without a generated-library adapter.
 
 The separate `procedure-fuzz` command contributes exactly one host-only PASS row, distinct from the
 directed `procedure-calls` command. Its test-only model executes a small three-procedure value world
