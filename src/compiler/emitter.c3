@@ -1307,7 +1307,7 @@ fn void emit_async_callback(Output* out, int ci) {
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         if (med_is_formal(mi)) {
-            out.appendf("    [[maybe_unused]] RezCellMed %s = ac_state_%d.meds[%d];\n",
+            out.appendf("    RezCellMed %s = ac_state_%d.meds[%d];\n",
                         meds[mi].cname, ca.seq, i);
             out.appendf("    void *p_%s = rez_deref_cell(%s);\n",
                         meds[mi].name, meds[mi].cname);

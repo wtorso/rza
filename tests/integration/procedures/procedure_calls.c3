@@ -725,8 +725,8 @@ fn int? check_async_artifacts() {
     bool owned = core.contains("typedef struct { RezCellMed meds[2]; } AcState_1;") &&
         core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_Pleaf_0);") &&
         core.contains("rez_cell_med_copy(&ac_state_1.meds[1], &m_Pleaf_1);") &&
-        core.contains("[[maybe_unused]] RezCellMed m_Pleaf_0 = ac_state_1.meds[0];") &&
-        core.contains("[[maybe_unused]] RezCellMed m_Pleaf_1 = ac_state_1.meds[1];") &&
+        core.contains("    RezCellMed m_Pleaf_0 = ac_state_1.meds[0];") &&
+        core.contains("    RezCellMed m_Pleaf_1 = ac_state_1.meds[1];") &&
         callback.contains("rez_deref_cell(m_Pleaf_0)") &&
         callback.contains("rez_deref_cell(m_Pleaf_1)") &&
         !callback.contains("rez_cell_med_copy") && !core.contains("RezCellMed *meds");
@@ -737,7 +737,7 @@ fn int? check_async_artifacts() {
     bool view_owned = core.contains("typedef struct { RezCellMed meds[1]; } AcState_1;") &&
         core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_P_captureXwindow_m);") &&
         core.contains(
-            "[[maybe_unused]] RezCellMed m_P_captureXwindow_m = ac_state_1.meds[0];") &&
+            "    RezCellMed m_P_captureXwindow_m = ac_state_1.meds[0];") &&
         !core.contains("RezCellMed *meds") && !core.contains("ac_state_1.meds[0] = &");
     if (!expect(view_owned,
             "async view capture copies its local view instead of storing a pointer")) {
