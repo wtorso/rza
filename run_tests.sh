@@ -467,7 +467,95 @@ append_async_fault_test_hook() {
         '    if (!rez_async_enqueue(&ctx->g_async, ac_run_4, ctx,' \
         '            &ctx->ac_pending_4)) return 4;' \
         '    return 0;' \
+        '}' '' \
+        'bool rza_test_async_fault_enqueue_clear(void) {' \
+        '    RzaContext *ctx = &g_rza_default_context;' \
+        '    return ctx->g_async.count == 0 && !ctx->ac_pending_1;' \
+        '}' '' \
+        'bool rza_test_async_fault_await_clear(void) {' \
+        '    RzaContext *ctx = &g_rza_default_context;' \
+        '    return ctx->g_async.count == 0 && !ctx->ac_pending_1 &&' \
+        '        !ctx->ac_pending_3 && !ctx->ac_pending_4;' \
+        '}' '' \
+        'bool rza_test_async_fault_recovery_clear(void) {' \
+        '    return !g_rza_default_context.ac_pending_2;' \
+        '}' '' \
+        'void rza_test_async_fault_stale_pending_2(void) {' \
+        '    g_rza_default_context.ac_pending_2 = true;' \
         '}' >>"$generated"
+}
+
+append_value_test_hook() {
+    local generated=$1
+    printf '%s\n' '' 'bool rza_test_value_queue_clear(void) {' \
+        '    RzaContext *ctx = &g_rza_default_context;' \
+        '    return ctx->g_async.count == 0 && ctx->g_async.head == 0 &&' \
+        '        !ctx->ac_pending_1 && !ctx->ac_pending_2 && !ctx->ac_pending_3;' \
+        '}' '' \
+        'void rza_test_value_stale_pending_2(void) {' \
+        '    g_rza_default_context.ac_pending_2 = true;' \
+        '}' '' \
+        'void rza_test_value_stale_head(void) {' \
+        '    g_rza_default_context.g_async.head = 1;' \
+        '}' >>"$generated"
+}
+
+make_value_cleanup_mutant() {
+    local kind=$1 output=$2
+    awk -v kind="$kind" '
+        /CHECK\(rza_test_value_queue_clear\(\) &&/ {
+            seen++
+            if (seen == 2) {
+                if (kind == "pending") {
+                    print "    rza_test_value_stale_pending_2(); " \
+                        "CHECK(rza_test_value_queue_clear() && !rza_frame_fail()->alive);"
+                } else {
+                    print "    rza_test_value_stale_head(); " \
+                        "CHECK(rza_test_value_queue_clear() && !rza_frame_fail()->alive);"
+                }
+                next
+            }
+        }
+        { print }
+    ' tests/fixtures/library/lib_value.harness.c >"$output"
+}
+
+run_cleanup_oracle_mutants() {
+    local base=$1 kind status
+    if ! sed 's/CHECK(recovered/rza_test_async_fault_stale_pending_2(); CHECK(recovered/' \
+            tests/fixtures/library/lib_async_fault.harness.c >"$base/stale_pending.c" ||
+            ! rza_cc "$base/lib_async_fault.lib.c" "$base/stale_pending.c" \
+                -I "$base" -o "$base/stale_pending.exe"; then
+        bad async_cancel_mutation "stale-pending mutation build failed"
+        return 1
+    fi
+    rza_run "$base/stale_pending.exe" >"$base/stale_pending.out" 2>&1
+    status=$?
+    if [ "$status" -ne 52 ]; then
+        bad async_cancel_mutation "stale recovery pending was not rejected at line 52: $status"
+        return 1
+    fi
+    echo "RED async_stale_pending (predicate line 52)"
+    if ! $TR tests/fixtures/library/lib_value.rza --emit-lib -o "$base/lib_value.lib.c" ||
+            ! append_value_test_hook "$base/lib_value.lib.c"; then
+        bad async_cancel_mutation "value cleanup mutation setup failed"
+        return 1
+    fi
+    for kind in pending head; do
+        if ! make_value_cleanup_mutant "$kind" "$base/value-$kind.c" ||
+                ! rza_cc "$base/lib_value.lib.c" "$base/value-$kind.c" \
+                    -I "$base" -o "$base/value-$kind.exe"; then
+            bad async_cancel_mutation "value $kind mutation build failed"
+            return 1
+        fi
+        rza_run "$base/value-$kind.exe" >"$base/value-$kind.out" 2>&1
+        status=$?
+        if [ "$status" -ne 97 ]; then
+            bad async_cancel_mutation "value $kind was not rejected at line 97: $status"
+            return 1
+        fi
+        echo "RED value_stale_$kind (predicate line 97)"
+    done
 }
 
 run_async_mutants() {
@@ -488,6 +576,7 @@ run_async_mutants() {
         bad async_cancel_mutation "host accepted execution without cancellation"
         return
     fi
+    if ! run_cleanup_oracle_mutants "$base"; then return; fi
     ok async_cancel_mutation
 
     if ! $TR tests/fixtures/async/view_async_out_widen.rza --emit-c -o "$base/view.c" ||
@@ -685,6 +774,10 @@ run_lib() {
     if [ "$t" = lib_async_fault ] &&
             ! append_async_fault_test_hook "$BUILD/$t.lib.c"; then
         bad "$t" "cannot append test-only queue setup"
+        return
+    fi
+    if [ "$t" = lib_value ] && ! append_value_test_hook "$BUILD/$t.lib.c"; then
+        bad "$t" "cannot append test-only queue predicate"
         return
     fi
     if [ -f "$dir/$t.harness.c" ]; then

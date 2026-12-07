@@ -26,10 +26,9 @@ static int write_word(uint64_t offset, int64_t value) {
     return 0;
 }
 
-static bool queue_clear(void) {
-    RzaAwaitResult awaited = rza_await();
-    return awaited.result.code == RZA_OK && awaited.completed == 0;
-}
+bool rza_test_value_queue_clear(void);
+void rza_test_value_stale_pending_2(void);
+void rza_test_value_stale_head(void);
 
 static void on_diagnostic(RzaDiagnostic diagnostic, void *context) {
     if (context != NULL) return;
@@ -69,7 +68,7 @@ static int check_immediate_fault(void) {
     CHECK(status.code == RZA_FAULT_ARITHMETIC_OVERFLOW && status.line == 25);
     CHECK(fault_result == -303 && read_word(0) == 0);
     CHECK(read_word(8) == -8 && read_word(16) == -9);
-    CHECK(queue_clear() && !rza_frame_fail()->alive);
+    CHECK(rza_test_value_queue_clear() && !rza_frame_fail()->alive);
     CHECK(rza_deref_cell(rza_med_completed_out_m()) == NULL);
     CHECK(rza_deref_cell(rza_med_failing_out_m()) == NULL);
     CHECK(rza_deref_cell(rza_med_cancelled_out_m()) == NULL);
@@ -95,7 +94,7 @@ static int check_drain_fault(void) {
     CHECK(status.code == RZA_FAULT_ARITHMETIC_OVERFLOW && status.line == 15);
     CHECK(drain_result == -505 && read_word(0) == 1);
     CHECK(read_word(8) == 11 && read_word(16) == -19);
-    CHECK(queue_clear() && !rza_frame_fail()->alive);
+    CHECK(rza_test_value_queue_clear() && !rza_frame_fail()->alive);
     CHECK(rza_deref_cell(rza_med_completed_out_m()) != NULL);
     CHECK(rza_deref_cell(rza_med_failing_out_m()) == NULL);
     CHECK(rza_deref_cell(rza_med_cancelled_out_m()) == NULL);
