@@ -315,17 +315,25 @@ fn void emit_diagnostic_support(Output* out) {
 }
 
 fn void emit_host_support(Output* out) {
-    if (!g_lib_mode) return;
     out.append_string("static RzaResult rez3asm_entry_result(RzaContext *ctx) {\n");
-    out.append_string("    (void)ctx;\n");
+    out.append_string("    if (ctx != NULL && ctx->g_self == ctx &&\n");
+    out.append_string("            ctx->g_activity == RZA_CONTEXT_IDLE &&\n");
+    out.append_string("            ctx->g_state == RZA_CONTEXT_EXHAUSTED) {\n");
+    out.append_string("        return (RzaResult){ RZA_FAULT_CONTEXT_EXHAUSTED, 0 };\n    }\n");
     out.append_string("    return (RzaResult){ RZA_FAULT_ENTRY_STATE, 0 };\n}\n\n");
-    out.append_string("static bool rez3asm_host_enter(RzaContext *ctx) {\n");
-    out.append_string("    if (ctx->g_active) return false;\n");
-    out.append_string("    ctx->g_active = true;\n");
+    if (!g_lib_mode) return;
+    out.append_string("static bool rez3asm_host_enter(RzaContext *ctx, uint32_t required,\n");
+    out.append_string("    uint32_t activity) {\n");
+    out.append_string("    if (ctx == NULL || ctx->g_self != ctx ||\n");
+    out.append_string("            ctx->g_activity != RZA_CONTEXT_IDLE) return false;\n");
+    out.append_string("    if (ctx->g_state == RZA_CONTEXT_EXHAUSTED ||\n");
+    out.append_string("            ctx->g_state != required) return false;\n");
+    out.append_string("    ctx->g_activity = activity;\n");
     out.append_string("    ctx->g_result = (RzaResult){0};\n");
     out.append_string("    return true;\n}\n\n");
     out.append_string("static RzaResult rez3asm_host_leave(RzaContext *ctx) {\n");
-    out.append_string("    ctx->g_active = false;\n    return ctx->g_result;\n}\n\n");
+    out.append_string("    ctx->g_activity = RZA_CONTEXT_IDLE;\n");
+    out.append_string("    return ctx->g_result;\n}\n\n");
 }
 
 fn void emit_fault_support(Output* out) {
@@ -1467,8 +1475,8 @@ fn void emit_casc_end(Output* out, int ind, Instr* ins) {
 }
 
 fn void emit_proc_signature(Output* out, Proc* p, String cname) {
-    out.appendf("%s(", cname);
-    bool separator = false;
+    out.appendf("%s(RzaContext *ctx", cname);
+    bool separator = true;
     for (int i = 0; i < p.param_count; i++) {
         ProcParam param = proc_params[(sz)(p.first_param + i)];
         if (param.kind == ProcParamKind.VALUE) {
@@ -1754,7 +1762,9 @@ fn void emit_proc_body(Output* out, int pi, bool lifecycle) {
 }
 
 fn void emit_host_enter(Output* out) {
-    out.append_string("    if (!rez3asm_host_enter(ctx)) return rez3asm_entry_result(ctx);\n");
+    out.append_string("    if (!rez3asm_host_enter(ctx, RZA_CONTEXT_BOOTED,\n");
+    out.append_string("            RZA_CONTEXT_EXECUTING)) {\n");
+    out.append_string("        return rez3asm_entry_result(ctx);\n    }\n");
 }
 
 fn void emit_proc_host_call(Output* out, Proc* p, String result) {
@@ -1767,7 +1777,6 @@ fn void emit_proc_wrapper(Output* out, Proc* p) {
     out.append_string("RzaResult ");
     emit_proc_signature(out, p, cat({ "rza_", p.name }));
     out.append_string(" {\n");
-    emit_default_context_binding(out);
     emit_host_enter(out);
     emit_proc_host_call(out, p, "rza_result");
     out.append_string("    return rez3asm_host_leave(ctx);\n}\n\n");
@@ -1778,7 +1787,6 @@ fn void emit_proc_host(Output* out, int pi) {
     out.append_string("RzaResult ");
     emit_proc_signature(out, p, cat({ "rza_", p.name }));
     out.append_string(" {\n");
-    emit_default_context_binding(out);
     if (p.returns_value) out.append_string("    int64_t rza_host_result;\n");
     emit_host_enter(out);
     emit_proc_frame_reset(out, p);
@@ -1873,22 +1881,96 @@ fn void emit_top_core(Output* out, String name) {
 
 fn void emit_main(Output* out) {
     emit_top_core(out, "rez3asm_main");
-    out.append_string("int main(void) {\n");
-    emit_context_initializer(out, "ctx", 1);
+    out.append_string("int main(void) {\n    static RzaContext ctx;\n");
+    out.append_string("    rza_context_init(&ctx);\n");
     out.append_string("    (void)rez3asm_main(&ctx);\n");
     out.append_string("    return ctx.g_result.code == RZA_OK ? 0 : 1;\n}\n");
 }
 
 fn void emit_boot(Output* out) {
     emit_top_core(out, "rez3asm_boot");
-    out.append_string("RzaResult rza_boot(void) {\n");
-    emit_default_context_binding(out);
-    out.append_string("    if (ctx->g_active || ctx->g_boot_started) {\n");
+    out.append_string("RzaResult rza_boot(RzaContext *ctx) {\n");
+    out.append_string("    if (!rez3asm_host_enter(ctx, RZA_CONTEXT_READY,\n");
+    out.append_string("            RZA_CONTEXT_EXECUTING)) {\n");
     out.append_string("        return rez3asm_entry_result(ctx);\n    }\n");
-    out.append_string("    ctx->g_boot_started = true;\n");
-    emit_host_enter(out);
     out.append_string("    (void)rez3asm_boot(ctx);\n");
-    out.append_string("    return rez3asm_host_leave(ctx);\n}\n");
+    out.append_string("    RzaResult result = rez3asm_host_leave(ctx);\n");
+    out.append_string("    ctx->g_state = result.code == RZA_OK ?\n");
+    out.append_string("        RZA_CONTEXT_BOOTED : RZA_CONTEXT_BOOT_FAILED;\n");
+    out.append_string("    return result;\n}\n");
+}
+
+fn void emit_frame_ownership(Output* out) {
+    out.append_string("static bool rez3asm_frame_owned(RzaContext *ctx, RezCavity *cavity) {\n");
+    out.append_string("    if (cavity == NULL) return false;\n");
+    for (sz i = 0; i < frames.len(); i++) {
+        out.appendf("    if (cavity == %s) return true;\n", fexpr((int)i));
+    }
+    out.append_string("    return false;\n}\n\n");
+}
+
+fn void emit_allocation_ownership(Output* out) {
+    out.append_string("static bool rez3asm_allocation_owned(\n");
+    out.append_string("    RzaContext *ctx, uint32_t *allocation) {\n");
+    out.append_string("    (void)ctx;\n");
+    out.append_string("    if (allocation == NULL) return true;\n");
+    for (sz i = 0; i < cascades.len(); i++) {
+        if (!cascades[i].is_async) continue;
+        out.appendf("    if (allocation == &ctx->ac_out_gen_%d) return true;\n",
+            cascades[i].seq);
+    }
+    out.append_string("    return false;\n}\n\n");
+}
+
+fn void emit_accessor_support(Output* out) {
+    out.append_string("static bool rez3asm_accessor_ok(RzaContext *ctx) {\n");
+    out.append_string("    if (ctx == NULL || ctx->g_self != ctx ||\n");
+    out.append_string("            ctx->g_activity != RZA_CONTEXT_IDLE) return false;\n");
+    out.append_string("    return ctx->g_state == RZA_CONTEXT_READY ||\n");
+    out.append_string("        ctx->g_state == RZA_CONTEXT_BOOTED ||\n");
+    out.append_string("        ctx->g_state == RZA_CONTEXT_BOOT_FAILED;\n}\n\n");
+    emit_frame_ownership(out);
+    emit_allocation_ownership(out);
+}
+
+fn void emit_frame_accessors(Output* out) {
+    for (sz i = 0; i < frames.len(); i++) {
+        assert(frames[i].name.len > 0);
+        assert(frames[i].cname.len > 0);
+        assert(frames[i].scope >= 0);
+        out.appendf("RezCavity *rza_frame_%s(RzaContext *ctx) {\n", frames[i].name);
+        out.append_string("    if (!rez3asm_accessor_ok(ctx)) return NULL;\n");
+        out.appendf("    return %s;\n}\n", fexpr((int)i));
+    }
+}
+
+fn void emit_mediator_accessors(Output* out) {
+    for (sz i = 0; i < meds.len(); i++) {
+        if (med_has_symbolic_extent((int)i)) continue;
+        assert(meds[i].cell >= 0 && meds[i].cell < (int)cells.len());
+        assert(meds[i].name.len > 0 && meds[i].gen > 0);
+        out.appendf("RezCellMed rza_med_%s(RzaContext *ctx) {\n", meds[i].name);
+        out.append_string("    if (!rez3asm_accessor_ok(ctx)) return (RezCellMed){0};\n");
+        out.appendf("    return %s;\n}\n", med_expr((int)i));
+    }
+}
+
+fn void emit_await_and_arena(Output* out) {
+    out.append_string("RzaAwaitResult rza_await(RzaContext *ctx) {\n");
+    out.append_string("    if (!rez3asm_host_enter(ctx, RZA_CONTEXT_BOOTED,\n");
+    out.append_string("            RZA_CONTEXT_DRAINING)) {\n");
+    out.append_string("        return (RzaAwaitResult){ .result = rez3asm_entry_result(ctx) };\n");
+    out.append_string("    }\n");
+    out.appendf("    RzaAwaitResult drained = %s;\n", async_drain_expr());
+    out.append_string("    if (drained.result.code != RZA_OK) rez3asm_cancel_async(ctx);\n");
+    out.append_string("    drained.result = rez3asm_host_leave(ctx);\n");
+    out.append_string("    return drained;\n}\n");
+    out.append_string("void *rza_arena_alloc(RzaContext *ctx, RezCavity *cavity,\n");
+    out.append_string("    uint64_t size) {\n");
+    out.append_string("    if (!rez3asm_accessor_ok(ctx) ||\n");
+    out.append_string("            ctx->g_state != RZA_CONTEXT_BOOTED) return NULL;\n");
+    out.append_string("    if (!rez3asm_frame_owned(ctx, cavity)) return NULL;\n");
+    out.append_string("    return rez_cell_z(cavity, size);\n}\n");
 }
 
 fn void emit_host_api(Output* out) {
@@ -1896,55 +1978,23 @@ fn void emit_host_api(Output* out) {
     assert(frames.len() <= NODE_MAX);
     assert(meds.len() <= NODE_MAX);
     out.append_string("\n/* Host API: frames, mediators, and arena. */\n");
-    for (sz i = 0; i < frames.len(); i++) {
-        assert(frames[i].name.len > 0);
-        assert(frames[i].cname.len > 0);
-        assert(frames[i].scope >= 0);
-        out.appendf("RezCavity *rza_frame_%s(void) {\n", frames[i].name);
-        emit_default_context_binding(out);
-        out.appendf("    return %s;\n}\n", fexpr((int)i));
-    }
-    for (sz i = 0; i < meds.len(); i++) {
-        if (med_has_symbolic_extent((int)i)) continue;
-        int ci = meds[i].cell;
-        assert(ci >= 0);
-        assert(ci < (int)cells.len());
-        assert(meds[i].name.len > 0);
-        assert(meds[i].gen > 0);
-        out.appendf("RezCellMed rza_med_%s(void) {\n", meds[i].name);
-        emit_default_context_binding(out);
-        if (!cells[ci].async_out && meds[i].view_source < 0) {
-            out.appendf("    if (!%s.cell) {\n", med_expr((int)i));
-            out.appendf("        %s = rez_issue_cell(\n", med_expr((int)i));
-            out.appendf("            %s, %s, %s, %d\n",
-                        fexpr(cells[ci].owner), fexpr(cells[ci].home),
-                        cell_expr(ci), cells[ci].size);
-            out.appendf("        );\n");
-            out.append_string("    }\n");
-        }
-        out.appendf("    return %s;\n", med_expr((int)i));
-        out.append_string("}\n");
-    }
+    emit_accessor_support(out);
+    emit_frame_accessors(out);
+    emit_mediator_accessors(out);
     out.append_string("uint32_t rza_rez3ext_abi(void) { return REZ3EXT_ABI; }\n");
-    out.append_string("void rza_set_diagnostic_handler(\n");
+    out.append_string("void rza_set_diagnostic_handler(RzaContext *ctx,\n");
     out.append_string("    RzaDiagnosticHandler handler, void *context) {\n");
-    emit_default_context_binding(out);
+    out.append_string("    if (ctx == NULL || ctx->g_self != ctx) return;\n");
     out.append_string("    ctx->g_diag = handler;\n    ctx->g_diag_context = context;\n}\n");
-    out.append_string("RzaAwaitResult rza_await(void) {\n");
-    emit_default_context_binding(out);
-    out.append_string("    if (!rez3asm_host_enter(ctx)) {\n");
-    out.append_string("        return (RzaAwaitResult){\n");
-    out.append_string("            .result = { RZA_FAULT_ENTRY_STATE, 0 }\n");
-    out.append_string("        };\n");
-    out.append_string("    }\n");
-    out.appendf("    RzaAwaitResult drained = %s;\n", async_drain_expr());
-    out.append_string("    if (drained.result.code != RZA_OK) rez3asm_cancel_async(ctx);\n");
-    out.append_string("    drained.result = rez3asm_host_leave(ctx);\n");
-    out.append_string("    return drained;\n}\n");
-    out.append_string("void *rza_arena_alloc(RezCavity *cavity, uint64_t size) "
-                      "{ return rez_cell_z(cavity, size); }\n");
-    out.append_string("void *rza_deref_cell(RezCellMed mediator) "
-                      "{ return rez_deref_cell(mediator); }\n");
+    emit_await_and_arena(out);
+    out.append_string("void *rza_deref_cell(RzaContext *ctx, RezCellMed mediator) {\n");
+    out.append_string("    if (!rez3asm_accessor_ok(ctx)) return NULL;\n");
+    out.append_string("    if (!rez_cell_med_metadata_ok(mediator) ||\n");
+    out.append_string("            !rez3asm_frame_owned(ctx, mediator.owner) ||\n");
+    out.append_string("            !rez3asm_frame_owned(ctx, mediator.home) ||\n");
+    out.append_string("            !rez3asm_allocation_owned(ctx, mediator.allocation)) {\n");
+    out.append_string("        return NULL;\n    }\n");
+    out.append_string("    return rez_deref_cell(mediator);\n}\n");
 }
 
 fn bool reject_mediator_formal_emission() {
@@ -1992,8 +2042,8 @@ fn String emit(String library_header = "") {
     out.append_string("/* Generated labels may follow unconditional jumps. */\n");
     out.append_string("#pragma warning(disable: 4702)\n#endif\n\n");
     if (!g_lib_mode) emit_context_definition(&out);
-    if (g_lib_mode) emit_library_default_context(&out);
     emit_fault_support(&out);
+    emit_context_lifecycle(&out);
     emit_async_callbacks(&out);
     emit_async_cancel_support(&out);
     emit_async_single_drain(&out);

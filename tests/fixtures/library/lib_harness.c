@@ -5,8 +5,10 @@
 #include "lib_hello.lib.h"
 
 int main(void) {
-    if (rza_boot().code != RZA_OK) return 10;
-    if (rza_greet().code != RZA_OK) return 11;
+    static RzaContext ctx;
+    rza_context_init(&ctx);
+    if (rza_boot(&ctx).code != RZA_OK) return 10;
+    if (rza_greet(&ctx).code != RZA_OK) return 11;
     printf("harness done\n");
     return 0;
 }

@@ -7,7 +7,7 @@ _Alignas(16) static char field_arena[64];
 _Alignas(16) static char home_arena[64];
 _Alignas(16) static char misaligned_storage[65];
 
-static_assert(REZ3EXT_ABI == 5);
+static_assert(REZ3EXT_ABI == 6);
 static_assert(sizeof(RzaResult) == 8);
 static_assert(offsetof(RzaResult, code) == 0);
 static_assert(offsetof(RzaResult, line) == 4);

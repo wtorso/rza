@@ -28,28 +28,30 @@ const String CRC_VALUE_SOURCE = "proc crc_value(a, b):\n    crc32c checksum, a, 
     "proc crc_fault(a, b):\n    crc32c checksum, a, b\n"
     "    mov maximum, 9223372036854775807\n    cadd overflow, maximum, 1\n"
     "    ret checksum\nret\n";
-const String CRC_VALUE_HOST = "\nbool crc_value_test_hardware(void);\n"
-    "void crc_value_test_force(int hardware);\n"
+const String CRC_VALUE_HOST = "\nstatic RzaContext ctx;\n"
+    "bool crc_value_test_hardware(RzaContext *ctx);\n"
+    "void crc_value_test_force(RzaContext *ctx, int hardware);\n"
     "static int exercise_crc_value(void) {\n"
     "    int64_t word = INT64_C(0x3837363534333231);\n"
     "    int64_t result = INT64_C(0x0123456789abcdef);\n"
-    "    RzaResult status = rza_crc_value(INT64_C(0xffffffff), word, &result);\n"
+    "    RzaResult status = rza_crc_value(&ctx, INT64_C(0xffffffff), word, &result);\n"
     "    if (status.code != RZA_OK || result != INT64_C(1619493018)) return 1;\n"
-    "    status = rza_crc_value(INT64_C(0xffffffff), word, NULL);\n"
+    "    status = rza_crc_value(&ctx, INT64_C(0xffffffff), word, NULL);\n"
     "    if (status.code != RZA_OK) return 2;\n"
     "    result = INT64_C(0x0123456789abcdef);\n"
-    "    status = rza_crc_fault(INT64_C(0xffffffff), word, &result);\n"
+    "    status = rza_crc_fault(&ctx, INT64_C(0xffffffff), word, &result);\n"
     "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW || status.line != 8) return 3;\n"
     "    if (result != INT64_C(0x0123456789abcdef)) return 4;\n"
-    "    status = rza_crc_fault(INT64_C(0xffffffff), word, NULL);\n"
+    "    status = rza_crc_fault(&ctx, INT64_C(0xffffffff), word, NULL);\n"
     "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW || status.line != 8) return 5;\n"
     "    return 0;\n}\n\nint main(void) {\n"
-    "    if (rza_boot().code != RZA_OK) return 10;\n"
-    "    bool hardware = crc_value_test_hardware();\n"
-    "#if REZ_CRC32C_X86\n    crc_value_test_force(0);\n#endif\n"
+    "    rza_context_init(&ctx);\n"
+    "    if (rza_boot(&ctx).code != RZA_OK) return 10;\n"
+    "    bool hardware = crc_value_test_hardware(&ctx);\n"
+    "#if REZ_CRC32C_X86\n    crc_value_test_force(&ctx, 0);\n#endif\n"
     "    int status = exercise_crc_value();\n    if (status != 0) return 20 + status;\n"
     "#if REZ_CRC32C_X86\n    if (hardware) {\n"
-    "        crc_value_test_force(1);\n"
+    "        crc_value_test_force(&ctx, 1);\n"
     "        status = exercise_crc_value();\n"
     "        if (status != 0) return 40 + status;\n    }\n#endif\n"
     "    printf(\"CRC32C_VALUE_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
@@ -85,9 +87,7 @@ const String CRC_ABI_HOST = "static_assert(sizeof(RezCellMed) == 56);\n"
     "    if (!p_crc_shape(ctx, med, INT64_C(0xffffffff), med, word, med,\n"
     "            NULL)) return 3;\n"
     "    return 0;\n}\n\nint main(void) {\n"
-    "    static RzaContext ctx = {\n"
-    "        .g_runtime = { .next_generation = 1, .crc32c_hw = -1 },\n"
-    "        .f_field = &ctx.S_field,\n    };\n"
+    "    static RzaContext ctx;\n    rza_context_init(&ctx);\n"
     "    if (!rez3asm_main(&ctx)) return 10;\n"
     "    bool hardware = rez_crc32c_hardware(&ctx.g_runtime);\n"
     "#if REZ_CRC32C_X86\n    ctx.g_runtime.crc32c_hw = 0;\n#endif\n"
@@ -396,10 +396,10 @@ fn int? check_crc_value_runtime() {
     write_file(path, CRC_VALUE_SOURCE)!;
     String generated = temp_path("crc-value-lib.c");
     DString code = dstring::temp(emit_lib_artifact(path, generated)!);
-    code.append_string("\nbool crc_value_test_hardware(void) {\n"
-        "    return rez_crc32c_hardware(&g_rza_default_context.g_runtime);\n}\n"
-        "void crc_value_test_force(int hardware) {\n"
-        "    g_rza_default_context.g_runtime.crc32c_hw = hardware;\n}\n");
+    code.append_string("\nbool crc_value_test_hardware(RzaContext *ctx) {\n"
+        "    return rez_crc32c_hardware(&ctx->g_runtime);\n}\n"
+        "void crc_value_test_force(RzaContext *ctx, int hardware) {\n"
+        "    ctx->g_runtime.crc32c_hw = hardware;\n}\n");
     write_file(generated, code.str_view())!;
     DString host = dstring::temp("#include <stdio.h>\n");
     host.append_string(CRC_VALUE_HOST);
@@ -563,7 +563,7 @@ fn int value_artifact_offset(String text, String needle) {
 }
 
 fn int? check_frame_free_host_artifact(String library) {
-    String header = "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result) {";
+    String header = "RzaResult rza_add(RzaContext *ctx, int64_t v0,";
     String host = artifact_function(library, header);
     String staged = "(void)p_add(ctx, v0, v1, &rza_host_result);";
     String direct = "(void)p_add(ctx, v0, v1, rza_result);";
@@ -638,8 +638,8 @@ fn int? check_value_artifacts() {
             "value call C artifact")) return 1;
     String library = emit_lib_artifact(path, temp_path("value-artifact-lib.c"))!;
     bool signatures = library.contains(
-        "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result)") &&
-        library.contains("RzaResult rza_legacy(void)");
+        "RzaResult rza_add(RzaContext *ctx, int64_t v0, int64_t v1, int64_t *rza_result)") &&
+        library.contains("RzaResult rza_legacy(RzaContext *ctx)");
     if (!expect(signatures, "value and legacy library signatures")) return 1;
     if (check_frame_free_host_artifact(library)! != 0) return 1;
     return check_value_call_artifact();
@@ -874,7 +874,8 @@ fn int? check_ordered_abi_source(String name, String source, bool frame_free) {
     bool lifecycle = frame_free ? !body.contains("rez_frame_reset") :
         body.contains(string::tformat("rez_frame_reset(&ctx->g_runtime, &ctx->f_P_%s", name));
     bool valid = body.len > 0 && lifecycle && core.contains(bound) &&
-        core.contains(discarded) && !core.contains("RzaResult rza_") &&
+        core.contains(discarded) &&
+        !core.contains(string::tformat("RzaResult rza_%s(", name)) &&
         !core.contains("&ctx->m_raw_m") && !core.contains("static RezCellMed m_P");
     if (!expect(valid, "ordered normal/frame-free internal ABI artifact")) return 1;
     return 0;
@@ -897,7 +898,8 @@ fn int? check_crc_abi_artifact(String core) {
     bool portable_forward = dispatch.contains(
         string::tformat("return p_crc_shape_crc0_portable(%s);", args));
     bool forwards = hardware_forward && portable_forward;
-    bool closed = !core.contains("RzaResult rza_") && !core.contains("static RezCellMed m_P");
+    bool closed = !core.contains("RzaResult rza_crc_shape(") &&
+        !core.contains("static RezCellMed m_P");
     if (!expect(variants && forwards && closed,
             "portable/hardware CRC and dispatcher preserve ordered mediator ABI")) return 1;
     return 0;

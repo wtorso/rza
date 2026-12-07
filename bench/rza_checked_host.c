@@ -7,14 +7,17 @@
 #endif
 #include GENERATED_RZA_HEADER
 
+static RzaContext context;
+
 void workload_prepare(void) {
+    rza_context_init(&context);
     if (rza_rez3ext_abi() != REZ3EXT_ABI) exit(2);
-    if (rza_boot().code != RZA_OK) exit(1);
+    if (rza_boot(&context).code != RZA_OK) exit(1);
 }
 
 uint64_t workload_step(void) {
-    if (rza_workload().code != RZA_OK) exit(1);
-    uint64_t *result = rza_deref_cell(rza_med_state_m());
+    if (rza_workload(&context).code != RZA_OK) exit(1);
+    uint64_t *result = rza_deref_cell(&context, rza_med_state_m(&context));
     if (result == NULL) exit(1);
     uint64_t value;
     memcpy(&value, result, sizeof(value));

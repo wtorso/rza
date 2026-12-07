@@ -13,8 +13,10 @@ static void float_diagnostic(RzaDiagnostic diagnostic, void *context) {
 }
 
 int main(void) {
-    rza_set_diagnostic_handler(float_diagnostic, NULL);
-    RzaResult result = rza_boot();
+    static RzaContext ctx;
+    rza_context_init(&ctx);
+    rza_set_diagnostic_handler(&ctx, float_diagnostic, NULL);
+    RzaResult result = rza_boot(&ctx);
 #ifdef FLOAT_DATA_CELL
     CHECK(FLOAT_DATA_CELL != NULL);
     uint32_t data_size = FLOAT_DATA_SIZE;
@@ -36,7 +38,7 @@ int main(void) {
 #ifdef FLOAT_OUT_CELL
     CHECK(FLOAT_OUT_CELL != NULL);
 #ifdef FLOAT_OUT_MEDIATOR
-    RezCellMed out_mediator = FLOAT_OUT_MEDIATOR();
+    RezCellMed out_mediator = FLOAT_OUT_MEDIATOR(&ctx);
     CHECK(out_mediator.cell == NULL);
 #endif
     memcpy(&value, FLOAT_OUT_CELL, sizeof(value));

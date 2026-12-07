@@ -4,12 +4,14 @@
 #include "lib_typed.lib.h"
 
 int main(void) {
-    if (rza_rez3ext_abi() != 5) return 10;
-    if (rza_boot().code != RZA_OK) return 15;
-    if (rza_setup().code != RZA_OK) return 16;
-    RezCellMed mediator = rza_med_entries_m();
+    static RzaContext ctx;
+    rza_context_init(&ctx);
+    if (rza_rez3ext_abi() != 6) return 10;
+    if (rza_boot(&ctx).code != RZA_OK) return 15;
+    if (rza_setup(&ctx).code != RZA_OK) return 16;
+    RezCellMed mediator = rza_med_entries_m(&ctx);
     if (mediator.size != 32) return 11;
-    void *cell = rza_deref_cell(mediator);
+    void *cell = rza_deref_cell(&ctx, mediator);
     if (cell == NULL) return 12;
     int64_t key = 0;
     int64_t value = 0;

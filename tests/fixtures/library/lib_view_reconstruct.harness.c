@@ -5,21 +5,23 @@
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 
 int main(void) {
-    CHECK(rza_boot().code == RZA_OK);
-    CHECK(rza_bump().code == RZA_OK);
-    CHECK(rza_update_view().code == RZA_OK);
-    RezCellMed initial = rza_med_tail_m();
-    CHECK(initial.size == 4 && rza_deref_cell(initial) != NULL);
-    int64_t *control = rza_deref_cell(rza_med_control_m());
+    static RzaContext ctx;
+    rza_context_init(&ctx);
+    CHECK(rza_boot(&ctx).code == RZA_OK);
+    CHECK(rza_bump(&ctx).code == RZA_OK);
+    CHECK(rza_update_view(&ctx).code == RZA_OK);
+    RezCellMed initial = rza_med_tail_m(&ctx);
+    CHECK(initial.size == 4 && rza_deref_cell(&ctx, initial) != NULL);
+    int64_t *control = rza_deref_cell(&ctx, rza_med_control_m(&ctx));
     CHECK(control != NULL);
     *control = -1;
-    RzaResult bad = rza_update_view();
+    RzaResult bad = rza_update_view(&ctx);
     CHECK(bad.code == RZA_FAULT_VIEW && bad.line == 16);
-    RzaResult next = rza_bump();
+    RzaResult next = rza_bump(&ctx);
     CHECK(next.code == RZA_OK);
-    RezCellMed restored = rza_med_tail_m();
-    CHECK(restored.size == 4 && rza_deref_cell(restored) != NULL);
-    CHECK(rza_deref_cell(rza_med_out_m()) != NULL);
+    RezCellMed restored = rza_med_tail_m(&ctx);
+    CHECK(restored.size == 4 && rza_deref_cell(&ctx, restored) != NULL);
+    CHECK(rza_deref_cell(&ctx, rza_med_out_m(&ctx)) != NULL);
     printf("bad %u next %u size %llu\n", bad.code, next.code,
         (unsigned long long)restored.size);
     return 0;

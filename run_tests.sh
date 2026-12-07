@@ -447,13 +447,49 @@ run_benchmark_sources() {
     ok benchmark_sources
 }
 
+append_context_test_hook() {
+    local generated=$1
+    printf '%s\n' '' \
+        'void rza_test_context_set_epoch(RzaContext *ctx, uint64_t value) {' \
+        '    ctx->g_epoch = value;' \
+        '}' \
+        'uint64_t rza_test_context_epoch(RzaContext *ctx) { return ctx->g_epoch; }' \
+        'void rza_test_context_set_generation(RzaContext *ctx, uint32_t value) {' \
+        '    ctx->g_runtime.next_generation = value;' \
+        '}' \
+        'uint32_t rza_test_context_generation(RzaContext *ctx) {' \
+        '    return ctx->g_runtime.next_generation;' \
+        '}' \
+        'void rza_test_context_set_crc(RzaContext *ctx, int32_t value) {' \
+        '    ctx->g_runtime.crc32c_hw = value;' \
+        '}' \
+        'int32_t rza_test_context_crc(RzaContext *ctx) {' \
+        '    return ctx->g_runtime.crc32c_hw;' \
+        '}' \
+        'uint32_t rza_test_context_out_generation(RzaContext *ctx) {' \
+        '    return ctx->ac_out_gen_1;' \
+        '}' \
+        'int rza_test_context_queue_success(RzaContext *ctx) {' \
+        '    return rez_async_enqueue(&ctx->g_async, ac_run_1, ctx,' \
+        '        &ctx->ac_pending_1) ? 0 : 1;' \
+        '}' \
+        'int rza_test_context_queue_fault(RzaContext *ctx) {' \
+        '    ctx->ac_state_2.meds[0] = rza_med_state_m(ctx);' \
+        '    return rez_async_enqueue(&ctx->g_async, ac_run_2, ctx,' \
+        '        &ctx->ac_pending_2) ? 0 : 1;' \
+        '}' \
+        'bool rza_test_context_queue_clear(RzaContext *ctx) {' \
+        '    return ctx->g_async.count == 0 && ctx->g_async.head == 0 &&' \
+        '        !ctx->ac_pending_1 && !ctx->ac_pending_2;' \
+        '}' >>"$generated"
+}
+
 append_async_fault_test_hook() {
     local generated=$1
-    printf '%s\n' '' 'int rza_test_enqueue_three(void) {' \
-        '    RzaContext *ctx = &g_rza_default_context;' \
-        '    ctx->ac_state_1.meds[0] = rza_med_x_m();' \
-        '    ctx->ac_state_3.meds[0] = rza_med_x_m();' \
-        '    ctx->ac_state_4.meds[0] = rza_med_x_m();' \
+    printf '%s\n' '' 'int rza_test_enqueue_three(RzaContext *ctx) {' \
+        '    ctx->ac_state_1.meds[0] = rza_med_x_m(ctx);' \
+        '    ctx->ac_state_3.meds[0] = rza_med_x_m(ctx);' \
+        '    ctx->ac_state_4.meds[0] = rza_med_x_m(ctx);' \
         '    ctx->c_P_bad_entryXbad_out = rez_cell_z(ctx->f_field, 8);' \
         '    ctx->c_P_later_entryXlater_out = rez_cell_z(ctx->f_field, 8);' \
         '    if (ctx->c_P_bad_entryXbad_out == NULL ||' \
@@ -468,50 +504,47 @@ append_async_fault_test_hook() {
         '            &ctx->ac_pending_4)) return 4;' \
         '    return 0;' \
         '}' '' \
-        'bool rza_test_async_fault_enqueue_clear(void) {' \
-        '    RzaContext *ctx = &g_rza_default_context;' \
+        'bool rza_test_async_fault_enqueue_clear(RzaContext *ctx) {' \
         '    return ctx->g_async.count == 0 && !ctx->ac_pending_1;' \
         '}' '' \
-        'bool rza_test_async_fault_await_clear(void) {' \
-        '    RzaContext *ctx = &g_rza_default_context;' \
+        'bool rza_test_async_fault_await_clear(RzaContext *ctx) {' \
         '    return ctx->g_async.count == 0 && !ctx->ac_pending_1 &&' \
         '        !ctx->ac_pending_3 && !ctx->ac_pending_4;' \
         '}' '' \
-        'bool rza_test_async_fault_recovery_clear(void) {' \
-        '    return !g_rza_default_context.ac_pending_2;' \
+        'bool rza_test_async_fault_recovery_clear(RzaContext *ctx) {' \
+        '    return !ctx->ac_pending_2;' \
         '}' '' \
-        'void rza_test_async_fault_stale_pending_2(void) {' \
-        '    g_rza_default_context.ac_pending_2 = true;' \
+        'void rza_test_async_fault_stale_pending_2(RzaContext *ctx) {' \
+        '    ctx->ac_pending_2 = true;' \
         '}' >>"$generated"
 }
 
 append_value_test_hook() {
     local generated=$1
-    printf '%s\n' '' 'bool rza_test_value_queue_clear(void) {' \
-        '    RzaContext *ctx = &g_rza_default_context;' \
+    printf '%s\n' '' 'bool rza_test_value_queue_clear(RzaContext *ctx) {' \
         '    return ctx->g_async.count == 0 && ctx->g_async.head == 0 &&' \
         '        !ctx->ac_pending_1 && !ctx->ac_pending_2 && !ctx->ac_pending_3;' \
         '}' '' \
-        'void rza_test_value_stale_pending_2(void) {' \
-        '    g_rza_default_context.ac_pending_2 = true;' \
+        'void rza_test_value_stale_pending_2(RzaContext *ctx) {' \
+        '    ctx->ac_pending_2 = true;' \
         '}' '' \
-        'void rza_test_value_stale_head(void) {' \
-        '    g_rza_default_context.g_async.head = 1;' \
+        'void rza_test_value_stale_head(RzaContext *ctx) {' \
+        '    ctx->g_async.head = 1;' \
         '}' >>"$generated"
 }
 
 make_value_cleanup_mutant() {
     local kind=$1 output=$2
     awk -v kind="$kind" '
-        /CHECK\(rza_test_value_queue_clear\(\) &&/ {
+        /CHECK\(rza_test_value_queue_clear\(ctx\) &&/ {
             seen++
             if (seen == 2) {
                 if (kind == "pending") {
-                    print "    rza_test_value_stale_pending_2(); " \
-                        "CHECK(rza_test_value_queue_clear() && !rza_frame_fail()->alive);"
+                    print "    rza_test_value_stale_pending_2(ctx); " \
+                        "CHECK(rza_test_value_queue_clear(ctx) && !rza_frame_fail(ctx)->alive);"
                 } else {
-                    print "    rza_test_value_stale_head(); " \
-                        "CHECK(rza_test_value_queue_clear() && !rza_frame_fail()->alive);"
+                    print "    rza_test_value_stale_head(ctx); " \
+                        "CHECK(rza_test_value_queue_clear(ctx) && !rza_frame_fail(ctx)->alive);"
                 }
                 next
             }
@@ -522,7 +555,7 @@ make_value_cleanup_mutant() {
 
 run_cleanup_oracle_mutants() {
     local base=$1 kind status
-    if ! sed 's/CHECK(recovered/rza_test_async_fault_stale_pending_2(); CHECK(recovered/' \
+    if ! sed 's/CHECK(recovered/rza_test_async_fault_stale_pending_2(\&ctx); CHECK(recovered/' \
             tests/fixtures/library/lib_async_fault.harness.c >"$base/stale_pending.c" ||
             ! rza_cc "$base/lib_async_fault.lib.c" "$base/stale_pending.c" \
                 -I "$base" -o "$base/stale_pending.exe"; then
@@ -531,11 +564,11 @@ run_cleanup_oracle_mutants() {
     fi
     rza_run "$base/stale_pending.exe" >"$base/stale_pending.out" 2>&1
     status=$?
-    if [ "$status" -ne 52 ]; then
-        bad async_cancel_mutation "stale recovery pending was not rejected at line 52: $status"
+    if [ "$status" -ne 54 ]; then
+        bad async_cancel_mutation "stale recovery pending was not rejected at line 54: $status"
         return 1
     fi
-    echo "RED async_stale_pending (predicate line 52)"
+    echo "RED async_stale_pending (predicate line 54)"
     if ! $TR tests/fixtures/library/lib_value.rza --emit-lib -o "$base/lib_value.lib.c" ||
             ! append_value_test_hook "$base/lib_value.lib.c"; then
         bad async_cancel_mutation "value cleanup mutation setup failed"
@@ -594,7 +627,7 @@ run_async_mutants() {
     ok async_view_mutation
 
     if ! $TR tests/fixtures/async/async_out_reuse.rza --emit-c -o "$base/gen.c" ||
-            ! sed 's/\.ac_out_gen_1 = 1,/.ac_out_gen_1 = 4294967295,/' \
+            ! sed 's/rza_context_init(&ctx);/& ctx.ac_out_gen_1 = 4294967295;/' \
                 "$base/gen.c" >"$base/exhausted.c" ||
             ! rza_cc "$base/exhausted.c" -o "$base/exhausted.exe"; then
         bad async_generation_exhaustion "build failed"
@@ -769,6 +802,10 @@ run_lib() {
     if ! $TR "$dir/$t.rza" --emit-lib -o "$BUILD/$t.lib.c" \
             2>"$BUILD/$t.trerr"; then
         bad "$t" "transpile --emit-lib failed"; cat "$BUILD/$t.trerr"
+        return
+    fi
+    if [ "$t" = lib_context ] && ! append_context_test_hook "$BUILD/$t.lib.c"; then
+        bad "$t" "cannot append context test hooks"
         return
     fi
     if [ "$t" = lib_async_fault ] &&
@@ -1418,6 +1455,7 @@ DIR=tests/fixtures/ownership run_viol viol_cav_proc    DUP
 DIR=tests/fixtures/ownership \
     run_viol viol_med_gdup    DUP tests/fixtures/ownership/viol_med_gdup.stderr
 run_lib lib_hello
+run_lib lib_context
 run_lib lib_typed
 run_lib lib_result
 run_lib lib_value

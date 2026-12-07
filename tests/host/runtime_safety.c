@@ -322,7 +322,7 @@ int main(void) {
     uint32_t gen, saved;
     void *cell;
 
-    static_assert(REZ3EXT_ABI == 5);
+    static_assert(REZ3EXT_ABI == 6);
     static_assert(sizeof(((RezContext *)NULL)->next_generation) == 4);
     static_assert(sizeof(((RezContext *)NULL)->crc32c_hw) == 4);
     CHECK(rez_arena_alloc_z(&misaligned_arena, 1) == NULL);

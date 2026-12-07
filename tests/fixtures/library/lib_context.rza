@@ -1,0 +1,27 @@
+res state, field, 24
+med state_m, state, field
+res latent, field, 8
+acasc boot_tick: state_m -> boot_out
+    load current, [state_m + 0]
+    inc next, current
+    store [state_m + 0], next
+endc
+med boot_out_m, boot_out, field
+proc write(a, b):
+    store [state_m + 0], a
+    store [state_m + 8], b
+    add sum, a, b
+    ret sum
+proc fail(a):
+    store [state_m + 0], a
+    mov maximum, 9223372036854775807
+    cadd overflow, maximum, 1
+    ret overflow
+proc queue_failure:
+    acasc failure: state_m -> failure_out
+        mov zero, 0
+        div result, zero, zero
+    endc
+    med latent_m, latent, field
+    ret
+ret

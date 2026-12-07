@@ -139,11 +139,15 @@ fn int? check_library_pair_determinism() {
         first_h.contains("    RezAsyncQueue g_async;") &&
         !first_c.contains("typedef struct RzaContext {");
     bool declarations = first_h.contains("#include \"rez3ext.h\"") &&
-        first_h.contains("RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result);") &&
-        first_h.contains("RzaResult rza_boot(void);") &&
-        first_h.contains("RezCellMed rza_med_x_m(void);") &&
-        first_h.contains("RzaAwaitResult rza_await(void);") &&
-        first_h.contains("void *rza_deref_cell(RezCellMed mediator);");
+        first_h.contains("void rza_context_init(RzaContext *ctx);") &&
+        first_h.contains("RzaResult rza_context_reset(RzaContext *ctx);") &&
+        first_h.contains("RzaResult rza_add(RzaContext *ctx, int64_t v0,") &&
+        first_h.contains("int64_t v1, int64_t *rza_result);") &&
+        first_h.contains("RzaResult rza_boot(RzaContext *ctx);") &&
+        first_h.contains("RezCellMed rza_med_x_m(RzaContext *ctx);") &&
+        first_h.contains("RzaAwaitResult rza_await(RzaContext *ctx);") &&
+        first_h.contains("void *rza_deref_cell(RzaContext *ctx, RezCellMed mediator);") &&
+        !first_h.contains("rza_boot(void)") && !first_h.contains("rza_add(int64_t");
     if (!expect(deterministic && hash && includes && context && declarations,
             "paired artifacts are deterministic, path-independent, and complete")) return 1;
     return 0;
@@ -196,8 +200,9 @@ fn int? check_library_pair_separate_tu() {
     DString host = dstring::temp("#include \"");
     host.append(artifact_header_path(c_path));
     host.append_string("\"\nint main(void) {\n"
-        "    if (rza_boot().code != RZA_OK) return 1;\n"
-        "    return rza_greet().code == RZA_OK ? 0 : 2;\n}\n");
+        "    static RzaContext ctx;\n    rza_context_init(&ctx);\n"
+        "    if (rza_boot(&ctx).code != RZA_OK) return 1;\n"
+        "    return rza_greet(&ctx).code == RZA_OK ? 0 : 2;\n}\n");
     String host_path = temp_path("pair-separate-host.c");
     String executable = temp_path("pair-separate.exe");
     write_file(host_path, host.str_view())!;
@@ -298,6 +303,8 @@ fn bool forbidden_program_global(String text) {
         "\nRezAsyncQueue g_async;", "static RzaResult g_result;",
         "static RzaDiagnosticHandler g_diag;", "static void *g_diag_context;",
         "static bool g_active;", "static bool g_boot_started;",
+        "static RzaContext g_", "static uint64_t g_epoch;",
+        "static uint32_t g_state;", "static uint32_t g_activity;",
     };
     foreach (pattern : patterns) {
         if (text.contains(pattern)) return true;
@@ -320,8 +327,8 @@ fn int? check_context_storage_artifact() {
         generated.contains("    uint32_t ac_out_gen_1;") &&
         generated.contains("    RezAsyncQueue g_async;") &&
         generated.contains("    RzaResult g_result;");
-    bool standalone = generated.contains("int main(void) {\n    static RzaContext ctx = {") &&
-        generated.contains(".f_field = &ctx.S_field") &&
+    bool standalone = generated.contains("int main(void) {\n    static RzaContext ctx;\n") &&
+        generated.contains("    rza_context_init(&ctx);\n") &&
         generated.contains("(void)rez3asm_main(&ctx);") &&
         generated.contains("return ctx.g_result.code == RZA_OK ? 0 : 1;") &&
         !generated.contains("static RzaContext g_rza_default_context");
@@ -370,19 +377,23 @@ fn int? check_context_async_artifact() {
 fn int? check_context_library_artifact() {
     String library = emit_lib_artifact("tests/fixtures/library/lib_async.rza",
         temp_path("context-library.c"))!;
-    bool temporary = text_count(library, "static RzaContext g_rza_default_context = {") == 1 &&
-        text_count(library, "/* Temporary Task 3 ABI 5 default context. */") == 1;
+    bool no_singleton = !library.contains("g_rza_default_context") &&
+        !library.contains("static RzaContext ");
     bool wrappers = library.contains("static bool p_bump(RzaContext *ctx)") &&
-        library.contains("RzaResult rza_bump(void)") &&
-        library.contains("RzaResult rza_boot(void)") &&
-        library.contains("RzaAwaitResult rza_await(void)");
-    if (!expect(temporary && wrappers && !forbidden_program_global(library),
-            "library has one temporary default and unchanged ABI 5 wrappers")) return 1;
+        library.contains("RzaResult rza_bump(RzaContext *ctx)") &&
+        library.contains("RzaResult rza_boot(RzaContext *ctx)") &&
+        library.contains("RzaAwaitResult rza_await(RzaContext *ctx)") &&
+        library.contains("void rza_context_init(RzaContext *ctx)") &&
+        library.contains("RzaResult rza_context_reset(RzaContext *ctx)");
+    bool no_heap = !library.contains("malloc(") && !library.contains("calloc(") &&
+        !library.contains("realloc(");
+    if (!expect(no_singleton && wrappers && no_heap && !forbidden_program_global(library),
+            "library is context-only, lifecycle-complete, and heap-free")) return 1;
     String calls = emit_lib_artifact("bench/calls.rza", temp_path("context-calls.c"))!;
     if (!expect(calls.contains("static bool p_work(RzaContext *ctx)") &&
             calls.contains("if (!p_work(ctx)) goto rza_fault;") &&
-            calls.contains("RzaResult rza_work(void)"),
-            "internal calls are context-first without changing public exports")) return 1;
+            calls.contains("RzaResult rza_work(RzaContext *ctx)"),
+            "internal and public calls are context-first")) return 1;
     return 0;
 }
 
@@ -460,7 +471,7 @@ fn int? check_crc_value_artifact() {
     bool forwards = dispatch.contains("p_crc_value_crc0_sse42(ctx, v0, v1, rza_result)") &&
         dispatch.contains("return p_crc_value_crc0_portable(ctx, v0, v1, rza_result);");
     bool context = generated.contains("    RezContext g_runtime;") &&
-        generated.contains(".g_runtime = { .next_generation = 1, .crc32c_hw = -1 },") &&
+        generated.contains("    ctx->g_runtime.next_generation = 1;") &&
         generated.contains("rez_crc32c_hardware(&ctx->g_runtime)");
     if (!expect(forwards && context,
             "CRC dispatcher and generated runtime context")) return 1;
@@ -469,25 +480,26 @@ fn int? check_crc_value_artifact() {
 
 fn int? run_cleanup_exhaustion_driver(String library, String c_path) {
     DString code = dstring::temp(library);
-    code.append_string("\nuint32_t cleanup_test_generation(void) {\n"
-        "    return g_rza_default_context.g_runtime.next_generation;\n}\n"
-        "void cleanup_test_set_generation(uint32_t value) {\n"
-        "    g_rza_default_context.g_runtime.next_generation = value;\n}\n");
+    code.append_string("\nuint32_t cleanup_test_generation(RzaContext *ctx) {\n"
+        "    return ctx->g_runtime.next_generation;\n}\n"
+        "void cleanup_test_set_generation(RzaContext *ctx, uint32_t value) {\n"
+        "    ctx->g_runtime.next_generation = value;\n}\n");
     write_file(c_path, code.str_view())!;
     String host_path = temp_path("cleanup-exhaustion-host.c");
     write_library_host(host_path, artifact_header_path(c_path),
-        "uint32_t cleanup_test_generation(void);\n"
-        "void cleanup_test_set_generation(uint32_t value);\n"
+        "uint32_t cleanup_test_generation(RzaContext *ctx);\n"
+        "void cleanup_test_set_generation(RzaContext *ctx, uint32_t value);\n"
         "int main(void) {\n"
-        "    if (rza_boot().code != RZA_OK) return 1;\n"
+        "    static RzaContext ctx;\n    rza_context_init(&ctx);\n"
+        "    if (rza_boot(&ctx).code != RZA_OK) return 1;\n"
         "    int64_t result = 0;\n"
-        "    RzaResult status = rza_succeed(&result);\n"
+        "    RzaResult status = rza_succeed(&ctx, &result);\n"
         "    if (status.code != RZA_OK || result != 42) return 2;\n"
-        "    if (cleanup_test_generation() != UINT32_MAX) return 3;\n"
-        "    cleanup_test_set_generation(3);\n"
-        "    status = rza_fail();\n"
+        "    if (cleanup_test_generation(&ctx) != UINT32_MAX) return 3;\n"
+        "    cleanup_test_set_generation(&ctx, 3);\n"
+        "    status = rza_fail(&ctx);\n"
         "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW) return 4;\n"
-        "    if (cleanup_test_generation() != UINT32_MAX) return 5;\n"
+        "    if (cleanup_test_generation(&ctx) != UINT32_MAX) return 5;\n"
         "    return 0;\n}\n")!;
     String executable = temp_path("cleanup-exhaustion-driver.exe");
     ProcessResult compiled = compile_c_sources({ c_path, host_path }, executable)!;
@@ -543,7 +555,7 @@ fn int? check_async_drain_artifact() {
     String library = emit_lib_artifact("bench/calls.rza",
         temp_path("sync-library-drain.c"))!;
     String core = artifact_function(library, "static bool p_work(RzaContext *ctx) {");
-    String wrapper = artifact_function(library, "RzaResult rza_work(void) {");
+    String wrapper = artifact_function(library, "RzaResult rza_work(RzaContext *ctx) {");
     String driver = artifact_function(library, "static bool p_workload(RzaContext *ctx) {");
     String boot = artifact_function(library, "static bool rez3asm_boot(RzaContext *ctx) {");
     if (!expect(!core.contains("ctx->g_async.count") &&
@@ -608,7 +620,7 @@ fn int? check_fault_helper_artifact() {
     String library = emit_lib_artifact("tests/fixtures/library/lib_result.rza",
         temp_path("controlled-library.c"))!;
     if (!expect(!library.contains("exit(") && !library.contains("fprintf(") &&
-            library.contains("RzaResult rza_fail(void)"),
+            library.contains("RzaResult rza_fail(RzaContext *ctx)"),
             "library returns faults without process output or termination")) return 1;
     return 0;
 }
@@ -620,18 +632,18 @@ fn int? check_frame_free_artifact() {
             text_count(hello, "rez_frame_reset(&ctx->g_runtime, &ctx->f_P_greet") == 1 &&
             text_count(hello, "rez_decay(&ctx->g_runtime, &ctx->f_P_greet);") == 2,
             "frame-free host cleans its frame on success and fault")) return 1;
-    if (!expect(hello.contains("{ return rez_deref_cell(mediator); }") &&
+    if (!expect(hello.contains("    return rez_deref_cell(mediator);\n}") &&
             !hello.contains("{ return rez_deref_cell_inline(mediator); }"),
             "public deref wrapper keeps the portable helper")) return 1;
     String ring = emit_lib_artifact("bench/ring.rza",
         temp_path("frame-free-ring.c"))!;
     if (!expect(text_count(ring, "if (!p_push(ctx)) goto rza_fault;") == 1 &&
-            !ring.contains("rza_push();"),
+            !ring.contains("rza_push(ctx);"),
             "internal calls bypass empty proc lifecycle")) return 1;
     String raised = emit_lib_artifact("tests/fixtures/library/lib_raise.rza",
         temp_path("frame-owning-raise.c"))!;
     if (!expect(raised.contains("static bool p_setup(RzaContext *ctx) {") &&
-            raised.contains("RzaResult rza_setup(void) {") &&
+            raised.contains("RzaResult rza_setup(RzaContext *ctx) {") &&
             text_count(raised, "rez_frame_reset(&ctx->g_runtime, &ctx->f_P_setup") == 1,
             "frame-owning procedure keeps core and host wrappers separate")) return 1;
     String[] sources = {
@@ -657,7 +669,7 @@ fn int? check_value_library_artifact() {
     String library = emit_lib_artifact("tests/fixtures/library/lib_value.rza",
         temp_path("value-library.c"))!;
     String add = artifact_function(library,
-        "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result) {");
+        "RzaResult rza_add(RzaContext *ctx, int64_t v0, int64_t v1, int64_t *rza_result) {");
     int decay = value_artifact_offset(add, "rez_decay(&ctx->g_runtime, &ctx->f_P_add);");
     int publish = value_artifact_offset(add, "*rza_result = rza_host_result;");
     int fault_label = value_artifact_offset(add, "rza_fault:\n");
@@ -675,8 +687,8 @@ fn int? check_value_library_artifact() {
     if (!expect(fail_safe, "value fault path never publishes its result")) return 1;
     String legacy = emit_lib_artifact("tests/fixtures/library/lib_hello.rza",
         temp_path("value-legacy-library.c"))!;
-    if (!expect(legacy.contains("RzaResult rza_greet(void)"),
-            "existing zero-parameter export remains unchanged")) return 1;
+    if (!expect(legacy.contains("RzaResult rza_greet(RzaContext *ctx)"),
+            "zero-value export keeps its context-first form")) return 1;
     return 0;
 }
 
@@ -885,13 +897,13 @@ fn int? check_numeric64_fault_case(Numeric64FaultCase item) {
     host.appendf("#define NUMERIC64_EXPECTED_LINE %d\n", item.line);
     if (item.cell.len > 0) {
         append_cell_accessor(&code, "numeric64_test_data_cell", item.cell);
-        host.append_string("void *numeric64_test_data_cell(void);\n");
-        host.append_string("#define NUMERIC64_DATA_CELL numeric64_test_data_cell()\n");
+        host.append_string("void *numeric64_test_data_cell(RzaContext *ctx);\n");
+        host.append_string("#define NUMERIC64_DATA_CELL numeric64_test_data_cell(&ctx)\n");
     }
     if (item.out_cell.len > 0) {
         append_cell_accessor(&code, "numeric64_test_out_cell", item.out_cell);
-        host.append_string("void *numeric64_test_out_cell(void);\n");
-        host.append_string("#define NUMERIC64_OUT_CELL numeric64_test_out_cell()\n");
+        host.append_string("void *numeric64_test_out_cell(RzaContext *ctx);\n");
+        host.append_string("#define NUMERIC64_OUT_CELL numeric64_test_out_cell(&ctx)\n");
     }
     if (item.guard_offset > 0) {
         host.appendf("#define NUMERIC64_GUARD_OFFSET %d\n", item.guard_offset);
@@ -963,12 +975,13 @@ const String FLOAT_MEMORY_SOURCE = "res data, field, 32\n"
 const String FLOAT_MEMORY_HOST = "\nstatic int float_memory_fail(const char *name) {\n"
     "    printf(\"%s\\r\\n\", name);\n    return 1;\n}\n\n"
     "int main(void) {\n"
-    "    RzaResult result = rza_boot();\n"
+    "    static RzaContext ctx;\n    rza_context_init(&ctx);\n"
+    "    RzaResult result = rza_boot(&ctx);\n"
     "    if (result.code != RZA_OK) return float_memory_fail(\"BOOT\");\n"
-    "    unsigned char *data = rza_deref_cell(rza_med_data_m());\n"
+    "    unsigned char *data = rza_deref_cell(&ctx, rza_med_data_m(&ctx));\n"
     "    if (data == NULL) return float_memory_fail(\"DATA\");\n"
     "    memset(data, 0x5a, 32);\n"
-    "    result = rza_canonical();\n"
+    "    result = rza_canonical(&ctx);\n"
     "    if (result.code != RZA_OK) return float_memory_fail(\"CALL\");\n"
     "    uint64_t container;\n"
     "    memcpy(&container, data, sizeof(container));\n"
@@ -1018,7 +1031,7 @@ fn void? write_library_host(String path, String header_path, String body) {
 }
 
 fn void append_cell_accessor(DString* library, String function, String member) {
-    library.appendf("\nvoid *%s(void) {\n    return g_rza_default_context.%s;\n}\n",
+    library.appendf("\nvoid *%s(RzaContext *ctx) {\n    return ctx->%s;\n}\n",
         function, member);
 }
 
@@ -1107,8 +1120,8 @@ fn void? prepare_float_fault_driver(DString* code, DString* host, FloatFaultCase
     host.appendf("#define FLOAT_EXPECTED_LINE %d\n", item.line);
     if (item.data_cell.len > 0) {
         append_cell_accessor(code, "float_test_data_cell", item.data_cell);
-        host.append_string("void *float_test_data_cell(void);\n");
-        host.append_string("#define FLOAT_DATA_CELL float_test_data_cell()\n");
+        host.append_string("void *float_test_data_cell(RzaContext *ctx);\n");
+        host.append_string("#define FLOAT_DATA_CELL float_test_data_cell(&ctx)\n");
         host.appendf("#define FLOAT_DATA_SIZE %d\n", item.data_size);
         host.appendf("#define FLOAT_DATA_EXPECTED UINT64_C(0x%016x)\n", item.data_expected);
     }
@@ -1117,8 +1130,8 @@ fn void? prepare_float_fault_driver(DString* code, DString* host, FloatFaultCase
     }
     if (item.out_cell.len > 0) {
         append_cell_accessor(code, "float_test_out_cell", item.out_cell);
-        host.append_string("void *float_test_out_cell(void);\n");
-        host.append_string("#define FLOAT_OUT_CELL float_test_out_cell()\n");
+        host.append_string("void *float_test_out_cell(RzaContext *ctx);\n");
+        host.append_string("#define FLOAT_OUT_CELL float_test_out_cell(&ctx)\n");
     }
     if (item.out_mediator.len > 0) {
         host.appendf("#define FLOAT_OUT_MEDIATOR %s\n", item.out_mediator);

@@ -17,8 +17,10 @@
 #define CALLS_NO_UNROLL
 #endif
 
+static RzaContext context;
+
 static uint64_t read_state(void) {
-    uint64_t *result = rza_deref_cell(rza_med_state_m());
+    uint64_t *result = rza_deref_cell(&context, rza_med_state_m(&context));
     if (result == NULL) exit(1);
     uint64_t value;
     memcpy(&value, result, sizeof(value));
@@ -26,32 +28,35 @@ static uint64_t read_state(void) {
 }
 
 void workload_prepare(void) {
+    rza_context_init(&context);
     if (rza_rez3ext_abi() != REZ3EXT_ABI) exit(2);
-    if (rza_boot().code != RZA_OK) exit(1);
+    if (rza_boot(&context).code != RZA_OK) exit(1);
 }
 
 #if defined(CALLS_INTERNAL)
 uint64_t workload_step(void) {
-    if (rza_workload().code != RZA_OK) exit(1);
+    if (rza_workload(&context).code != RZA_OK) exit(1);
     return read_state();
 }
 #elif defined(CALLS_ABI_DIRECT)
 uint64_t workload_step(void) {
-    if (rza_reset().code != RZA_OK) exit(1);
+    if (rza_context_reset(&context).code != RZA_OK) exit(1);
+    if (rza_boot(&context).code != RZA_OK) exit(1);
     CALLS_NO_UNROLL
     for (uint64_t iteration = 0; iteration < CALL_COUNT; iteration++) {
-        if (rza_work().code != RZA_OK) exit(1);
+        if (rza_work(&context).code != RZA_OK) exit(1);
     }
     return read_state();
 }
 #elif defined(CALLS_ABI_INDIRECT)
-static RzaResult (*volatile work_target)(void) = rza_work;
+static RzaResult (*volatile work_target)(RzaContext *) = rza_work;
 
 uint64_t workload_step(void) {
-    if (rza_reset().code != RZA_OK) exit(1);
+    if (rza_context_reset(&context).code != RZA_OK) exit(1);
+    if (rza_boot(&context).code != RZA_OK) exit(1);
     CALLS_NO_UNROLL
     for (uint64_t iteration = 0; iteration < CALL_COUNT; iteration++) {
-        if (work_target().code != RZA_OK) exit(1);
+        if (work_target(&context).code != RZA_OK) exit(1);
     }
     return read_state();
 }

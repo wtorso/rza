@@ -4,28 +4,30 @@
 #include "lib_async.lib.h"
 
 int main(void) {
-    if (rza_rez3ext_abi() != 5) return 10;
-    if (rza_boot().code != RZA_OK) return 17;
-    RezCellMed pending = rza_med_out_m();
+    static RzaContext ctx;
+    rza_context_init(&ctx);
+    if (rza_rez3ext_abi() != 6) return 10;
+    if (rza_boot(&ctx).code != RZA_OK) return 17;
+    RezCellMed pending = rza_med_out_m(&ctx);
     if (pending.cell != NULL) return 11;
-    if (rza_bump().code != RZA_OK) return 18;
-    if (rza_deref_cell(pending) != NULL) return 16;
-    RezCellMed completed = rza_med_out_m();
+    if (rza_bump(&ctx).code != RZA_OK) return 18;
+    if (rza_deref_cell(&ctx, pending) != NULL) return 16;
+    RezCellMed completed = rza_med_out_m(&ctx);
     if (completed.cell == NULL) return 12;
-    RzaAwaitResult awaited = rza_await();
+    RzaAwaitResult awaited = rza_await(&ctx);
     if (awaited.result.code != RZA_OK || awaited.completed != 0) return 13;
     int64_t value = -1;
-    memcpy(&value, rza_deref_cell(rza_med_x_m()), sizeof(value));
+    memcpy(&value, rza_deref_cell(&ctx, rza_med_x_m(&ctx)), sizeof(value));
     if (value != 1) return 14;
     int64_t out_value = -1;
-    memcpy(&out_value, rza_deref_cell(completed), sizeof(out_value));
+    memcpy(&out_value, rza_deref_cell(&ctx, completed), sizeof(out_value));
     if (out_value != 0) return 15;
     printf("%lld\n", (long long)value);
-    if (rza_bump().code != RZA_OK) return 19;
-    if (rza_deref_cell(completed) != NULL) return 20;
-    RezCellMed republished = rza_med_out_m();
+    if (rza_bump(&ctx).code != RZA_OK) return 19;
+    if (rza_deref_cell(&ctx, completed) != NULL) return 20;
+    RezCellMed republished = rza_med_out_m(&ctx);
     if (republished.cell == NULL) return 21;
-    memcpy(&out_value, rza_deref_cell(republished), sizeof(out_value));
+    memcpy(&out_value, rza_deref_cell(&ctx, republished), sizeof(out_value));
     if (out_value != 0) return 22;
     return 0;
 }

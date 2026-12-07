@@ -4,8 +4,8 @@
 
 #include "rez3.h"
 
-#define REZ3EXT_ABI 5u
-static_assert(REZ3EXT_ABI == 5);
+#define REZ3EXT_ABI 6u
+static_assert(REZ3EXT_ABI == 6);
 
 typedef enum {
     RZA_OK = 0,
@@ -20,7 +20,8 @@ typedef enum {
     RZA_FAULT_ASYNC_PENDING = 9,
     RZA_FAULT_ASYNC_QUEUE = 10,
     RZA_FAULT_VIEW = 11,
-    RZA_FAULT_ENTRY_STATE = 12
+    RZA_FAULT_ENTRY_STATE = 12,
+    RZA_FAULT_CONTEXT_EXHAUSTED = 14
 } RzaFault;
 
 typedef struct {

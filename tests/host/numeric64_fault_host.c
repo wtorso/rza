@@ -4,7 +4,9 @@
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 
 int main(void) {
-    RzaResult result = rza_boot();
+    static RzaContext ctx;
+    rza_context_init(&ctx);
+    RzaResult result = rza_boot(&ctx);
 #ifdef NUMERIC64_DATA_CELL
     uint64_t value = 0;
     CHECK(NUMERIC64_DATA_CELL != NULL);

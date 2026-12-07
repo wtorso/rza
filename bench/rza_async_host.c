@@ -23,8 +23,10 @@
 #define ASYNC_NO_UNROLL
 #endif
 
+static RzaContext context;
+
 static uint64_t read_cell(RezCellMed mediator) {
-    uint64_t *cell = rza_deref_cell(mediator);
+    uint64_t *cell = rza_deref_cell(&context, mediator);
     if (cell == NULL) exit(1);
     uint64_t value;
     memcpy(&value, cell, sizeof(value));
@@ -32,18 +34,20 @@ static uint64_t read_cell(RezCellMed mediator) {
 }
 
 void workload_prepare(void) {
+    rza_context_init(&context);
     if (rza_rez3ext_abi() != REZ3EXT_ABI) exit(2);
-    if (rza_boot().code != RZA_OK) exit(1);
+    if (rza_boot(&context).code != RZA_OK) exit(1);
 }
 
 uint64_t workload_step(void) {
     uint64_t digest = 0;
     ASYNC_NO_UNROLL
     for (uint64_t iteration = 0; iteration < ASYNC_BOOT_COUNT; iteration++) {
-        if (rza_reset().code != RZA_OK) exit(1);
-        if (rza_work().code != RZA_OK) exit(1);
-        digest += read_cell(rza_med_state_m());
-        digest += read_cell(rza_med_completed_m());
+        if (rza_context_reset(&context).code != RZA_OK) exit(1);
+        if (rza_boot(&context).code != RZA_OK) exit(1);
+        if (rza_work(&context).code != RZA_OK) exit(1);
+        digest += read_cell(rza_med_state_m(&context));
+        digest += read_cell(rza_med_completed_m(&context));
     }
     return digest;
 }
