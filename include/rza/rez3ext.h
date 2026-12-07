@@ -190,9 +190,10 @@ void rez_cell_med_copy(RezCellMed *destination, const RezCellMed *source) {
     void *cell,
     uint64_t size
 ) {
-    RezCellMed mediator;
+    RezCellMed mediator = {0};
     assert(owner != NULL);
     assert(home != NULL);
+    if (!owner->alive || !home->alive) return mediator;
     mediator.cell = cell;
     mediator.owner = owner;
     mediator.home = home;
@@ -216,6 +217,7 @@ void rez_cell_med_copy(RezCellMed *destination, const RezCellMed *source) {
     assert(allocation != NULL);
     assert(*allocation != 0);
     RezCellMed mediator = rez_issue_cell(owner, home, cell, size);
+    if (mediator.owner == NULL) return mediator;
     mediator.allocation = allocation;
     mediator.allocation_gen = *allocation;
     return mediator;

@@ -250,6 +250,52 @@ static int32_t check_crc32c(void) {
     return 0;
 }
 
+static int32_t check_dead_issue_cannot_revive(bool dead_home, bool versioned) {
+    RezContext runtime = { .next_generation = 1, .crc32c_hw = -1 };
+    RezCavity owner = {0}, home = {0};
+    RezCavity *dead = dead_home ? &home : &owner;
+    char *dead_arena = dead_home ? proc_arena : field_arena;
+    RezCellMed issued, live;
+    uint32_t allocation = 1;
+    void *cell;
+
+    CHECK(rez_frame_reset(&runtime, &owner, NULL, field_arena, 64));
+    CHECK(rez_frame_reset(&runtime, &home, NULL, proc_arena, 64));
+    cell = rez_cell_z(&owner, 8);
+    CHECK(cell != NULL);
+    rez_decay(&runtime, dead);
+    if (versioned) {
+        issued = rez_issue_cell_versioned(&owner, &home, cell, 8, &allocation);
+    } else {
+        issued = rez_issue_cell(&owner, &home, cell, 8);
+    }
+    CHECK(rez_deref_cell(issued) == NULL);
+    CHECK(rez_frame_reset(&runtime, dead, NULL, dead_arena, 64));
+    if (!dead_home) CHECK(rez_cell_z(&owner, 8) == cell);
+    CHECK(rez_deref_cell(issued) == NULL);
+    CHECK(issued.cell == NULL && issued.owner == NULL && issued.home == NULL);
+    CHECK(issued.gen == 0 && issued.home_gen == 0 && issued.size == 0);
+    CHECK(issued.allocation == NULL && issued.allocation_gen == 0);
+    if (versioned) {
+        live = rez_issue_cell_versioned(&owner, &home, cell, 8, &allocation);
+    } else {
+        live = rez_issue_cell(&owner, &home, cell, 8);
+    }
+    CHECK(rez_deref_cell(live) == cell);
+    rez_decay(&runtime, &owner);
+    rez_decay(&runtime, &home);
+    return 0;
+}
+
+static int32_t check_dead_issue_matrix(void) {
+    for (uint32_t dead_home = 0; dead_home < 2; dead_home++) {
+        for (uint32_t versioned = 0; versioned < 2; versioned++) {
+            CHECK(check_dead_issue_cannot_revive(dead_home != 0, versioned != 0) == 0);
+        }
+    }
+    return 0;
+}
+
 static int32_t check_reused_cell(
     RezContext *runtime, RezCavity *field, char *arena, void *cell, RezCellMed med
 ) {
@@ -327,6 +373,7 @@ int main(void) {
     CHECK(check_forged_view_metadata(med) == 0);
 
     CHECK(check_reused_cell(&runtime, &field, field_arena, cell, med) == 0);
+    CHECK(check_dead_issue_matrix() == 0);
     rez_decay(&runtime, &proc);
     rez_decay(&runtime, &slot);
     CHECK(check_async_queue() == 0);
