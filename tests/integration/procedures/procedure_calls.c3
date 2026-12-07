@@ -136,6 +136,47 @@ const String SYNC_ALIAS_SOURCE = "res aliased, field, 8\nmed aliased_m, aliased,
     "call pair(aliased_m, aliased_m)\nload final, [aliased_m + 0]\nprint final\n"
     "med alias_out_m, alias_out, field\nprobe alias_out_m\nret\n";
 
+const String ASYNC_FORWARD_SOURCE = "res input, field, 8\nmed root_m, input, field\n"
+    "proc leaf(med left_m:ro, med right_m:ro):\n"
+    "    acasc capture: left_m,right_m -> capture_out\n"
+    "        load left, [left_m + 0]\n        load right, [right_m + 0]\n"
+    "        add total, left, right\n        print total\n    endc\n    ret\n"
+    "proc middle(med input_m:ro):\n    call leaf(input_m, input_m)\n    ret\n"
+    "proc outer(med input_m:ro):\n    call middle(input_m)\n    ret\n"
+    "mov seven, 7\nstore [root_m + 0], seven\ncall outer(root_m)\n"
+    "med capture_out_m, capture_out, field\nprobe capture_out_m\n"
+    "await empty\nprint empty\nret\n";
+const String ASYNC_VIEW_SOURCE = "res input, field, 16\nmed input_m, input, field\n"
+    "proc capture(med source_m:ro):\n    view window_m, source_m, 8, 8\n"
+    "    acasc view_capture: window_m -> view_out\n"
+    "        load value, [window_m + 0]\n        print value\n    endc\n    ret\n"
+    "mov low, 11\nstore [input_m + 0], low\nmov high, 73\n"
+    "store [input_m + 8], high\ncall capture(input_m)\n"
+    "med view_out_m, view_out, field\nprobe view_out_m\nret\n";
+const String ASYNC_ENQUEUE_DEAD_SOURCE = "res raw, field, 8\nmed raw_m, raw, field\n"
+    "acasc bump: raw_m -> out\n    mov one, 1\n    print one\nendc\n"
+    "med out_m, out, field\nproc outcome(med input_m:ro):\n"
+    "    acasc blocked: input_m -> blocked_out\n"
+    "        load blocked, [input_m + 0]\n    endc\n    mov result, 42\n"
+    "    ret result\ncall answer, outcome(out_m)\nprint answer\n"
+    "med blocked_out_m, blocked_out, field\nawait empty\nprint empty\n"
+    "probe blocked_out_m\nret\n";
+const String ASYNC_STALE_SOURCE = "res state, field, 8\nmed state_m, state, field\n"
+    "proc produce(med source_m:ro):\n    acasc produce: source_m -> produced\n"
+    "        load value, [source_m + 0]\n    endc\n    ret\n"
+    "proc observe(med saved_m:ro, med root_m:ro):\n    view saved_view_m, saved_m, 0, 8\n"
+    "    call produce(root_m)\n    probe saved_m\n    probe saved_view_m\n    ret\n"
+    "mov seven, 7\nstore [state_m + 0], seven\ncall produce(state_m)\n"
+    "med produced_m, produced, field\ncall observe(produced_m, state_m)\n"
+    "probe produced_m\nret\n";
+const String ASYNC_NON_FIELD_SOURCE = "cav temporary, field\n"
+    "res local, temporary, 8\nmed local_m, local, temporary\n"
+    "proc leaf(med input_m:ro):\n    acasc capture: input_m -> capture_out\n"
+    "        load value, [input_m + 0]\n    endc\n    ret\n"
+    "proc middle(med input_m:ro):\n    call leaf(input_m)\n    ret\n"
+    "proc outer(med input_m:ro):\n    call middle(input_m)\n    ret\n"
+    "call outer(local_m)\nret\n";
+
 const String DIRECT_RING_SOURCE = "layout Ring: read_pos:i64, count:i64\n"
     "layout Slot: value:i64\nres ring_a, field, Ring\nres slots_a, field, Slot[2]\n"
     "res ring_b, field, Ring\nres slots_b, field, Slot[2]\n"
@@ -564,6 +605,13 @@ fn int? check_direct_source(String name, String source, MedModelDirectCase kind,
     return check_source(name, source, expected.status, expected.output, expected.error);
 }
 
+fn int? check_direct_file(String name, String path, MedModelDirectCase kind,
+        int line, String med_name) {
+    char[65536] buffer;
+    char[] data = read_file(path, buffer[..])!;
+    return check_direct_source(name, (String)data, kind, line, med_name);
+}
+
 fn int? check_direct_runtime() {
     if (check_direct_source("direct-rings.rza", DIRECT_RING_SOURCE,
             MedModelDirectCase.RING, 0, "")! != 0) return 1;
@@ -589,6 +637,68 @@ fn int? check_direct_runtime() {
             MedModelDirectCase.SYNC_FIRST_DEAD, 8, "")! != 0) return 1;
     return check_direct_source("sync-alias.rza", SYNC_ALIAS_SOURCE,
         MedModelDirectCase.SYNC_ALIAS, 4, "");
+}
+
+fn int? check_async_runtime() {
+    if (check_direct_source("async-forward.rza", ASYNC_FORWARD_SOURCE,
+            MedModelDirectCase.ASYNC_FORWARD, 0, "")! != 0) return 1;
+    if (check_direct_source("async-view.rza", ASYNC_VIEW_SOURCE,
+            MedModelDirectCase.ASYNC_VIEW, 0, "")! != 0) return 1;
+    if (check_direct_source("async-enqueue-dead.rza", ASYNC_ENQUEUE_DEAD_SOURCE,
+            MedModelDirectCase.ASYNC_ENQUEUE_DEAD, 9, "input_m")! != 0) return 1;
+    if (check_direct_source("async-stale.rza", ASYNC_STALE_SOURCE,
+            MedModelDirectCase.ASYNC_STALE, 0, "")! != 0) return 1;
+    if (check_direct_file("async-execution-dead.rza", "tests/fixtures/async/view_async_abort.rza",
+            MedModelDirectCase.ASYNC_EXECUTION_DEAD, 18, "produced_m")! != 0) return 1;
+    if (check_direct_file("async-model-fifo.rza", "tests/fixtures/async/async_fifo.rza",
+            MedModelDirectCase.ASYNC_FIFO, 0, "")! != 0) return 1;
+    return check_direct_file("async-model-cancel.rza",
+        "tests/fixtures/procedures/value_async_fault.rza",
+        MedModelDirectCase.ASYNC_CANCEL, 14, "");
+}
+
+fn int? check_async_artifacts() {
+    String path = temp_path("async-forward-artifact.rza");
+    write_file(path, ASYNC_FORWARD_SOURCE)!;
+    String core = dstring::temp(emit_artifact(path, temp_path("async-forward.c"))!).str_view();
+    String callback = artifact_function(core, "static RzaResult ac_run_1(void *context) {");
+    bool owned = core.contains("typedef struct { RezCellMed meds[2]; } AcState_1;") &&
+        core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_Pleaf_0);") &&
+        core.contains("rez_cell_med_copy(&ac_state_1.meds[1], &m_Pleaf_1);") &&
+        core.contains("[[maybe_unused]] RezCellMed m_Pleaf_0 = ac_state_1.meds[0];") &&
+        core.contains("[[maybe_unused]] RezCellMed m_Pleaf_1 = ac_state_1.meds[1];") &&
+        callback.contains("rez_deref_cell(m_Pleaf_0)") &&
+        callback.contains("rez_deref_cell(m_Pleaf_1)") &&
+        !callback.contains("rez_cell_med_copy") && !core.contains("RezCellMed *meds");
+    if (!expect(owned, "async task records own formal values and receive no OUT update")) return 1;
+    path = temp_path("async-view-artifact.rza");
+    write_file(path, ASYNC_VIEW_SOURCE)!;
+    core = dstring::temp(emit_artifact(path, temp_path("async-view.c"))!).str_view();
+    bool view_owned = core.contains("typedef struct { RezCellMed meds[1]; } AcState_1;") &&
+        core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_P_captureXwindow_m);") &&
+        core.contains(
+            "[[maybe_unused]] RezCellMed m_P_captureXwindow_m = ac_state_1.meds[0];") &&
+        !core.contains("RezCellMed *meds") && !core.contains("ac_state_1.meds[0] = &");
+    if (!expect(view_owned,
+            "async view capture copies its local view instead of storing a pointer")) {
+        return 1;
+    }
+    return check_direct_library_closed();
+}
+
+fn int? check_async_cascade_diagnostics() {
+    if (expect_invalid("async-non-field-actual.rza", ASYNC_NON_FIELD_SOURCE, 15, "I3",
+            "call outer: async mediator local_m requires field-owned owner and home")! != 0) {
+        return 1;
+    }
+    String duplicate = "proc bad(med input_m:ro):\n"
+        "acasc duplicate: input_m,input_m -> out\nendc\nret\nret\n";
+    if (expect_invalid("async-formal-duplicate.rza", duplicate, 2, "DUP",
+            "cascade duplicate: duplicate input link input_m")! != 0) return 1;
+    String strengthening = "proc bad(med input_m:ro):\n"
+        "acasc bad: input_m -> out\nmov one, 1\nstore [input_m + 0], one\nendc\nret\nret\n";
+    return expect_invalid("async-ro-rw.rza", strengthening, 4, "STRUCT",
+        "proc bad: store via read-only mediator input_m");
 }
 
 fn int? check_sync_cascade_diagnostics() {
@@ -657,8 +767,11 @@ fn int? procedure_calls_run() {
     reset_temp_dir()!;
     if (mediator_model_known_answers() != 0) return 1;
     if (check_direct_runtime()! != 0) return 1;
+    if (check_async_runtime()! != 0) return 1;
     if (check_sync_cascade_diagnostics()! != 0) return 1;
+    if (check_async_cascade_diagnostics()! != 0) return 1;
     if (check_direct_artifacts()! != 0) return 1;
+    if (check_async_artifacts()! != 0) return 1;
     if (check_header_matrix()! != 0) return 1;
     if (check_nested_and_zero()! != 0) return 1;
     if (check_parameter_boundary()! != 0) return 1;

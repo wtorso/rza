@@ -100,6 +100,7 @@ struct Cell {
 	String cname;
 	int scope;
 	bool async_out;
+	int async_site;
 	int layout; // -1 = raw bytes
 	int element_count; // 0 = raw bytes
 	int[CELL_MED_MAX] med_idxs;
@@ -146,6 +147,7 @@ struct ProcParam {
 	int med;
 	int layout;
 	bool read_only;
+	bool requires_field_root;
 }
 
 struct CallArg { ProcParamKind kind; ValueId value; int med; }

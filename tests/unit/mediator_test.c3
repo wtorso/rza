@@ -329,6 +329,65 @@ fn void verifier_rejects_invalid_formal_cascade_input_index() @test {
 	expect_formal_struct_error("invalid cascade input mediator");
 }
 
+fn void prepare_async_requirement_case() {
+	prepare_checker("res rooted, field, 8\nmed rooted_m, rooted, field\n"
+		"proc leaf(med input_m:ro):\nacasc capture: input_m -> capture_out\n"
+		"load value, [input_m + 0]\nendc\nret\n"
+		"proc middle(med input_m:ro):\ncall leaf(input_m)\nret\n"
+		"proc outer(med input_m:ro):\ncall middle(input_m)\nret\n"
+		"call outer(rooted_m)\nret\n");
+	assert(meds.len() == 4 && proc_params.len() == 3 && cells.len() == 2);
+}
+
+fn void async_requirements_propagate_through_two_forwarding_levels() @test {
+	prepare_async_requirement_case();
+	assert(proc_params[0].requires_field_root);
+	assert(proc_params[1].requires_field_root && proc_params[2].requires_field_root);
+	assert(med_has_field_root(0) && !med_has_field_root(1));
+	assert(!med_has_field_root(-1) && !med_has_field_root((int)meds.len()));
+	assert(check_async_mediator_actual(0, 0, 0, 13));
+	assert(cells[0].async_site == -1 && cells[1].async_site == 0);
+	assert(cascades[0].out_cell == 1 && cascades[0].med_idxs[0] == 1);
+	free_checker();
+}
+
+fn void async_capture_through_formal_view_marks_its_root() @test {
+	prepare_checker("proc generic(med input_m:ro):\n"
+		"view window_m, input_m, 0, 8\nacasc capture: window_m -> out\n"
+		"load value, [window_m + 0]\nendc\nret\nret\n");
+	assert(proc_params.len() == 1 && proc_params[0].requires_field_root);
+	assert(meds.len() == 2 && meds[1].view_source == 0 && meds[1].root == 0);
+	assert(!med_has_field_root(1) && cells[0].async_site == 0);
+	free_checker();
+}
+
+fn void verifier_rejects_missing_async_field_root_requirements() @test {
+	for (int i = 0; i < 3; i++) {
+		prepare_async_requirement_case();
+		proc_params[i].requires_field_root = false;
+		expect_formal_struct_error("missing async field-root requirement");
+	}
+}
+
+fn void verifier_rejects_invalid_async_out_allocation_sites() @test {
+	prepare_async_requirement_case();
+	cells[0].async_out = true;
+	expect_formal_struct_error("cell rooted has invalid async allocation site");
+	prepare_async_requirement_case();
+	cells[1].async_site = -1;
+	expect_formal_struct_error("cell capture_out has invalid async allocation site");
+	prepare_async_requirement_case();
+	cells[0].async_site = 0;
+	expect_formal_struct_error("cell rooted has invalid async allocation site");
+}
+
+fn void verifier_rejects_async_requirement_on_value_parameter() @test {
+	prepare_checker("proc generic(value, med input_m:ro):\n"
+		"acasc capture: input_m -> out\nendc\nret\nret\n");
+	proc_params[0].requires_field_root = true;
+	expect_formal_struct_error("invalid procedure parameter metadata");
+}
+
 fn void mixed_calls_preserve_ordered_actuals_and_nominal_layouts() @test {
 	prepare_checker("layout Entry: value:i64\nres raw, field, 8\n"
 		"res short_entries, field, Entry[2]\nres long_entries, field, Entry[16]\n"

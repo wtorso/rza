@@ -15,6 +15,7 @@ int[NODE_MAX] verify_postorder;
 int[NODE_MAX] verify_stack_node;
 int[NODE_MAX] verify_stack_step;
 bool[NODE_MAX] verify_visited;
+bool[NODE_MAX] verify_async_required;
 int verify_pred_count;
 int verify_node_count;
 int verify_rpo_count;
@@ -89,6 +90,16 @@ fn bool verify_cells() {
                 cell.med_count < 0 || cell.med_count > CELL_MED_MAX) {
             return verify_struct_error(cell.line, string::tformat(
                 "cell %s has invalid storage metadata", cell.name));
+        }
+        bool valid_site = !cell.async_out && cell.async_site == -1;
+        if (cell.async_out && cell.async_site >= 0 &&
+                cell.async_site < (int)cascades.len()) {
+            Cascade allocation = cascades[(sz)cell.async_site];
+            valid_site = allocation.is_async && allocation.out_cell == (int)i;
+        }
+        if (!valid_site) {
+            return verify_struct_error(cell.line, string::tformat(
+                "cell %s has invalid async allocation site", cell.name));
         }
     }
     return true;
@@ -219,7 +230,8 @@ fn bool verify_proc_param(ProcParam param) {
     if (!verify_value_index(param.value)) {
         return verify_struct_error(param.line, "invalid procedure parameter value");
     }
-    if (param.med != -1 || param.layout != -1 || param.read_only) {
+    if (param.med != -1 || param.layout != -1 || param.read_only ||
+            param.requires_field_root) {
         return verify_struct_error(param.line, "invalid procedure parameter metadata");
     }
     return true;
@@ -317,9 +329,17 @@ fn bool verify_cascades() {
                 out.owner != cascade.out_frame || out.home != cascade.out_frame) {
             return verify_struct_error(cascade.line, "invalid cascade output metadata");
         }
+        int expected_site = cascade.is_async ? (int)i : -1;
+        if (out.async_site != expected_site) {
+            return verify_struct_error(cascade.line, "invalid cascade output allocation site");
+        }
         for (int j = 0; j < cascade.med_count; j++) {
             if (!verify_med_index(cascade.med_idxs[j])) {
                 return verify_struct_error(cascade.line, "invalid cascade input mediator");
+            }
+            int input = cascade.med_idxs[j];
+            if (cascade.is_async && !med_is_formal(input) && !med_has_field_root(input)) {
+                return verify_struct_error(cascade.line, "async cascade input lacks field root");
             }
         }
     }
@@ -481,6 +501,74 @@ fn bool verify_signature_instructions() {
         if (!verify_signature_instruction(instrs[i])) return false;
     }
     return true;
+}
+
+fn bool verify_async_capture_requirement(int func, int param) {
+    foreach (cascade : cascades) {
+        if (!cascade.is_async || cascade.scope != func) continue;
+        for (int i = 0; i < cascade.med_count; i++) {
+            int input = cascade.med_idxs[i];
+            if (med_is_formal(input) && med_formal_param(input) == param) return true;
+        }
+    }
+    return false;
+}
+
+fn bool verify_async_forward_requirement(int func, int param) {
+    foreach (ins : instrs) {
+        if (ins.op != Op.CALL || ins.func != func) continue;
+        Proc callee = procs[ins.x];
+        for (int i = 0; i < callee.param_count; i++) {
+            int formal = callee.first_param + i;
+            if (!verify_async_required[formal]) continue;
+            CallArg actual = call_args[ins.b + i];
+            if (actual.kind == ProcParamKind.MEDIATOR && med_is_formal(actual.med) &&
+                    med_formal_param(actual.med) == param) return true;
+        }
+    }
+    return false;
+}
+
+fn bool verify_async_call_actuals(int func) {
+    foreach (ins : instrs) {
+        if (ins.op != Op.CALL || ins.func != func) continue;
+        Proc callee = procs[ins.x];
+        for (int i = 0; i < callee.param_count; i++) {
+            if (!verify_async_required[callee.first_param + i]) continue;
+            CallArg actual = call_args[ins.b + i];
+            if (med_is_formal(actual.med)) {
+                int caller = med_formal_param(actual.med);
+                if (caller < 0 || !verify_async_required[caller]) {
+                    return verify_struct_error(ins.line, "missing async field-root requirement");
+                }
+            } else if (!med_has_field_root(actual.med)) {
+                return verify_struct_error(ins.line, "async call actual lacks field root");
+            }
+        }
+    }
+    return true;
+}
+
+fn bool verify_async_requirements() {
+    for (sz i = 0; i < proc_params.len(); i++) verify_async_required[i] = false;
+    for (sz i = 0; i < procs.len(); i++) {
+        Proc proc = procs[i];
+        int func = (int)i + 1;
+        for (int j = 0; j < proc.param_count; j++) {
+            int index = proc.first_param + j;
+            ProcParam param = proc_params[(sz)index];
+            if (param.kind != ProcParamKind.MEDIATOR) continue;
+            bool required = verify_async_capture_requirement(func, index) ||
+                verify_async_forward_requirement(func, index);
+            verify_async_required[index] = required;
+            if (param.requires_field_root == required) continue;
+            String message = required ? "missing async field-root requirement" :
+                "unexpected async field-root requirement";
+            return verify_struct_error(param.line, message);
+        }
+        if (!verify_async_call_actuals(func)) return false;
+    }
+    return verify_async_call_actuals(0);
 }
 
 fn bool verify_call_return_region(Instr ins) {
@@ -849,7 +937,7 @@ fn void verify_model() {
     if (!verify_frames() || !verify_cells() || !verify_meds() || !verify_procs() ||
             !verify_cascades() || !verify_blocks() || !verify_edges() ||
             !verify_instruction_indices() || !verify_signature_instructions() ||
-            !verify_instruction_values()) return;
+            !verify_async_requirements() || !verify_instruction_values()) return;
     if (!verify_region_family(0)) return;
     for (sz i = 0; i < procs.len(); i++) {
         if (!verify_region_family(procs[i].block)) return;

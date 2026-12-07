@@ -407,6 +407,13 @@ the old one. Create views at top level, in procedures, or inside synchronous cas
 Block-local views are visible only within that cascade. Async cascade bodies do not construct
 views; both cascade forms accept preconstructed views as inputs.
 
+Async capture of a formal or formal-derived view gives its root formal a field-root requirement.
+Every callsite must either prove that a concrete actual has field-owned owner and home or propagate
+the requirement to the corresponding caller formal. Symbolic lineage alone is not concrete proof.
+Tasks own complete mediator snapshots, identified by cascade, input position, and source mediator;
+they never retain pointers to C formals or local views. Later OUT publication updates only concrete
+global OUT mediators and their bounded views, never an earlier task snapshot.
+
 ### Typed layouts
 
 Flat records describe field widths, alignment, and element counts:

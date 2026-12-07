@@ -203,14 +203,19 @@ eight-byte OUT cell and its mediators.
 
 ### `acasc ... endc`
 
-Static rules require visible inputs whose owner and home are rooted in `field`, an implicit field
-OUT, valid captures, and permitted body operations. Enqueue checks duplicate pending state, live
-inputs, generation availability, OUT storage, and queue capacity in the existing observable order.
+Static rules require visible inputs, an implicit field OUT, valid captures, and permitted body
+operations. Concrete inputs must have field-owned owner and home. Capturing a formal or
+formal-derived view instead marks its root formal with a field-root requirement. Each ordered call
+proves that requirement for a concrete actual or propagates it to the caller formal; symbolic
+provenance alone is not concrete proof. Enqueue checks duplicate pending state, live inputs,
+generation availability, OUT storage, and queue capacity in the existing observable order.
 A dead input produces `ABORT` and enqueues nothing; duplicate pending or
 queue/generation/resource failure produces `FAULT`. After input and generation checks, enqueue
 advances the OUT allocation generation and clears previous OUT mediators before queue insertion;
-a later queue failure does not roll back that invalidation. Successful insertion snapshots
-mediators and live outer values and appends one bounded FIFO task.
+a later queue failure does not roll back that invalidation. Successful insertion appends one bounded
+FIFO task after copying complete `RezCellMed` values and live outer values. Capture identity is the
+cascade, input position, and source mediator; task state never points to a C formal or local view.
+Each async OUT records its allocation cascade for structural verification.
 
 Execution rechecks captured mediators. A dead captured input produces `ABORT`; body writes before a
 fault remain, and a fault prevents new OUT publication and cancels queued tasks. Success publishes

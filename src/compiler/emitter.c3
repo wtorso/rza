@@ -1306,8 +1306,10 @@ fn void emit_async_callback(Output* out, int ci) {
     emit_async_callback_values(out, ca);
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
-        out.appendf("    void *p_%s = rez_deref_cell(ac_state_%d.meds[%d]);\n",
-                    meds[mi].name, ca.seq, i);
+        out.appendf("    [[maybe_unused]] RezCellMed %s = ac_state_%d.meds[%d];\n",
+                    meds[mi].cname, ca.seq, i);
+        out.appendf("    void *p_%s = rez_deref_cell(%s);\n",
+                    meds[mi].name, meds[mi].cname);
         out.appendf("    if (!p_%s) {\n", meds[mi].name);
         out.appendf("        rez3asm_abort(%d, \"%s\", \"%s\");\n",
                     ca.line, ca.name, meds[mi].name);

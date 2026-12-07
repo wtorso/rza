@@ -66,6 +66,17 @@ fn int med_formal_param(int mi) {
 	return root;
 }
 
+fn bool med_has_field_root(int mi) {
+	if (mi < 0 || mi >= (int)meds.len() || med_is_formal(mi)) return false;
+	Med med = meds[mi];
+	if (med.root_kind != MedRootKind.CELL || med.cell < 0 ||
+			med.cell >= (int)cells.len()) return false;
+	Cell cell = cells[med.cell];
+	if (cell.owner < 0 || cell.owner >= (int)frames.len() ||
+			cell.home < 0 || cell.home >= (int)frames.len()) return false;
+	return frames[cell.owner].is_field && frames[cell.home].is_field;
+}
+
 fn int med_layout(int mi) {
 	if (mi < 0 || mi >= (int)meds.len()) return -1;
 	if (med_is_formal(mi)) {

@@ -652,6 +652,7 @@ fn void op_res(String rest, int line) {
 		.size = size,
 		.cname = cname_for("c_", name),
 		.scope = 0,
+		.async_site = -1,
 		.layout = layout,
 		.element_count = element_count
 	};
@@ -1429,7 +1430,29 @@ fn bool check_call_capability(
 	return false;
 }
 
-fn int parse_call_mediator(Proc* p, ProcParam formal, String token, int line) {
+fn bool check_async_mediator_actual(int caller, int formal_param, int actual_med, int line) {
+	if (formal_param < 0 || formal_param >= (int)proc_params.len() ||
+			actual_med < 0 || actual_med >= (int)meds.len()) return false;
+	ProcParam formal = proc_params[formal_param];
+	if (formal.kind != ProcParamKind.MEDIATOR) return false;
+	if (!formal.requires_field_root) return true;
+	if (med_is_formal(actual_med)) {
+		int caller_param = med_formal_param(actual_med);
+		if (!med_proc_param_valid(caller_param, caller)) return false;
+		proc_params[caller_param].requires_field_root = true;
+		return true;
+	}
+	if (med_has_field_root(actual_med)) return true;
+	int callee = meds[formal.med].scope - 1;
+	viol(line, "I3", cat({
+		"call ", procs[(sz)callee].name, ": async mediator ", meds[actual_med].name,
+		" requires field-owned owner and home",
+	}));
+	return false;
+}
+
+fn int parse_call_mediator(Proc* p, int formal_param, String token, int line) {
+	ProcParam formal = proc_params[(sz)formal_param];
 	if (!check_name(token, line)) return -1;
 	int actual = find_med(token, cur_proc);
 	if (actual == -2) {
@@ -1457,6 +1480,7 @@ fn int parse_call_mediator(Proc* p, ProcParam formal, String token, int line) {
 		return -1;
 	}
 	if (!check_call_capability(p, formal, actual, token, line)) return -1;
+	if (!check_async_mediator_actual(cur_proc, formal_param, actual, line)) return -1;
 	return actual;
 }
 
@@ -1479,7 +1503,7 @@ fn bool parse_call_arguments(Proc* p, String args, int line, int* first, int* co
 			actual.value = parse_call_value(p, tokens[i], line);
 			if (actual.value < 0) return false;
 		} else {
-			actual.med = parse_call_mediator(p, formal, tokens[i], line);
+			actual.med = parse_call_mediator(p, p.first_param + i, tokens[i], line);
 			if (actual.med < 0) return false;
 		}
 		if (call_arg_count >= NODE_MAX) {
@@ -1753,8 +1777,10 @@ fn void add_casc_input(
 	med_names[*count] = meds[mdi].name;
 	(*count)++;
 	if (is_async) {
-		if (!frames[cells[meds[mdi].cell].owner].is_field
-			|| !frames[cells[meds[mdi].cell].home].is_field) {
+		if (med_is_formal(mdi)) {
+			int param = med_formal_param(mdi);
+			if (param >= 0) proc_params[(sz)param].requires_field_root = true;
+		} else if (!med_has_field_root(mdi)) {
 			viol(line, "I3", cat({ "async cascade holds non-root link ", name, " ", tok }));
 		}
 	} else if (med_statically_dead(mdi)) {
@@ -1776,7 +1802,8 @@ fn int open_casc_out(String outname, String outfname, bool is_async, int line, i
 	Cell oc = { .name = outname, .line = line, .name_column = source_column(outname),
 		.owner = *out_frame, .home = *out_frame,
 		.size = 8, .cname = cname_for("c_", outname), .scope = 0,
-		.async_out = is_async, .layout = -1, .element_count = 0 };
+		.async_out = is_async, .async_site = is_async ? (int)cascades.len() : -1,
+		.layout = -1, .element_count = 0 };
 	cells.push(oc);
 	cell_map.set(outname, (int)cells.len() - 1);
 	frames[*out_frame].outs += 1;

@@ -23,6 +23,42 @@ enum MedModelDirectCase : char {
     SYNC_DEAD_ENTRY,
     SYNC_FIRST_DEAD,
     SYNC_ALIAS,
+    ASYNC_FORWARD,
+    ASYNC_VIEW,
+    ASYNC_ENQUEUE_DEAD,
+    ASYNC_EXECUTION_DEAD,
+    ASYNC_STALE,
+    ASYNC_FIFO,
+    ASYNC_CANCEL,
+}
+
+const int MED_MODEL_ASYNC_MAX = 4;
+
+enum MedModelAsyncResult : char { SUCCESS, ABORTED, FAILED }
+
+struct MedModelAsyncSnapshot {
+    int source;
+    uint generation;
+    bool alive;
+}
+
+struct MedModelAsyncTask {
+    int cascade;
+    int input;
+    MedModelAsyncSnapshot snapshot;
+    long effect;
+    bool fails;
+}
+
+struct MedModelAsyncMachine {
+    MedModelAsyncTask[MED_MODEL_ASYNC_MAX] tasks;
+    int head;
+    int count;
+    uint out_generation;
+    long[MED_MODEL_ASYNC_MAX] trace;
+    int trace_count;
+    long completed;
+    bool cancelled;
 }
 
 struct MedModelExpectation {
@@ -457,6 +493,184 @@ fn MedModelExpectation mediator_model_sync_alias_expect(MedModelWorld* world) {
     return expected;
 }
 
+fn void mediator_model_async_reset(MedModelAsyncMachine* machine) {
+    *machine = { .out_generation = 1 };
+}
+
+fn bool mediator_model_async_live(MedModelAsyncMachine* machine,
+        MedModelAsyncSnapshot snapshot) {
+    if (!snapshot.alive) return false;
+    return snapshot.source != 1 || snapshot.generation == machine.out_generation;
+}
+
+fn MedModelAsyncResult mediator_model_async_enqueue(MedModelAsyncMachine* machine,
+        int cascade, int input, MedModelAsyncSnapshot snapshot, long effect, bool fails) {
+    if (!mediator_model_async_live(machine, snapshot)) return MedModelAsyncResult.ABORTED;
+    if (machine.count < 0 || machine.count >= MED_MODEL_ASYNC_MAX) {
+        return MedModelAsyncResult.FAILED;
+    }
+    int index = (machine.head + machine.count) % MED_MODEL_ASYNC_MAX;
+    machine.tasks[index] = {
+        .cascade = cascade, .input = input, .snapshot = snapshot,
+        .effect = effect, .fails = fails,
+    };
+    machine.count++;
+    return MedModelAsyncResult.SUCCESS;
+}
+
+fn MedModelAsyncResult mediator_model_async_execute(MedModelAsyncMachine* machine,
+        MedModelAsyncTask task) {
+    if (!mediator_model_async_live(machine, task.snapshot)) return MedModelAsyncResult.ABORTED;
+    if (task.fails) {
+        machine.head = 0;
+        machine.count = 0;
+        machine.cancelled = true;
+        return MedModelAsyncResult.FAILED;
+    }
+    machine.trace[machine.trace_count++] = task.effect;
+    machine.completed++;
+    return MedModelAsyncResult.SUCCESS;
+}
+
+fn MedModelAsyncResult mediator_model_async_drain(MedModelAsyncMachine* machine) {
+    while (machine.count > 0) {
+        MedModelAsyncTask task = machine.tasks[machine.head];
+        machine.tasks[machine.head] = {};
+        machine.head = (machine.head + 1) % MED_MODEL_ASYNC_MAX;
+        machine.count--;
+        if (mediator_model_async_execute(machine, task) == MedModelAsyncResult.FAILED) {
+            return MedModelAsyncResult.FAILED;
+        }
+    }
+    machine.head = 0;
+    return MedModelAsyncResult.SUCCESS;
+}
+
+fn MedModelExpectation mediator_model_async_forward_expect() {
+    MedModelExpectation expected = { .valid = true, .body_entered = true,
+        .out_published = true };
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    long cell = 7;
+    long total = cell + cell;
+    MedModelAsyncSnapshot snapshot = { .source = 0, .alive = true };
+    MedModelAsyncResult enqueued = mediator_model_async_enqueue(&machine,
+        0, 0, snapshot, total, false);
+    MedModelAsyncResult drained = mediator_model_async_drain(&machine);
+    expected.valid = enqueued == MedModelAsyncResult.SUCCESS &&
+        drained == MedModelAsyncResult.SUCCESS && machine.completed == 1;
+    DString output = dstring::temp();
+    mediator_model_print(&expected, &output, machine.trace[0]);
+    output.append_string("\nALIVE");
+    mediator_model_print(&expected, &output, 0);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_async_view_expect() {
+    MedModelExpectation expected = { .valid = true, .body_entered = true,
+        .out_published = true };
+    long[2] cells = { 11, 73 };
+    MedModelAsyncSnapshot snapshot = { .source = 0, .alive = true };
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    (void)mediator_model_async_enqueue(&machine, 0, 0, snapshot, cells[1], false);
+    (void)mediator_model_async_drain(&machine);
+    DString output = dstring::temp();
+    mediator_model_print(&expected, &output, machine.trace[0]);
+    output.append_string("\nALIVE");
+    expected.output = output.str_view();
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_async_enqueue_dead_expect(MedModelWorld* world) {
+    MedModelExpectation expected = { .valid = true };
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    MedModelAsyncSnapshot live = { .source = 0, .alive = true };
+    MedModelAsyncSnapshot dead = { .source = 1, .generation = 1, .alive = false };
+    (void)mediator_model_async_enqueue(&machine, 0, 0, live, 1, false);
+    MedModelAsyncResult blocked = mediator_model_async_enqueue(&machine,
+        1, 0, dead, 99, false);
+    (void)mediator_model_async_drain(&machine);
+    expected.valid = blocked == MedModelAsyncResult.ABORTED && machine.completed == 1 &&
+        machine.trace_count == 1;
+    expected.error = string::tformat("ABORT line %d: cascade blocked: dead mediator %s",
+        world.direct_line, world.direct_name);
+    DString output = dstring::temp();
+    mediator_model_print(&expected, &output, machine.trace[0]);
+    mediator_model_print(&expected, &output, 42);
+    mediator_model_print(&expected, &output, 0);
+    output.append_string("\nDEAD");
+    expected.output = output.str_view();
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_async_execution_dead_expect(MedModelWorld* world) {
+    MedModelExpectation expected = { .valid = true };
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    MedModelAsyncSnapshot saved = { .source = 1, .generation = 1, .alive = true };
+    (void)mediator_model_async_enqueue(&machine, 1, 0, saved, 99, false);
+    machine.out_generation++;
+    (void)mediator_model_async_drain(&machine);
+    expected.error = string::tformat("ABORT line %d: cascade job: dead mediator %s",
+        world.direct_line, world.direct_name);
+    expected.output = "ALIVE\nDEAD\nDEAD";
+    expected.valid = machine.completed == 0 && machine.trace_count == 0;
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_async_stale_expect() {
+    MedModelExpectation expected = { .valid = true };
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    MedModelAsyncSnapshot saved_formal = { .source = 1, .generation = 1, .alive = true };
+    MedModelAsyncSnapshot saved_view = saved_formal;
+    machine.out_generation++;
+    bool old_dead = !mediator_model_async_live(&machine, saved_formal) &&
+        !mediator_model_async_live(&machine, saved_view);
+    MedModelAsyncSnapshot current = { .source = 1,
+        .generation = machine.out_generation, .alive = true };
+    expected.valid = old_dead && saved_formal.generation == 1 && saved_view.generation == 1 &&
+        mediator_model_async_live(&machine, current);
+    expected.output = "DEAD\nDEAD\nALIVE";
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_async_fifo_expect() {
+    MedModelExpectation expected = { .valid = true, .body_entered = true,
+        .out_published = true };
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    MedModelAsyncSnapshot snapshot = { .source = 0, .alive = true };
+    (void)mediator_model_async_enqueue(&machine, 0, 0, snapshot, 2, false);
+    (void)mediator_model_async_enqueue(&machine, 1, 0, snapshot, 5, false);
+    (void)mediator_model_async_drain(&machine);
+    DString output = dstring::temp();
+    mediator_model_print(&expected, &output, machine.completed);
+    mediator_model_print(&expected, &output, machine.trace[0]);
+    mediator_model_print(&expected, &output, machine.trace[1]);
+    mediator_model_print(&expected, &output, 99);
+    expected.valid = machine.trace_count == 2 && machine.completed == 2;
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_async_cancel_expect(MedModelWorld* world) {
+    MedModelExpectation expected = { .valid = true, .status = 1 };
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    MedModelAsyncSnapshot snapshot = { .source = 0, .alive = true };
+    (void)mediator_model_async_enqueue(&machine, 0, 0, snapshot, 11, false);
+    (void)mediator_model_async_enqueue(&machine, 1, 0, snapshot, 0, true);
+    (void)mediator_model_async_enqueue(&machine, 2, 0, snapshot, 99, false);
+    MedModelAsyncResult drained = mediator_model_async_drain(&machine);
+    expected.valid = drained == MedModelAsyncResult.FAILED && machine.cancelled &&
+        machine.completed == 1 && machine.trace_count == 1 && machine.count == 0;
+    expected.output = "11";
+    expected.error = string::tformat("FAULT line %d: arithmetic overflow", world.direct_line);
+    return expected;
+}
+
 fn MedModelExpectation mediator_model_expect(MedModelWorld* world) {
     switch (world.direct_case) {
         case MedModelDirectCase.NONE:
@@ -485,7 +699,66 @@ fn MedModelExpectation mediator_model_expect(MedModelWorld* world) {
             return mediator_model_sync_first_expect(world);
         case MedModelDirectCase.SYNC_ALIAS:
             return mediator_model_sync_alias_expect(world);
+        case MedModelDirectCase.ASYNC_FORWARD:
+            return mediator_model_async_forward_expect();
+        case MedModelDirectCase.ASYNC_VIEW:
+            return mediator_model_async_view_expect();
+        case MedModelDirectCase.ASYNC_ENQUEUE_DEAD:
+            return mediator_model_async_enqueue_dead_expect(world);
+        case MedModelDirectCase.ASYNC_EXECUTION_DEAD:
+            return mediator_model_async_execution_dead_expect(world);
+        case MedModelDirectCase.ASYNC_STALE:
+            return mediator_model_async_stale_expect();
+        case MedModelDirectCase.ASYNC_FIFO:
+            return mediator_model_async_fifo_expect();
+        case MedModelDirectCase.ASYNC_CANCEL:
+            return mediator_model_async_cancel_expect(world);
     }
+}
+
+fn bool mediator_model_async_known_answers() {
+    MedModelWorld world;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_FORWARD, 0, "");
+    MedModelExpectation item = mediator_model_expect(&world);
+    bool ok = expect(item.valid && item.status == 0 && item.output == "14\nALIVE\n0" &&
+        item.error.len == 0 && item.body_entered && item.out_published,
+        "async forwarding snapshots aliased formals and publishes once");
+    mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_VIEW, 0, "");
+    item = mediator_model_expect(&world);
+    ok = expect(item.valid && item.output == "73\nALIVE",
+        "async view capture owns its bounded snapshot") && ok;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_ENQUEUE_DEAD, 9, "input_m");
+    item = mediator_model_expect(&world);
+    ok = expect(item.valid && item.output == "1\n42\n0\nDEAD" &&
+        item.error == "ABORT line 9: cascade blocked: dead mediator input_m",
+        "dead enqueue preserves prior work and skips the blocked task") && ok;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_EXECUTION_DEAD, 18,
+        "produced_m");
+    item = mediator_model_expect(&world);
+    ok = expect(item.valid && item.output == "ALIVE\nDEAD\nDEAD" &&
+        item.error == "ABORT line 18: cascade job: dead mediator produced_m",
+        "re-enqueue makes an execution snapshot stale") && ok;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_STALE, 0, "");
+    item = mediator_model_expect(&world);
+    ok = expect(item.valid && item.output == "DEAD\nDEAD\nALIVE",
+        "saved formal and view stay stale across later OUT publication") && ok;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_FIFO, 0, "");
+    item = mediator_model_expect(&world);
+    ok = expect(item.valid && item.output == "2\n2\n5\n99",
+        "async completion count and writes follow FIFO") && ok;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_CANCEL, 14, "");
+    item = mediator_model_expect(&world);
+    ok = expect(item.valid && item.status == 1 && item.output == "11" &&
+        item.error == "FAULT line 14: arithmetic overflow",
+        "first async fault preserves completed writes and cancels later work") && ok;
+    MedModelAsyncMachine machine;
+    mediator_model_async_reset(&machine);
+    MedModelAsyncSnapshot source = { .source = 7, .generation = 3, .alive = true };
+    (void)mediator_model_async_enqueue(&machine, 4, 2, source, 1, false);
+    source.generation = 9;
+    return expect(machine.tasks[0].cascade == 4 && machine.tasks[0].input == 2 &&
+        machine.tasks[0].snapshot.source == 7 && machine.tasks[0].snapshot.generation == 3,
+        "capture identity and snapshot storage are independent value records") && ok;
 }
 
 fn int mediator_model_known_answers() {
@@ -518,5 +791,6 @@ fn int mediator_model_known_answers() {
     sync_ok = expect(aliased.valid && aliased.status == 0 && aliased.error.len == 0 &&
         aliased.output == "5\n3\nALIVE" && aliased.body_entered && aliased.out_published,
         "aliased sync inputs execute body accesses in source order") && sync_ok;
-    return regions_ok && calls_ok && direct_ok && sync_ok ? 0 : 1;
+    bool async_ok = mediator_model_async_known_answers();
+    return regions_ok && calls_ok && direct_ok && sync_ok && async_ok ? 0 : 1;
 }
