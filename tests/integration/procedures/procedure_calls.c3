@@ -725,19 +725,25 @@ fn int? check_async_artifacts() {
     bool owned = core.contains("typedef struct { RezCellMed meds[2]; } AcState_1;") &&
         core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_Pleaf_0);") &&
         core.contains("rez_cell_med_copy(&ac_state_1.meds[1], &m_Pleaf_1);") &&
-        core.contains("    RezCellMed m_Pleaf_0 = ac_state_1.meds[0];") &&
-        core.contains("    RezCellMed m_Pleaf_1 = ac_state_1.meds[1];") &&
-        callback.contains("rez_deref_cell(m_Pleaf_0)") &&
-        callback.contains("rez_deref_cell(m_Pleaf_1)") &&
+        core.contains("    RezCellMed ac_med_m_Pleaf_0 = ac_state_1.meds[0];") &&
+        core.contains("    RezCellMed ac_med_m_Pleaf_1 = ac_state_1.meds[1];") &&
+        callback.contains("rez_deref_cell(ac_med_m_Pleaf_0)") &&
+        callback.contains("rez_deref_cell(ac_med_m_Pleaf_1)") &&
+        callback.contains("rez_cell_bounds(ac_med_m_Pleaf_0") &&
+        callback.contains("rez_cell_bounds(ac_med_m_Pleaf_1") &&
+        !callback.contains("rez_cell_bounds(m_Pleaf_") &&
         !callback.contains("rez_cell_med_copy") && !core.contains("RezCellMed *meds");
     if (!expect(owned, "async task records own formal values and receive no OUT update")) return 1;
     path = temp_path("async-view-artifact.rza");
     write_file(path, ASYNC_VIEW_SOURCE)!;
     core = dstring::temp(emit_artifact(path, temp_path("async-view.c"))!).str_view();
+    callback = artifact_function(core, "static RzaResult ac_run_1(void *context) {");
     bool view_owned = core.contains("typedef struct { RezCellMed meds[1]; } AcState_1;") &&
         core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_P_captureXwindow_m);") &&
         core.contains(
-            "    RezCellMed m_P_captureXwindow_m = ac_state_1.meds[0];") &&
+            "    RezCellMed ac_med_m_P_captureXwindow_m = ac_state_1.meds[0];") &&
+        callback.contains("rez_deref_cell(ac_med_m_P_captureXwindow_m)") &&
+        !callback.contains("RezCellMed m_P_captureXwindow_m =") &&
         !core.contains("RezCellMed *meds") && !core.contains("ac_state_1.meds[0] = &");
     if (!expect(view_owned,
             "async view capture copies its local view instead of storing a pointer")) {

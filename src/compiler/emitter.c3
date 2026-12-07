@@ -336,14 +336,24 @@ fn void emit_fault_support(Output* out) {
     emit_host_support(out);
 }
 
+fn String async_snapshot_name(int mi) {
+    return cat({ "ac_med_", meds[mi].cname });
+}
+
+fn String bounds_med_name(Instr* ins) {
+    if (is_async_block(ins.block) && med_is_formal(ins.x)) return async_snapshot_name(ins.x);
+    return meds[ins.x].cname;
+}
+
 fn void emit_dynamic_bounds_guard(Output* out, int ind, Instr* ins) {
     int layout = validated_access_layout(ins);
     int width = scalar_width(ins.scalar_type);
+    String med_name = bounds_med_name(ins);
     pad(out, ind);
     if (layout >= 0 && ins.c >= 0) {
         int stride = layouts[layout].size_bytes;
         out.appendf("if (%s < 0 || (uint64_t)%s >= %s.size / %d) {\n",
-            value_cname(ins.c), value_cname(ins.c), meds[ins.x].cname, stride);
+            value_cname(ins.c), value_cname(ins.c), med_name, stride);
     } else {
         long offset = ins.b;
         if (layout >= 0) {
@@ -352,10 +362,10 @@ fn void emit_dynamic_bounds_guard(Output* out, int ind, Instr* ins) {
         }
         if (ins.c >= 0) {
             out.appendf("if (!rez_cell_bounds(%s, (uint64_t)%s, %d)) {\n",
-                meds[ins.x].cname, value_cname(ins.c), width);
+                med_name, value_cname(ins.c), width);
         } else {
             out.appendf("if (!rez_cell_bounds(%s, %d, %d)) {\n",
-                        meds[ins.x].cname, offset, width);
+                        med_name, offset, width);
         }
     }
     emit_fault(out, ind + 1, ins.line, "out of bounds", meds[ins.x].name);
@@ -1307,10 +1317,11 @@ fn void emit_async_callback(Output* out, int ci) {
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         if (med_is_formal(mi)) {
+            String snapshot = async_snapshot_name(mi);
             out.appendf("    RezCellMed %s = ac_state_%d.meds[%d];\n",
-                        meds[mi].cname, ca.seq, i);
+                        snapshot, ca.seq, i);
             out.appendf("    void *p_%s = rez_deref_cell(%s);\n",
-                        meds[mi].name, meds[mi].cname);
+                        meds[mi].name, snapshot);
         } else {
             out.appendf("    void *p_%s = rez_deref_cell(ac_state_%d.meds[%d]);\n",
                         meds[mi].name, ca.seq, i);
