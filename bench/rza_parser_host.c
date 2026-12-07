@@ -2,14 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rez3ext.h"
-
-uint32_t rza_rez3ext_abi(void);
-void *rza_deref_cell(RezCellMed mediator);
-RzaResult rza_boot(void);
-RzaResult rza_parse(void);
-RezCellMed rza_med_input_m(void);
-RezCellMed rza_med_result_m(void);
+#ifndef GENERATED_RZA_HEADER
+#error "GENERATED_RZA_HEADER must name the generated header"
+#endif
+#include GENERATED_RZA_HEADER
 
 void workload_prepare(void) {
     static const uint8_t pattern[] = "abc=12;#x=4;z=9;";

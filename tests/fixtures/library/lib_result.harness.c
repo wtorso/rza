@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "rez3ext.h"
+#include "lib_result.lib.h"
 
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 
@@ -9,8 +9,6 @@ static uint32_t callback_reentry;
 static uint32_t callback_count;
 static uint32_t callback_fault;
 static char callback_operation[64];
-
-RzaResult rza_succeed(void);
 
 static void on_diagnostic(RzaDiagnostic diagnostic, void *context) {
     if (context != NULL) return;
@@ -21,14 +19,6 @@ static void on_diagnostic(RzaDiagnostic diagnostic, void *context) {
     snprintf(callback_operation, sizeof(callback_operation), "%s",
         diagnostic.operation == NULL ? "" : diagnostic.operation);
 }
-
-uint32_t rza_rez3ext_abi(void);
-RzaResult rza_boot(void);
-RzaResult rza_fail(void);
-RezCavity *rza_frame_fail(void);
-RezCellMed rza_med_state_m(void);
-void *rza_deref_cell(RezCellMed mediator);
-void rza_set_diagnostic_handler(RzaDiagnosticHandler handler, void *context);
 
 static int64_t read_word(RezCellMed mediator, uint64_t offset) {
     int64_t value = INT64_MIN;

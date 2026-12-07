@@ -43,7 +43,8 @@ bash bench/check.sh "$BUILD/check"
 build_rza() {
     local name=$1 host=$2
     "$RZA_COMPILER" "bench/$name.rza" --emit-lib -o "$BUILD/$name.rza.c"
-    $CC $CFLAGS $LDFLAGS "$BUILD/$name.rza.c" "bench/$host" \
+    $CC $CFLAGS $LDFLAGS -DGENERATED_RZA_HEADER=\"$BUILD/$name.rza.h\" \
+        "$BUILD/$name.rza.c" "bench/$host" \
         bench/runtime_host.c bench/timer.c -o "$BUILD/${name}_rza"
 }
 
@@ -87,13 +88,15 @@ build_rza checked_arith rza_checked_host.c
 build_rza checked_arith_wrap rza_checked_host.c
 "$RZA_COMPILER" bench/calls.rza --emit-lib -o "$BUILD/calls.rza.c"
 for variant in internal abi_direct abi_indirect; do
-    $CC $CFLAGS $LDFLAGS -D"CALLS_${variant^^}" "$BUILD/calls.rza.c" \
+    $CC $CFLAGS $LDFLAGS -D"CALLS_${variant^^}" \
+        -DGENERATED_RZA_HEADER=\"$BUILD/calls.rza.h\" "$BUILD/calls.rza.c" \
         bench/rza_calls_host.c bench/runtime_host.c bench/timer.c \
         -o "$BUILD/calls_${variant}_rza"
 done
 for kind in single queue; do
     "$RZA_COMPILER" "bench/async_$kind.rza" --emit-lib -o "$BUILD/async_$kind.rza.c"
-    $CC $CFLAGS $LDFLAGS -D"ASYNC_${kind^^}" "$BUILD/async_$kind.rza.c" \
+    $CC $CFLAGS $LDFLAGS -D"ASYNC_${kind^^}" \
+        -DGENERATED_RZA_HEADER=\"$BUILD/async_$kind.rza.h\" "$BUILD/async_$kind.rza.c" \
         bench/rza_async_host.c bench/runtime_host.c bench/timer.c \
         -o "$BUILD/async_${kind}_rza"
 done
@@ -157,36 +160,42 @@ for name in crc32c crc32c_table table ring parser protocol; do
         "$RUSTC --edition=2021 -D warnings --crate-type=staticlib -O bench/$name.rs \
             -o $BUILD/lib$name.a && $RUST_CC $CFLAGS $LDFLAGS bench/runtime_host.c \
             bench/timer.c $BUILD/lib$name.a -lpthread -ldl -lm -o $BUILD/${name}_rust"
-    measure "backend_${name}_rza" $CC $CFLAGS $LDFLAGS "$BUILD/$name.rza.c" \
+    measure "backend_${name}_rza" $CC $CFLAGS $LDFLAGS \
+        -DGENERATED_RZA_HEADER=\"$BUILD/$name.rza.h\" "$BUILD/$name.rza.c" \
         "bench/$host" bench/runtime_host.c bench/timer.c \
         -o "$BUILD/${name}_rza"
     measure "pipeline_${name}_rza" bash -c \
         "\"$RZA_COMPILER\" bench/$name.rza --emit-lib -o $BUILD/$name.rza.c && \
-            $CC $CFLAGS $LDFLAGS $BUILD/$name.rza.c bench/$host \
+            $CC $CFLAGS $LDFLAGS -DGENERATED_RZA_HEADER=\\\"$BUILD/$name.rza.h\\\" \
+            $BUILD/$name.rza.c bench/$host \
             bench/runtime_host.c bench/timer.c -o $BUILD/${name}_rza"
 done
 measure "transpile_calls_rza" "$RZA_COMPILER" bench/calls.rza \
     --emit-lib -o "$BUILD/calls.rza.c"
 for variant in internal abi_direct abi_indirect; do
     measure "backend_calls_${variant}_rza" $CC $CFLAGS $LDFLAGS \
-        -D"CALLS_${variant^^}" "$BUILD/calls.rza.c" bench/rza_calls_host.c \
+        -D"CALLS_${variant^^}" -DGENERATED_RZA_HEADER=\"$BUILD/calls.rza.h\" \
+        "$BUILD/calls.rza.c" bench/rza_calls_host.c \
         bench/runtime_host.c bench/timer.c -o "$BUILD/calls_${variant}_rza"
 done
 measure "pipeline_calls_internal_rza" bash -c \
     "\"$RZA_COMPILER\" bench/calls.rza --emit-lib -o $BUILD/calls.rza.c && \
-        $CC $CFLAGS $LDFLAGS -DCALLS_INTERNAL $BUILD/calls.rza.c \
+        $CC $CFLAGS $LDFLAGS -DCALLS_INTERNAL \
+        -DGENERATED_RZA_HEADER=\\\"$BUILD/calls.rza.h\\\" $BUILD/calls.rza.c \
         bench/rza_calls_host.c bench/runtime_host.c bench/timer.c \
         -o $BUILD/calls_internal_rza"
 for kind in single queue; do
     measure "transpile_async_${kind}_rza" "$RZA_COMPILER" "bench/async_$kind.rza" \
         --emit-lib -o "$BUILD/async_$kind.rza.c"
     measure "backend_async_${kind}_rza" $CC $CFLAGS $LDFLAGS -D"ASYNC_${kind^^}" \
+        -DGENERATED_RZA_HEADER=\"$BUILD/async_$kind.rza.h\" \
         "$BUILD/async_$kind.rza.c" bench/rza_async_host.c bench/runtime_host.c \
         bench/timer.c -o "$BUILD/async_${kind}_rza"
     measure "pipeline_async_${kind}_rza" bash -c \
         "\"$RZA_COMPILER\" bench/async_$kind.rza --emit-lib \
             -o $BUILD/async_$kind.rza.c && $CC $CFLAGS $LDFLAGS \
-            -DASYNC_${kind^^} $BUILD/async_$kind.rza.c bench/rza_async_host.c \
+            -DASYNC_${kind^^} -DGENERATED_RZA_HEADER=\\\"$BUILD/async_$kind.rza.h\\\" \
+            $BUILD/async_$kind.rza.c bench/rza_async_host.c \
             bench/runtime_host.c bench/timer.c -o $BUILD/async_${kind}_rza"
 done
 

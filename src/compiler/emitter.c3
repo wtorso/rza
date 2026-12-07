@@ -1953,10 +1953,19 @@ fn bool reject_mediator_formal_emission() {
     return true;
 }
 
-fn String emit() {
+fn void emit_generated_include(Output* out, String library_header) {
+    if (g_lib_mode) {
+        out.appendf("#include \"%s\"\n\n", library_header);
+        return;
+    }
+    out.append_string("#include \"rez3ext.h\"\n\n");
+}
+
+fn String emit(String library_header = "") {
     assert(violations == 0);
     assert(frames.len() > 0 && frames[0].is_field);
     if (reject_mediator_formal_emission()) return "";
+    assert(!g_lib_mode || library_header.len > 0);
     Output out;
     out.init(8192, OUTPUT_BYTES_MAX);
     assert(frames.len() <= NODE_MAX);
@@ -1978,11 +1987,11 @@ fn String emit() {
     out.append_string("#include <stdint.h>\n");
     out.append_string("#include <stdlib.h>\n");
     emit_float_support(&out);
-    out.append_string("#include \"rez3ext.h\"\n\n");
+    emit_generated_include(&out, library_header);
     out.append_string("#if defined(_MSC_VER)\n");
     out.append_string("/* Generated labels may follow unconditional jumps. */\n");
     out.append_string("#pragma warning(disable: 4702)\n#endif\n\n");
-    emit_context_definition(&out);
+    if (!g_lib_mode) emit_context_definition(&out);
     if (g_lib_mode) emit_library_default_context(&out);
     emit_fault_support(&out);
     emit_async_callbacks(&out);
@@ -1995,11 +2004,7 @@ fn String emit() {
             emit_internal_proc_signature(&out, p, p.cname);
             out.append_string(";\n");
         }
-        if (g_lib_mode) {
-            out.append_string("RzaResult ");
-            emit_proc_signature(&out, p, cat({ "rza_", p.name }));
-            out.append_string(";\n");
-        } else {
+        if (!g_lib_mode) {
             out.append_string("[[maybe_unused]] static bool ");
             emit_internal_proc_signature(&out, p, p.cname);
             out.append_string(";\n");

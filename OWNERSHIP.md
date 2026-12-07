@@ -241,7 +241,7 @@ optional result pointer last. Passing a snapshot performs no call-entry derefere
 new host ABI. `--emit-lib` rejects the whole program if any procedure has a mediator formal,
 whether that formal or procedure is used or called. It reports
 `VIOLATION line 0 [STRUCT]: --emit-lib does not support mediator formals` before output generation;
-an absent output remains absent and an existing output remains byte-identical. No public `rza_`
+absent C/header outputs remain absent and existing outputs remain byte-identical. No public `rza_`
 wrapper is generated for mediator formals. `--emit-c` retains the direct internal ABI.
 
 The independent host-only `mediator-fuzz` model tests these rules without becoming a runtime
@@ -280,8 +280,8 @@ Every backend, including the C23 reference emitter, must:
 - use public ABI 5 and its public runtime layouts.
 
 C initialization, C pointer arithmetic, optimizer behavior, and generated helper structure are not
-additional language semantics. For a fixed source and emitter, generated C is byte-identical across
-builds.
+additional language semantics. For a fixed source and emitter, generated C and public headers are
+byte-identical across builds; header guards and semantic header bytes are output-path independent.
 
 ## 5. Evidence and limits
 

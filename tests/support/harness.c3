@@ -123,7 +123,7 @@ fn ProcessResult? run_program(String[] command) {
     return run_simple(wrapped.array_view());
 }
 
-fn ProcessResult? compile_c(String generated, String executable) {
+fn ProcessResult? compile_c_sources(String[] sources, String executable) {
     List{String} command;
     command.init(mem);
     defer command.free();
@@ -142,10 +142,14 @@ fn ProcessResult? compile_c(String generated, String executable) {
         command.push(shell);
         command.push(driver);
     }
-    command.push(generated);
+    command.push_all(sources);
     command.push("-o");
     command.push(executable);
     return run_simple(command.array_view());
+}
+
+fn ProcessResult? compile_c(String generated, String executable) {
+    return compile_c_sources({ generated }, executable);
 }
 
 String temp_root;

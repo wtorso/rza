@@ -1,11 +1,5 @@
 #include <stdio.h>
-#include "rez3ext.h"
-
-extern RzaResult rza_boot(void);
-extern RzaResult rza_setup(void);
-extern RezCavity *rza_frame_main(void);
-extern RezCavity *rza_frame_tmp(void);
-extern RezCellMed rza_med_x_m(void);
+#include "lib_raise.lib.h"
 
 int main(void) {
     RezCellMed m;

@@ -1,15 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "rez3ext.h"
-
-uint32_t rza_rez3ext_abi(void);
-RzaResult rza_boot(void);
-RzaResult rza_bump(void);
-RzaAwaitResult rza_await(void);
-void *rza_deref_cell(RezCellMed mediator);
-RezCellMed rza_med_x_m(void);
-RezCellMed rza_med_out_m(void);
+#include "lib_async.lib.h"
 
 int main(void) {
     if (rza_rez3ext_abi() != 5) return 10;

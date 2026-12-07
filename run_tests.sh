@@ -447,14 +447,40 @@ run_benchmark_sources() {
     ok benchmark_sources
 }
 
+append_async_fault_test_hook() {
+    local generated=$1
+    printf '%s\n' '' 'int rza_test_enqueue_three(void) {' \
+        '    RzaContext *ctx = &g_rza_default_context;' \
+        '    ctx->ac_state_1.meds[0] = rza_med_x_m();' \
+        '    ctx->ac_state_3.meds[0] = rza_med_x_m();' \
+        '    ctx->ac_state_4.meds[0] = rza_med_x_m();' \
+        '    ctx->c_P_bad_entryXbad_out = rez_cell_z(ctx->f_field, 8);' \
+        '    ctx->c_P_later_entryXlater_out = rez_cell_z(ctx->f_field, 8);' \
+        '    if (ctx->c_P_bad_entryXbad_out == NULL ||' \
+        '            ctx->c_P_later_entryXlater_out == NULL) return 1;' \
+        '    ctx->ac_out_gen_3++;' \
+        '    ctx->ac_out_gen_4++;' \
+        '    if (!rez_async_enqueue(&ctx->g_async, ac_run_1, ctx,' \
+        '            &ctx->ac_pending_1)) return 2;' \
+        '    if (!rez_async_enqueue(&ctx->g_async, ac_run_3, ctx,' \
+        '            &ctx->ac_pending_3)) return 3;' \
+        '    if (!rez_async_enqueue(&ctx->g_async, ac_run_4, ctx,' \
+        '            &ctx->ac_pending_4)) return 4;' \
+        '    return 0;' \
+        '}' >>"$generated"
+}
+
 run_async_mutants() {
     local base="$BUILD/async-mutants"
     mkdir --parents "$base"
-    if ! $TR tests/fixtures/library/lib_async_fault.rza --emit-lib -o "$base/cancel.c" ||
+    if ! $TR tests/fixtures/library/lib_async_fault.rza --emit-lib \
+            -o "$base/lib_async_fault.lib.c" ||
+            ! append_async_fault_test_hook "$base/lib_async_fault.lib.c" ||
             ! sed 's/rez_async_cancel(&ctx->g_async);/(void)\&ctx->g_async;/' \
-                "$base/cancel.c" >"$base/no_cancel.c" ||
-            ! rza_cc -DGENERATED_RZA=\"$base/no_cancel.c\" \
-                tests/fixtures/library/lib_async_fault.harness.c -o "$base/no_cancel.exe"; then
+                "$base/lib_async_fault.lib.c" >"$base/no_cancel.c" ||
+            ! rza_cc "$base/no_cancel.c" \
+                tests/fixtures/library/lib_async_fault.harness.c -I "$base" \
+                -o "$base/no_cancel.exe"; then
         bad async_cancel_mutation "build failed"
         return
     fi
@@ -623,9 +649,10 @@ run_c3_unit() {
             src/compiler/checker.c3 src/compiler/value_emit.c3 \
             src/compiler/verify.c3 \
             src/compiler/float_emit.c3 src/compiler/context_emit.c3 \
-            src/compiler/emitter.c3 src/lsp/server.c3 \
+            src/compiler/library_artifact.c3 src/compiler/emitter.c3 src/lsp/server.c3 \
             src/lsp/navigation.c3 src/lsp/completion.c3 src/lsp/references.c3 \
             src/memory_guard.c3 src/scratch_memory.c3 tests/unit/output_writer_test.c3 \
+            tests/unit/library_artifact_test.c3 \
             tests/unit/memory_guard_test.c3 tests/unit/checker_budget_test.c3 \
             tests/unit/numeric_model_test.c3 tests/unit/numeric8_test.c3 \
             tests/unit/numeric16_test.c3 tests/unit/numeric32_test.c3 \
@@ -645,8 +672,8 @@ run_c3_unit() {
     ok c3_unit
 }
 
-# Library mode: $1.rza --emit-lib, compile with tests/fixtures/library/lib_harness.c, run,
-# and compare with adjacent $dir/$1.expected
+# Library mode: emit a C/header pair, compile it and its matching harness as separate
+# translation units, run, and compare with adjacent $dir/$1.expected
 run_lib() {
     local t=$1
     local dir=${DIR:-tests/fixtures/library}
@@ -655,16 +682,17 @@ run_lib() {
         bad "$t" "transpile --emit-lib failed"; cat "$BUILD/$t.trerr"
         return
     fi
+    if [ "$t" = lib_async_fault ] &&
+            ! append_async_fault_test_hook "$BUILD/$t.lib.c"; then
+        bad "$t" "cannot append test-only queue setup"
+        return
+    fi
     if [ -f "$dir/$t.harness.c" ]; then
         HARNESS="$dir/$t.harness.c"
     else
         HARNESS="tests/fixtures/library/lib_harness.c"
     fi
-    local -a sources=("$BUILD/$t.lib.c")
-    if [ "$t" = lib_async_fault ] || [ "$t" = lib_value ]; then
-        sources=(-DGENERATED_RZA=\"$BUILD/$t.lib.c\")
-    fi
-    if ! rza_cc "${sources[@]}" "$HARNESS" \
+    if ! rza_cc "$BUILD/$t.lib.c" "$HARNESS" -I "$BUILD" \
             -o "$BUILD/$t.exe" 2>"$BUILD/$t.ccerr"; then
         bad "$t" "compile failed"; cat "$BUILD/$t.ccerr"
         return

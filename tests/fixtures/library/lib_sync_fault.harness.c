@@ -1,12 +1,8 @@
 #include <stdint.h>
 #include <stdio.h>
-#include "rez3ext.h"
+#include "lib_sync_fault.lib.h"
 
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
-
-RzaResult rza_boot(void);
-RezCellMed rza_med_out_m(void);
-void *rza_deref_cell(RezCellMed mediator);
 
 int main(void) {
     RzaResult result = rza_boot();

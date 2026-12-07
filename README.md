@@ -454,9 +454,10 @@ rez3asm --help
 
 - With no output flag, the compiler performs validation only.
 - `--emit-c` generates a standalone C program with `main`.
-- `--emit-lib` generates a C library without `main`, for use by a C host.
-- `-o` writes generated C to a file and enables generation even without an emit flag. Without
-  `-o`, generated C is written to standard output.
+- `--emit-lib` generates a C library and public header for a C host; it requires `-o`.
+- `-o` writes generated C and enables generation even without an emit flag. Library mode replaces
+  a final `.c` with `.h`, or appends `.h`, for the paired header. Without `-o`, `--emit-c` writes
+  generated C to standard output.
 - `--lsp` starts the language server on standard input and output.
 - Sole `--help` prints usage and exits 0; no arguments prints it to stderr and exits 2.
 
@@ -575,6 +576,13 @@ ${CC:-cc} -std=c23 -O2 -pedantic -Wall -Wextra -Werror -I include/rza -I . \
   build/shop.c examples/shop_host.c -o build/shop_host
 ./build/shop_host
 ```
+
+The command writes `build/shop.c` and `build/shop.h`. Generated C includes `shop.h` by basename;
+the host includes `build/shop.h`, never the generated C. The header contains the source hash,
+a path-independent include guard, complete generated context/types, and the current public
+declarations. Both files are generated before replacement and staged in sibling temporary files
+with backups and best-effort rollback. The pair is not cross-file, crash, or concurrent-reader
+atomic. Validation or generation errors touch neither output.
 
 The host exits with status 0 after `rza_boot` runs the shop program. Its output matches
 `examples/shop.expected` and ends with `DEAD` because the final `probe` observes the decayed

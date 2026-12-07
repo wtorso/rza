@@ -92,6 +92,29 @@ fn void emit_context_definition(Output* out) {
     out.append_string("    RezAsyncQueue g_async;\n} RzaContext;\n\n");
 }
 
+fn void emit_library_public_declarations(Output* out) {
+    for (sz i = 0; i < procs.len(); i++) {
+        Proc* p = &procs[i];
+        out.append_string("RzaResult ");
+        emit_proc_signature(out, p, cat({ "rza_", p.name }));
+        out.append_string(";\n");
+    }
+    out.append_string("RzaResult rza_boot(void);\n");
+    for (sz i = 0; i < frames.len(); i++) {
+        out.appendf("RezCavity *rza_frame_%s(void);\n", frames[i].name);
+    }
+    for (sz i = 0; i < meds.len(); i++) {
+        if (med_has_symbolic_extent((int)i)) continue;
+        out.appendf("RezCellMed rza_med_%s(void);\n", meds[i].name);
+    }
+    out.append_string("uint32_t rza_rez3ext_abi(void);\n");
+    out.append_string("void rza_set_diagnostic_handler(\n");
+    out.append_string("    RzaDiagnosticHandler handler, void *context);\n");
+    out.append_string("RzaAwaitResult rza_await(void);\n");
+    out.append_string("void *rza_arena_alloc(RezCavity *cavity, uint64_t size);\n");
+    out.append_string("void *rza_deref_cell(RezCellMed mediator);\n");
+}
+
 fn void emit_context_initializer(Output* out, String name, int indent) {
     pad(out, indent);
     out.appendf("static RzaContext %s = {\n", name);

@@ -1,11 +1,5 @@
 #include <stdint.h>
-#include "rez3ext.h"
-
-uint32_t rza_rez3ext_abi(void);
-RzaResult rza_boot(void);
-RzaAwaitResult rza_await(void);
-RezCellMed rza_med_cart_m(void);
-void *rza_deref_cell(RezCellMed mediator);
+#include "build/shop.h"
 
 int main(void) {
     if (rza_rez3ext_abi() != 5) return 1;

@@ -35,7 +35,8 @@ mkdir --parents "$BUILD"
 build_rza() {
     local name=$1 host=$2
     "$RZA_COMPILER" "bench/$name.rza" --emit-lib -o "$BUILD/$name.c"
-    rza_cc "$BUILD/$name.c" "bench/$host" bench/bench_check.c \
+    rza_cc -DGENERATED_RZA_HEADER=\"$BUILD/$name.h\" \
+        "$BUILD/$name.c" "bench/$host" bench/bench_check.c \
         -o "$BUILD/${name}_rza"
 }
 
@@ -120,13 +121,15 @@ build_rza checked_arith rza_checked_host.c
 build_rza checked_arith_wrap rza_checked_host.c
 "$RZA_COMPILER" bench/calls.rza --emit-lib -o "$BUILD/calls.c"
 for variant in internal abi_direct abi_indirect; do
-    rza_cc -D"CALLS_${variant^^}" "$BUILD/calls.c" \
-        bench/rza_calls_host.c bench/bench_check.c -o "$BUILD/calls_${variant}_rza"
+    rza_cc -D"CALLS_${variant^^}" -DGENERATED_RZA_HEADER=\"$BUILD/calls.h\" \
+        "$BUILD/calls.c" bench/rza_calls_host.c bench/bench_check.c \
+        -o "$BUILD/calls_${variant}_rza"
 done
 for kind in single queue; do
     "$RZA_COMPILER" "bench/async_$kind.rza" --emit-lib -o "$BUILD/async_$kind.c"
-    rza_cc -D"ASYNC_${kind^^}" "$BUILD/async_$kind.c" \
-        bench/rza_async_host.c bench/bench_check.c -o "$BUILD/async_${kind}_rza"
+    rza_cc -D"ASYNC_${kind^^}" -DGENERATED_RZA_HEADER=\"$BUILD/async_$kind.h\" \
+        "$BUILD/async_$kind.c" bench/rza_async_host.c bench/bench_check.c \
+        -o "$BUILD/async_${kind}_rza"
 done
 
 for name in crc32c_rza crc32c_flat_rza crc32c_table_rza crc32c_hw_rza \
@@ -162,8 +165,9 @@ for variant in 1 2 3; do
         2) expected=protocol_truncated ;;
         3) expected=protocol_length_attack ;;
     esac
-    rza_cc -DPROTOCOL_VARIANT="$variant" "$BUILD/protocol.c" \
-        bench/rza_protocol_host.c bench/bench_check.c -o "$BUILD/protocol_rza_$variant"
+    rza_cc -DPROTOCOL_VARIANT="$variant" -DGENERATED_RZA_HEADER=\"$BUILD/protocol.h\" \
+        "$BUILD/protocol.c" bench/rza_protocol_host.c bench/bench_check.c \
+        -o "$BUILD/protocol_rza_$variant"
     if [ -z "${RZA_TARGET_ARCH:-}" ]; then
         rza_cc -DPROTOCOL_VARIANT="$variant" bench/protocol.c \
             bench/bench_check.c -o "$BUILD/protocol_c_$variant"
@@ -185,7 +189,8 @@ sed -e '1i; Full-table variant: 1024 distinct keys; no free slot returns 0.' \
     -e 's/and key_base, key_offset, 255/and key_base, key_offset, 1023/' bench/table.rza \
     >"$BUILD/table_full.rza"
 "$RZA_COMPILER" "$BUILD/table_full.rza" --emit-lib -o "$BUILD/table_full.rza.c"
-rza_cc "$BUILD/table_full.rza.c" bench/rza_table_host.c \
+rza_cc -DGENERATED_RZA_HEADER=\"$BUILD/table_full.rza.h\" \
+    "$BUILD/table_full.rza.c" bench/rza_table_host.c \
     bench/bench_check.c -o "$BUILD/table_full_rza"
 if [ -z "${RZA_TARGET_ARCH:-}" ]; then
     sed 's/) & 255) + 1/) \& 1023) + 1/' bench/table.c >"$BUILD/table_full.c"

@@ -28,7 +28,9 @@ const String CRC_VALUE_SOURCE = "proc crc_value(a, b):\n    crc32c checksum, a, 
     "proc crc_fault(a, b):\n    crc32c checksum, a, b\n"
     "    mov maximum, 9223372036854775807\n    cadd overflow, maximum, 1\n"
     "    ret checksum\nret\n";
-const String CRC_VALUE_HOST = "\nstatic int exercise_crc_value(void) {\n"
+const String CRC_VALUE_HOST = "\nbool crc_value_test_hardware(void);\n"
+    "void crc_value_test_force(int hardware);\n"
+    "static int exercise_crc_value(void) {\n"
     "    int64_t word = INT64_C(0x3837363534333231);\n"
     "    int64_t result = INT64_C(0x0123456789abcdef);\n"
     "    RzaResult status = rza_crc_value(INT64_C(0xffffffff), word, &result);\n"
@@ -43,11 +45,11 @@ const String CRC_VALUE_HOST = "\nstatic int exercise_crc_value(void) {\n"
     "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW || status.line != 8) return 5;\n"
     "    return 0;\n}\n\nint main(void) {\n"
     "    if (rza_boot().code != RZA_OK) return 10;\n"
-    "    bool hardware = rez_crc32c_hardware(&g_rza_default_context.g_runtime);\n"
-    "#if REZ_CRC32C_X86\n    g_rza_default_context.g_runtime.crc32c_hw = 0;\n#endif\n"
+    "    bool hardware = crc_value_test_hardware();\n"
+    "#if REZ_CRC32C_X86\n    crc_value_test_force(0);\n#endif\n"
     "    int status = exercise_crc_value();\n    if (status != 0) return 20 + status;\n"
     "#if REZ_CRC32C_X86\n    if (hardware) {\n"
-    "        g_rza_default_context.g_runtime.crc32c_hw = 1;\n"
+    "        crc_value_test_force(1);\n"
     "        status = exercise_crc_value();\n"
     "        if (status != 0) return 40 + status;\n    }\n#endif\n"
     "    printf(\"CRC32C_VALUE_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
@@ -392,13 +394,19 @@ fn int? check_value_discard() {
 fn int? check_crc_value_runtime() {
     String path = temp_path("crc-value.rza");
     write_file(path, CRC_VALUE_SOURCE)!;
-    String library = emit_lib_artifact(path, temp_path("crc-value-lib.c"))!;
-    DString driver = dstring::temp(library);
-    driver.append_string(CRC_VALUE_HOST);
-    String generated = temp_path("crc-value-driver.c");
+    String generated = temp_path("crc-value-lib.c");
+    DString code = dstring::temp(emit_lib_artifact(path, generated)!);
+    code.append_string("\nbool crc_value_test_hardware(void) {\n"
+        "    return rez_crc32c_hardware(&g_rza_default_context.g_runtime);\n}\n"
+        "void crc_value_test_force(int hardware) {\n"
+        "    g_rza_default_context.g_runtime.crc32c_hw = hardware;\n}\n");
+    write_file(generated, code.str_view())!;
+    DString host = dstring::temp("#include <stdio.h>\n");
+    host.append_string(CRC_VALUE_HOST);
+    String host_path = temp_path("crc-value-host.c");
+    write_library_host(host_path, artifact_header_path(generated), host.str_view())!;
     String executable = temp_path("crc-value-driver.exe");
-    write_file(generated, driver.str_view())!;
-    ProcessResult compiled = compile_c(generated, executable)!;
+    ProcessResult compiled = compile_c_sources({ generated, host_path }, executable)!;
     if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
             "CRC value driver compilation with zero warnings")) {
         print_result(compiled);
@@ -795,24 +803,31 @@ fn bool library_diagnostic(ProcessResult result) {
 fn int? check_library_rejection(String name, String source) {
     String path = temp_path(string::tformat("%s-lib.rza", name));
     String absent = temp_path(string::tformat("%s-lib-absent.c", name));
+    String absent_h = artifact_header_path(absent);
     String sentinel = temp_path(string::tformat("%s-lib-sentinel.c", name));
+    String sentinel_h = artifact_header_path(sentinel);
     write_file(path, source)!;
     ProcessResult missing = run_simple({compiler_path(), path, "--emit-lib", "-o", absent})!;
     bool valid = library_diagnostic(missing);
     if (!expect(valid, "library rejection with nonexistent output")) print_result(missing);
-    valid = expect(!path::exists(path::tnew(absent)!),
+    valid = expect(!path::exists(path::tnew(absent)!) &&
+        !path::exists(path::tnew(absent_h)!),
         "library rejection creates no output") && valid;
     String contents = "sentinel: existing library artifact\n";
     write_file(sentinel, contents)!;
+    write_file(sentinel_h, contents)!;
     ProcessResult existing = run_simple({compiler_path(), path, "--emit-lib", "-o", sentinel})!;
     bool diagnostic = library_diagnostic(existing);
     if (!expect(diagnostic, "library rejection with sentinel output")) print_result(existing);
     valid = diagnostic && valid;
-    bool preserved = path::exists(path::tnew(sentinel)!);
+    char[128] c_buffer;
+    char[128] h_buffer;
+    bool preserved = path::exists(path::tnew(sentinel)!) &&
+        path::exists(path::tnew(sentinel_h)!);
     if (preserved) {
-        char[128] buffer;
-        char[] data = read_file(sentinel, buffer[..])!;
-        preserved = (String)data == contents;
+        char[] c_data = read_file(sentinel, c_buffer[..])!;
+        char[] h_data = read_file(sentinel_h, h_buffer[..])!;
+        preserved = (String)c_data == contents && (String)h_data == contents;
     }
     valid = expect(preserved, "library rejection preserves sentinel bytes") && valid;
     return valid ? 0 : 1;

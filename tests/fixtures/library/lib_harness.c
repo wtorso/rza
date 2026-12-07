@@ -2,10 +2,7 @@
  * entry points of the generated library. Expected output: "42\nharness done".
  */
 #include <stdio.h>
-#include "rez3ext.h"
-
-extern RzaResult rza_boot(void);
-extern RzaResult rza_greet(void);
+#include "lib_hello.lib.h"
 
 int main(void) {
     if (rza_boot().code != RZA_OK) return 10;

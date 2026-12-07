@@ -1,13 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "rez3ext.h"
-
-extern RzaResult rza_boot(void);
-extern RzaResult rza_setup(void);
-extern RezCellMed rza_med_entries_m(void);
-extern void *rza_deref_cell(RezCellMed mediator);
-extern uint32_t rza_rez3ext_abi(void);
+#include "lib_typed.lib.h"
 
 int main(void) {
     if (rza_rez3ext_abi() != 5) return 10;

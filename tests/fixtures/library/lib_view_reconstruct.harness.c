@@ -1,16 +1,8 @@
 #include <stdint.h>
 #include <stdio.h>
-#include "rez3ext.h"
+#include "lib_view_reconstruct.lib.h"
 
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
-
-RzaResult rza_boot(void);
-RzaResult rza_bump(void);
-RzaResult rza_update_view(void);
-RezCellMed rza_med_out_m(void);
-RezCellMed rza_med_tail_m(void);
-RezCellMed rza_med_control_m(void);
-void *rza_deref_cell(RezCellMed mediator);
 
 int main(void) {
     CHECK(rza_boot().code == RZA_OK);

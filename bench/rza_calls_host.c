@@ -2,7 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rez3ext.h"
+#ifndef GENERATED_RZA_HEADER
+#error "GENERATED_RZA_HEADER must name the generated header"
+#endif
+#include GENERATED_RZA_HEADER
 
 #define CALL_COUNT 1024ULL
 
@@ -13,14 +16,6 @@
 #else
 #define CALLS_NO_UNROLL
 #endif
-
-uint32_t rza_rez3ext_abi(void);
-void *rza_deref_cell(RezCellMed mediator);
-RzaResult rza_boot(void);
-RzaResult rza_reset(void);
-RzaResult rza_work(void);
-RzaResult rza_workload(void);
-RezCellMed rza_med_state_m(void);
 
 static uint64_t read_state(void) {
     uint64_t *result = rza_deref_cell(rza_med_state_m());

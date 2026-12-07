@@ -2,14 +2,7 @@
  * Expected output: "1\n2\n2\n" (second worker: cascade body skipped). */
 #include <stdint.h>
 #include <stdio.h>
-#include "rez3ext.h"
-
-extern RzaResult rza_boot(void);
-extern RzaResult rza_setup(void);
-extern RzaResult rza_worker(void);
-extern RzaResult rza_killer(void);
-extern RezCavity *rza_frame_tmp(void);
-extern void *rza_arena_alloc(RezCavity *cavity, uint64_t size);
+#include "lib_abort.lib.h"
 
 int main(void) {
     if (rza_boot().code != RZA_OK) return 11;

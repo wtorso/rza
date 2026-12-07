@@ -23,12 +23,12 @@ const String USAGE_TEXT = "Usage:\n"
     "Modes:\n"
     "  (default)       Validate the source without generating C.\n"
     "  --emit-c        Generate a standalone C23 program with main.\n"
-    "  --emit-lib      Generate a C23 library without main for a C host.\n"
+    "  --emit-lib      Generate a C23 library/header pair; requires -o.\n"
     "  -o <file.c>     Write C to a file; also enables C generation.\n"
     "  --lsp           Start the LSP server on standard input and output.\n"
     "  --help          Print this help and exit.\n"
     "\n"
-    "Without -o, generated C is written to standard output.\n"
+    "Without -o, --emit-c writes generated C to standard output.\n"
     "\n"
     "Exit status:\n"
     "  0  Success.\n"
@@ -55,6 +55,29 @@ fn void print_usage(bool error) {
 fn int metadata_status(String[] args) {
     if (args.len != 2 || args[1] != "--help") return -1;
     print_usage(false);
+    return 0;
+}
+
+fn int write_generated_output(String outpath, String code) {
+    if (!g_lib_mode) {
+        if (catch err = file::save(outpath, code)) {
+            io::eprintfn("rez3asm: cannot write %s", outpath);
+            return 2;
+        }
+        return 0;
+    }
+    String header = emit_library_header();
+    if (violations > 0) return 1;
+    if (catch err = save_library_pair(outpath, code, header)) {
+        if (err == LIBRARY_PAIR_ROLLBACK_ERROR) {
+            io::eprintfn("rez3asm: cannot replace %s and %s; rollback incomplete",
+                outpath, library_header_path(outpath));
+        } else {
+            io::eprintfn("rez3asm: cannot write library pair %s and %s",
+                outpath, library_header_path(outpath));
+        }
+        return 2;
+    }
     return 0;
 }
 
@@ -101,6 +124,10 @@ fn int main(String[] args) {
         print_usage(true);
         return 2;
     }
+    if (g_lib_mode && outpath.len == 0) {
+        io::eprintfn("rez3asm: --emit-lib requires -o");
+        return 2;
+    }
     char[]? data = file::load(workmem, src);
     if (catch data) {
         io::eprintfn("rez3asm: cannot open %s", src);
@@ -113,13 +140,11 @@ fn int main(String[] args) {
     run_verified((String)data);
     if (violations > 0) return 1;
     if (emit_c || outpath.len > 0) {
-        String code = emit();
+        String code = emit(g_lib_mode ? library_header_basename(outpath) : "");
         if (violations > 0) return 1;
         if (outpath.len > 0) {
-            if (catch err = file::save(outpath, code)) {
-                io::eprintfn("rez3asm: cannot write %s", outpath);
-                return 2;
-            }
+            int status = write_generated_output(outpath, code);
+            if (status != 0) return status;
         } else {
             io::print(code);
         }

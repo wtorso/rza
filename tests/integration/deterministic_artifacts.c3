@@ -30,6 +30,11 @@ const String VIEW_ARTIFACT_SOURCE = "res raw, field, 16\nmed raw_m, raw, field\n
     "mov length, 8\nview dynamic_m, raw_m, 0, length\n"
     "load result, [dynamic_m + 0]\nprint result\nret\n";
 
+const String LIBRARY_PAIR_SOURCE = "res x, field, 8\nmed x_m, x, field\n"
+    "proc add(a, b):\n    add result, a, b\n    ret result\n"
+    "acasc work: x_m -> out\n    load value, [x_m + 0]\nendc\n"
+    "med out_m, out, field\nret\n";
+
 fn String? emit_artifact(String source, String output) {
     String[] command = { compiler_path(), source, "--emit-c", "-o", output };
     ProcessResult result = run_simple(command)!;
@@ -55,7 +60,7 @@ fn String? emit_lib_artifact(String source, String output) {
         return TEST_ERROR~;
     }
     char[] data = read_file(output, artifact_output_buf[..])!;
-    return (String)data;
+    return dstring::temp((String)data).str_view();
 }
 
 fn String source_prefix(String source) {
@@ -64,6 +69,28 @@ fn String source_prefix(String source) {
     for (sz i = 0; i < digest.len; i++) prefix.appendf("%02x", digest[i] & 0xff);
     prefix.append(" */\n");
     return prefix.str_view();
+}
+
+fn String source_guard(String source) {
+    char[sha256::HASH_SIZE] digest = sha256::hash(source);
+    String digits = "0123456789ABCDEF";
+    DString guard = dstring::temp("RZA_GENERATED_");
+    for (sz i = 0; i < digest.len; i++) {
+        guard.append(digits[(digest[i] >> 4) & 0x0f]);
+        guard.append(digits[digest[i] & 0x0f]);
+    }
+    guard.append("_H");
+    return guard.str_view();
+}
+
+fn String artifact_header_path(String c_path) {
+    assert(c_path.ends_with(".c"));
+    return string::tformat("%s.h", c_path[:c_path.len - 2]);
+}
+
+fn String? read_library_header(String c_path) {
+    char[] data = read_file(artifact_header_path(c_path), artifact_output_buf[..])!;
+    return dstring::temp((String)data).str_view();
 }
 
 fn int? check_repeat_and_change() {
@@ -82,6 +109,118 @@ fn int? check_repeat_and_change() {
             "changed source hash")) return 1;
     if (!expect(changed_c != first, "changed source did not change C")) return 1;
     return 0;
+}
+
+fn int? check_library_pair_determinism() {
+    path::mkdir(path::tnew(temp_path("pair-first"))!, true)!;
+    path::mkdir(path::tnew(temp_path("pair-second"))!, true)!;
+    String first_source = temp_path("pair-first/input.rza");
+    String second_source = temp_path("pair-second/renamed.rza");
+    write_file(first_source, LIBRARY_PAIR_SOURCE)!;
+    write_file(second_source, LIBRARY_PAIR_SOURCE)!;
+    String first_path = temp_path("pair-first/name.c");
+    String second_path = temp_path("pair-second/name.rza.c");
+    String first_c = dstring::temp(emit_lib_artifact(first_source, first_path)!).str_view();
+    String first_h = dstring::temp(read_library_header(first_path)!).str_view();
+    String repeated_c = dstring::temp(emit_lib_artifact(first_source, first_path)!).str_view();
+    String repeated_h = read_library_header(first_path)!;
+    String second_c = emit_lib_artifact(second_source, second_path)!;
+    String second_h = read_library_header(second_path)!;
+    String guard = source_guard(LIBRARY_PAIR_SOURCE);
+    bool deterministic = first_c == repeated_c && first_h == repeated_h && first_h == second_h;
+    bool hash = first_c.starts_with(source_prefix(LIBRARY_PAIR_SOURCE)) &&
+        first_h.starts_with(source_prefix(LIBRARY_PAIR_SOURCE)) &&
+        first_h.contains(string::tformat("#ifndef %s\n#define %s\n", guard, guard));
+    bool includes = first_c.contains("#include \"name.h\"") &&
+        second_c.contains("#include \"name.rza.h\"");
+    bool context = first_h.contains("typedef struct RzaContext {") &&
+        first_h.contains("    RezContext g_runtime;") &&
+        first_h.contains("    AcState_1 ac_state_1;") &&
+        first_h.contains("    RezAsyncQueue g_async;") &&
+        !first_c.contains("typedef struct RzaContext {");
+    bool declarations = first_h.contains("#include \"rez3ext.h\"") &&
+        first_h.contains("RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result);") &&
+        first_h.contains("RzaResult rza_boot(void);") &&
+        first_h.contains("RezCellMed rza_med_x_m(void);") &&
+        first_h.contains("RzaAwaitResult rza_await(void);") &&
+        first_h.contains("void *rza_deref_cell(RezCellMed mediator);");
+    if (!expect(deterministic && hash && includes && context && declarations,
+            "paired artifacts are deterministic, path-independent, and complete")) return 1;
+    return 0;
+}
+
+fn int? check_library_pair_cli_contract() {
+    String source = temp_path("pair-cli.rza");
+    write_file(source, LIBRARY_PAIR_SOURCE)!;
+    ProcessResult missing = run_simple({ compiler_path(), source, "--emit-lib" })!;
+    bool required = missing.status == 2 && missing.stdout_text.len == 0 &&
+        normalize_lines(missing.stderr_text) == "rez3asm: --emit-lib requires -o";
+    if (!expect(required, "--emit-lib requires an output path")) {
+        print_result(missing);
+        return 1;
+    }
+    String c_path = temp_path("pair-cli.c");
+    String h_path = artifact_header_path(c_path);
+    write_file(c_path, "old C\n")!;
+    write_file(h_path, "old header\n")!;
+    write_file(source, "mov result, missing\nret\n")!;
+    ProcessResult invalid = run_simple({ compiler_path(), source, "--emit-lib", "-o", c_path })!;
+    char[] old_c = read_file(c_path, artifact_output_buf[..])!;
+    char[16] old_h_buffer;
+    char[] old_h = read_file(h_path, old_h_buffer[..])!;
+    if (!expect(invalid.status == 1 && (String)old_c == "old C\n" &&
+            (String)old_h == "old header\n", "validation errors preserve both outputs")) return 1;
+    return 0;
+}
+
+fn int? check_library_pair_generation_preservation() {
+    String source = temp_path("pair-generation.rza");
+    write_file(source, "res raw, field, 8\nmed raw_m, raw, field\n"
+        "proc generic(med input_m:ro):\n    ret\ncall generic(raw_m)\nret\n")!;
+    String c_path = temp_path("pair-generation.c");
+    String h_path = artifact_header_path(c_path);
+    write_file(c_path, "old C\n")!;
+    write_file(h_path, "old header\n")!;
+    ProcessResult result = run_simple({ compiler_path(), source, "--emit-lib", "-o", c_path })!;
+    char[] old_c = read_file(c_path, artifact_output_buf[..])!;
+    char[16] old_h_buffer;
+    char[] old_h = read_file(h_path, old_h_buffer[..])!;
+    if (!expect(result.status == 1 && (String)old_c == "old C\n" &&
+            (String)old_h == "old header\n", "generation errors preserve both outputs")) return 1;
+    return 0;
+}
+
+fn int? check_library_pair_separate_tu() {
+    String c_path = temp_path("pair-separate.c");
+    emit_lib_artifact("tests/fixtures/library/lib_hello.rza", c_path)!;
+    DString host = dstring::temp("#include \"");
+    host.append(artifact_header_path(c_path));
+    host.append_string("\"\nint main(void) {\n"
+        "    if (rza_boot().code != RZA_OK) return 1;\n"
+        "    return rza_greet().code == RZA_OK ? 0 : 2;\n}\n");
+    String host_path = temp_path("pair-separate-host.c");
+    String executable = temp_path("pair-separate.exe");
+    write_file(host_path, host.str_view())!;
+    ProcessResult compiled = compile_c_sources({ c_path, host_path }, executable)!;
+    if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
+            "generated and host translation units compile without warnings")) {
+        print_result(compiled);
+        return 1;
+    }
+    ProcessResult runtime = run_simple({ executable })!;
+    if (!expect(runtime.status == 0 && normalize_lines(runtime.stdout_text) == "42" &&
+            runtime.stderr_text.len == 0, "separate translation units execute")) {
+        print_result(runtime);
+        return 1;
+    }
+    return 0;
+}
+
+fn int? check_library_pair_artifacts() {
+    if (check_library_pair_determinism()! != 0) return 1;
+    if (check_library_pair_cli_contract()! != 0) return 1;
+    if (check_library_pair_generation_preservation()! != 0) return 1;
+    return check_library_pair_separate_tu();
 }
 
 fn int? check_paths_and_indexed() {
@@ -152,6 +291,7 @@ fn String artifact_function(String text, String header) {
 fn bool forbidden_program_global(String text) {
     String[] patterns = {
         "static RezContext g_runtime", "static RezCavity S_",
+        "static RezCavity *f_", "static RezCavity f_",
         "_Alignas(REZ_ALIGNMENT) static char A_", "static void *c_",
         "static RezCellMed m_", "static uint64_t v", "static bool v",
         "static AcState_", "static bool ac_pending_", "static uint32_t ac_out_gen_",
@@ -195,6 +335,13 @@ fn int? check_context_storage_artifact() {
     if (!expect(view.contains("    uint64_t voff_") && view.contains("    uint64_t vlen_") &&
             view.contains("    uint64_t vnext_off_") && view.contains("    uint64_t vnext_len_") &&
             !forbidden_program_global(view), "view snapshots move into context storage")) return 1;
+    String procedure_path = temp_path("context-procedure-frame.rza");
+    write_file(procedure_path, "proc work:\n    cav scratch, work\n    ret\n"
+        "call work\nret\n")!;
+    String procedure = emit_artifact(procedure_path, temp_path("context-procedure-frame.c"))!;
+    if (!expect(procedure.contains("    RezCavity f_P_work;") &&
+            !forbidden_program_global(procedure),
+            "procedure frames move into context storage")) return 1;
     return 0;
 }
 
@@ -320,40 +467,30 @@ fn int? check_crc_value_artifact() {
     return 0;
 }
 
-fn int? check_cleanup_exhaustion_artifact() {
-    String source = temp_path("cleanup-exhaustion.rza");
-    write_file(source, "proc succeed:\n    cav success_scratch, succeed\n"
-        "    mov result, 42\n    ret result\n"
-        "proc fail:\n    cav fault_scratch, fail\n"
-        "    mov maximum, 9223372036854775807\n    cadd overflow, maximum, 1\n    ret\nret\n")!;
-    String library = emit_lib_artifact(source, temp_path("cleanup-exhaustion.c"))!;
-    bool success_changed;
-    library = float_artifact_replace(library, "    ret_P_succeed = v0;\n",
-        "    ctx->g_runtime.next_generation = UINT32_MAX;\n    ret_P_succeed = v0;\n",
-        &success_changed);
-    bool fault_changed;
-    library = float_artifact_replace(library, "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n",
-        "    ctx->g_runtime.next_generation = UINT32_MAX;\n"
-        "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n", &fault_changed);
-    if (!expect(success_changed && fault_changed, "cleanup exhaustion mutation anchors")) return 1;
-    DString driver = dstring::temp(library);
-    driver.append_string("\nint main(void) {\n"
+fn int? run_cleanup_exhaustion_driver(String library, String c_path) {
+    DString code = dstring::temp(library);
+    code.append_string("\nuint32_t cleanup_test_generation(void) {\n"
+        "    return g_rza_default_context.g_runtime.next_generation;\n}\n"
+        "void cleanup_test_set_generation(uint32_t value) {\n"
+        "    g_rza_default_context.g_runtime.next_generation = value;\n}\n");
+    write_file(c_path, code.str_view())!;
+    String host_path = temp_path("cleanup-exhaustion-host.c");
+    write_library_host(host_path, artifact_header_path(c_path),
+        "uint32_t cleanup_test_generation(void);\n"
+        "void cleanup_test_set_generation(uint32_t value);\n"
+        "int main(void) {\n"
         "    if (rza_boot().code != RZA_OK) return 1;\n"
         "    int64_t result = 0;\n"
         "    RzaResult status = rza_succeed(&result);\n"
         "    if (status.code != RZA_OK || result != 42) return 2;\n"
-        "    if (g_rza_default_context.g_runtime.next_generation != UINT32_MAX) "
-        "return 3;\n"
-        "    g_rza_default_context.g_runtime.next_generation = 3;\n"
+        "    if (cleanup_test_generation() != UINT32_MAX) return 3;\n"
+        "    cleanup_test_set_generation(3);\n"
         "    status = rza_fail();\n"
         "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW) return 4;\n"
-        "    if (g_rza_default_context.g_runtime.next_generation != UINT32_MAX) "
-        "return 5;\n"
-        "    return 0;\n}\n");
-    String driver_path = temp_path("cleanup-exhaustion-driver.c");
+        "    if (cleanup_test_generation() != UINT32_MAX) return 5;\n"
+        "    return 0;\n}\n")!;
     String executable = temp_path("cleanup-exhaustion-driver.exe");
-    write_file(driver_path, driver.str_view())!;
-    ProcessResult compiled = compile_c(driver_path, executable)!;
+    ProcessResult compiled = compile_c_sources({ c_path, host_path }, executable)!;
     if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
             "cleanup exhaustion driver compilation")) {
         print_result(compiled);
@@ -366,6 +503,26 @@ fn int? check_cleanup_exhaustion_artifact() {
         return 1;
     }
     return 0;
+}
+
+fn int? check_cleanup_exhaustion_artifact() {
+    String source = temp_path("cleanup-exhaustion.rza");
+    write_file(source, "proc succeed:\n    cav success_scratch, succeed\n"
+        "    mov result, 42\n    ret result\n"
+        "proc fail:\n    cav fault_scratch, fail\n"
+        "    mov maximum, 9223372036854775807\n    cadd overflow, maximum, 1\n    ret\nret\n")!;
+    String c_path = temp_path("cleanup-exhaustion.c");
+    String library = emit_lib_artifact(source, c_path)!;
+    bool success_changed;
+    library = float_artifact_replace(library, "    ret_P_succeed = v0;\n",
+        "    ctx->g_runtime.next_generation = UINT32_MAX;\n    ret_P_succeed = v0;\n",
+        &success_changed);
+    bool fault_changed;
+    library = float_artifact_replace(library, "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n",
+        "    ctx->g_runtime.next_generation = UINT32_MAX;\n"
+        "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n", &fault_changed);
+    if (!expect(success_changed && fault_changed, "cleanup exhaustion mutation anchors")) return 1;
+    return run_cleanup_exhaustion_driver(library, c_path);
 }
 
 fn int? check_crc_dispatch_artifact() {
@@ -537,6 +694,7 @@ fn int? artifacts_run() {
     assert(ARTIFACT_READ_BYTES_MAX == OUTPUT_BYTES_MAX);
     reset_temp_dir()!;
     if (check_repeat_and_change()! != 0) return 1;
+    if (check_library_pair_artifacts()! != 0) return 1;
     if (check_paths_and_indexed()! != 0) return 1;
     if (check_context_artifacts()! != 0) return 1;
     if (check_cleanup_exhaustion_artifact()! != 0) return 1;
@@ -721,26 +879,30 @@ struct Numeric64FaultCase {
 fn int? check_numeric64_fault_case(Numeric64FaultCase item) {
     String source = string::tformat("tests/fixtures/numeric64/%s.rza", item.name);
     String generated = temp_path(string::tformat("%s-lib.c", item.name));
-    String library = emit_lib_artifact(source, generated)!;
-    char[] host = read_file("tests/host/numeric64_fault_host.c", artifact_source_buf[..])!;
-    DString driver = dstring::temp();
-    driver.appendf("#define NUMERIC64_EXPECTED_CODE %s\n", item.code);
-    driver.appendf("#define NUMERIC64_EXPECTED_LINE %d\n", item.line);
+    DString code = dstring::temp(emit_lib_artifact(source, generated)!);
+    DString host = dstring::temp();
+    host.appendf("#define NUMERIC64_EXPECTED_CODE %s\n", item.code);
+    host.appendf("#define NUMERIC64_EXPECTED_LINE %d\n", item.line);
     if (item.cell.len > 0) {
-        driver.appendf("#define NUMERIC64_DATA_CELL g_rza_default_context.%s\n", item.cell);
+        append_cell_accessor(&code, "numeric64_test_data_cell", item.cell);
+        host.append_string("void *numeric64_test_data_cell(void);\n");
+        host.append_string("#define NUMERIC64_DATA_CELL numeric64_test_data_cell()\n");
     }
     if (item.out_cell.len > 0) {
-        driver.appendf("#define NUMERIC64_OUT_CELL g_rza_default_context.%s\n", item.out_cell);
+        append_cell_accessor(&code, "numeric64_test_out_cell", item.out_cell);
+        host.append_string("void *numeric64_test_out_cell(void);\n");
+        host.append_string("#define NUMERIC64_OUT_CELL numeric64_test_out_cell()\n");
     }
     if (item.guard_offset > 0) {
-        driver.appendf("#define NUMERIC64_GUARD_OFFSET %d\n", item.guard_offset);
+        host.appendf("#define NUMERIC64_GUARD_OFFSET %d\n", item.guard_offset);
     }
-    driver.append_string(library);
-    driver.append_string((String)host);
-    String driver_path = temp_path(string::tformat("%s-driver.c", item.name));
+    char[] host_body = read_file("tests/host/numeric64_fault_host.c", artifact_source_buf[..])!;
+    host.append_string((String)host_body);
+    write_file(generated, code.str_view())!;
+    String host_path = temp_path(string::tformat("%s-host.c", item.name));
     String executable = temp_path(string::tformat("%s-driver.exe", item.name));
-    write_file(driver_path, driver.str_view())!;
-    ProcessResult compiled = compile_c(driver_path, executable)!;
+    write_library_host(host_path, artifact_header_path(generated), host.str_view())!;
+    ProcessResult compiled = compile_c_sources({ generated, host_path }, executable)!;
     if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
             "numeric64 ABI fault compilation")) {
         io::eprintn(item.name);
@@ -839,13 +1001,45 @@ fn String float_artifact_replace(String text, String needle, String replacement,
     return out.str_view();
 }
 
+fn String artifact_basename(String path) {
+    sz start = 0;
+    for (sz i = 0; i < path.len; i++) {
+        if (path[i] == '/' || path[i] == '\\') start = i + 1;
+    }
+    return path[start..];
+}
+
+fn void? write_library_host(String path, String header_path, String body) {
+    DString host = dstring::temp("#include \"");
+    host.append(header_path);
+    host.append_string("\"\n");
+    host.append_string(body);
+    write_file(path, host.str_view())!;
+}
+
+fn void append_cell_accessor(DString* library, String function, String member) {
+    library.appendf("\nvoid *%s(void) {\n    return g_rza_default_context.%s;\n}\n",
+        function, member);
+}
+
+fn String? write_library_variant(String directory, String generated_path, String library) {
+    String original_h = artifact_header_path(generated_path);
+    String variant_h = string::tformat("%s/%s", directory, artifact_basename(original_h));
+    char[] header = read_file(original_h, artifact_output_buf[..])!;
+    write_file(variant_h, (String)header)!;
+    write_file(string::tformat("%s/library.c", directory), library)!;
+    return variant_h;
+}
+
 fn int? run_float_memory_driver(String library, String name, String expected) {
-    DString driver = dstring::temp(library);
-    driver.append_string(FLOAT_MEMORY_HOST);
     String source = temp_path(string::tformat("%s.c", name));
+    String host_path = temp_path(string::tformat("%s-host.c", name));
     String executable = temp_path(string::tformat("%s.exe", name));
-    write_file(source, driver.str_view())!;
-    ProcessResult compiled = compile_c(source, executable)!;
+    write_file(source, library)!;
+    DString host = dstring::temp("#include <stdio.h>\n#include <string.h>\n");
+    host.append_string(FLOAT_MEMORY_HOST);
+    write_library_host(host_path, temp_path("float-memory.h"), host.str_view())!;
+    ProcessResult compiled = compile_c_sources({ source, host_path }, executable)!;
     if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
             "float memory driver compilation")) {
         print_result(compiled);
@@ -908,37 +1102,47 @@ struct FloatFaultCase {
     String out_mediator;
 }
 
-fn int? run_float_fault_driver(FloatFaultCase item, String library,
-        String header, String variant, bool clean) {
-    String directory = temp_path(string::tformat("%s-%s", item.name, variant));
-    path::mkdir(path::tnew(directory)!, true)!;
-    DString driver = dstring::temp();
-    driver.appendf("#define FLOAT_EXPECTED_CODE RZA_FAULT_ARITHMETIC_OVERFLOW\n");
-    driver.appendf("#define FLOAT_EXPECTED_LINE %d\n", item.line);
+fn void? prepare_float_fault_driver(DString* code, DString* host, FloatFaultCase item) {
+    host.append_string("#define FLOAT_EXPECTED_CODE RZA_FAULT_ARITHMETIC_OVERFLOW\n");
+    host.appendf("#define FLOAT_EXPECTED_LINE %d\n", item.line);
     if (item.data_cell.len > 0) {
-        driver.appendf("#define FLOAT_DATA_CELL g_rza_default_context.%s\n", item.data_cell);
-        driver.appendf("#define FLOAT_DATA_SIZE %d\n", item.data_size);
-        driver.appendf("#define FLOAT_DATA_EXPECTED UINT64_C(0x%016x)\n", item.data_expected);
+        append_cell_accessor(code, "float_test_data_cell", item.data_cell);
+        host.append_string("void *float_test_data_cell(void);\n");
+        host.append_string("#define FLOAT_DATA_CELL float_test_data_cell()\n");
+        host.appendf("#define FLOAT_DATA_SIZE %d\n", item.data_size);
+        host.appendf("#define FLOAT_DATA_EXPECTED UINT64_C(0x%016x)\n", item.data_expected);
     }
     if (item.callback_offset > 0) {
-        driver.appendf("#define FLOAT_CALLBACK_OFFSET %d\n", item.callback_offset);
+        host.appendf("#define FLOAT_CALLBACK_OFFSET %d\n", item.callback_offset);
     }
     if (item.out_cell.len > 0) {
-        driver.appendf("#define FLOAT_OUT_CELL g_rza_default_context.%s\n", item.out_cell);
+        append_cell_accessor(code, "float_test_out_cell", item.out_cell);
+        host.append_string("void *float_test_out_cell(void);\n");
+        host.append_string("#define FLOAT_OUT_CELL float_test_out_cell()\n");
     }
     if (item.out_mediator.len > 0) {
-        driver.appendf("#define FLOAT_OUT_MEDIATOR %s\n", item.out_mediator);
+        host.appendf("#define FLOAT_OUT_MEDIATOR %s\n", item.out_mediator);
     }
-    driver.append_string(library);
-    char[] host = read_file("tests/host/float_fault_host.c", artifact_source_buf[..])!;
-    driver.append_string((String)host);
-    String source = string::tformat("%s/driver.c", directory);
-    String executable = string::tformat("%s/driver.exe", directory);
-    write_file(source, driver.str_view())!;
+    char[] body = read_file("tests/host/float_fault_host.c", artifact_source_buf[..])!;
+    host.append_string((String)body);
+}
+
+fn int? run_float_fault_driver(FloatFaultCase item, String library,
+        String header, String variant, bool clean, String generated_path) {
+    String directory = temp_path(string::tformat("%s-%s", item.name, variant));
+    path::mkdir(path::tnew(directory)!, true)!;
+    DString code = dstring::temp(library);
+    DString host = dstring::temp();
+    prepare_float_fault_driver(&code, &host, item)!;
+    String variant_h = write_library_variant(directory, generated_path, code.str_view())!;
+    String host_path = string::tformat("%s/host.c", directory);
+    write_library_host(host_path, variant_h, host.str_view())!;
     if (header.len > 0) {
         write_file(string::tformat("%s/rez3ext.h", directory), string::tformat("%s\n", header))!;
     }
-    ProcessResult compiled = compile_c(source, executable)!;
+    String library_path = string::tformat("%s/library.c", directory);
+    String executable = string::tformat("%s/driver.exe", directory);
+    ProcessResult compiled = compile_c_sources({ library_path, host_path }, executable)!;
     if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
             "float fault driver compilation")) {
         print_result(compiled);
@@ -956,16 +1160,16 @@ fn int? run_float_fault_driver(FloatFaultCase item, String library,
 }
 
 fn int? check_float_fault_case(FloatFaultCase item) {
-    String library = emit_lib_artifact(item.source,
-        temp_path(string::tformat("%s.c", item.name)))!;
-    if (run_float_fault_driver(item, library, "", "clean", true)! != 0) return 1;
+    String generated = temp_path(string::tformat("%s.c", item.name));
+    String library = emit_lib_artifact(item.source, generated)!;
+    if (run_float_fault_driver(item, library, "", "clean", true, generated)! != 0) return 1;
     return 0;
 }
 
 fn int? check_float_fault_mutation(FloatFaultCase item, String header_before,
         String header_after, String guard_before, String guard_after, String variant) {
-    String library = emit_lib_artifact(item.source,
-        temp_path(string::tformat("%s-mutant.c", item.name)))!;
+    String generated = temp_path(string::tformat("%s-mutant.c", item.name));
+    String library = emit_lib_artifact(item.source, generated)!;
     String header = "";
     if (header_before.len > 0) {
         char[] original = read_file("include/rza/rez3ext.h", artifact_source_buf[..])!;
@@ -979,7 +1183,7 @@ fn int? check_float_fault_mutation(FloatFaultCase item, String header_before,
         library = float_artifact_replace(library, guard_before, guard_after, &changed);
         if (!expect(changed, "float fault guard mutation anchor")) return 1;
     }
-    return run_float_fault_driver(item, library, header, variant, false);
+    return run_float_fault_driver(item, library, header, variant, false, generated);
 }
 
 fn int? check_float_fault_artifacts() {

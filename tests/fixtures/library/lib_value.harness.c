@@ -1,14 +1,9 @@
-#ifndef GENERATED_RZA
-#error "GENERATED_RZA must name the generated source"
-#endif
-#include GENERATED_RZA
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "lib_value.lib.h"
 
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
-
-RzaResult rza_add(int64_t a, int64_t b, int64_t *result);
-RzaResult rza_fail(int64_t a, int64_t *result);
 
 static uint32_t callback_count;
 static uint32_t callback_fault;
@@ -32,9 +27,8 @@ static int write_word(uint64_t offset, int64_t value) {
 }
 
 static bool queue_clear(void) {
-    RzaContext *ctx = &g_rza_default_context;
-    return ctx->g_async.count == 0 && ctx->g_async.head == 0 &&
-        !ctx->ac_pending_1 && !ctx->ac_pending_2 && !ctx->ac_pending_3;
+    RzaAwaitResult awaited = rza_await();
+    return awaited.result.code == RZA_OK && awaited.completed == 0;
 }
 
 static void on_diagnostic(RzaDiagnostic diagnostic, void *context) {
