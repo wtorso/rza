@@ -1,0 +1,93 @@
+res state, field, 64
+med state_m, state, field
+acasc boot_first: state_m -> boot_first_out
+    mov first, 1
+    store [state_m + 0], first
+    print first
+endc
+med boot_first_out_m, boot_first_out, field
+acasc boot_second: state_m -> boot_second_out
+    mov second, 2
+    store [state_m + 8], second
+    print second
+endc
+med boot_second_out_m, boot_second_out, field
+proc leaf(value):
+    acasc leaf_work: state_m -> leaf_out
+        store [state_m + 16], value
+    endc
+    med leaf_out_m, leaf_out, field
+    ret value
+proc outer(value):
+    acasc outer_work: state_m -> outer_out
+        store [state_m + 24], value
+    endc
+    med outer_out_m, outer_out, field
+    call result, leaf(value)
+    ret result
+proc fail_after_queue(value):
+    acasc fail_work: state_m -> fail_out
+        store [state_m + 56], value
+    endc
+    med fail_out_m, fail_out, field
+    mov maximum, 9223372036854775807
+    cadd overflow, maximum, 1
+    ret value
+proc drain_fault(value):
+    acasc drain_good: state_m -> drain_good_out
+        store [state_m + 32], value
+    endc
+    med drain_good_out_m, drain_good_out, field
+    acasc drain_bad: state_m -> drain_bad_out
+        mov zero, 0
+        div result, zero, zero
+    endc
+    med drain_bad_out_m, drain_bad_out, field
+    acasc drain_later: state_m -> drain_later_out
+        mov later, 99
+        store [state_m + 40], later
+    endc
+    med drain_later_out_m, drain_later_out, field
+    await completed
+    ret completed
+proc fifo:
+    acasc fifo_one: state_m -> fifo_one_out
+        load one_current, [state_m + 48]
+        mov one_ten, 10
+        mov one_digit, 1
+        mul one_scaled, one_current, one_ten
+        add one_next, one_scaled, one_digit
+        store [state_m + 48], one_next
+    endc
+    med fifo_one_out_m, fifo_one_out, field
+    acasc fifo_two: state_m -> fifo_two_out
+        load two_current, [state_m + 48]
+        mov two_ten, 10
+        mov two_digit, 2
+        mul two_scaled, two_current, two_ten
+        add two_next, two_scaled, two_digit
+        store [state_m + 48], two_next
+    endc
+    med fifo_two_out_m, fifo_two_out, field
+    acasc fifo_four: state_m -> fifo_four_out
+        load four_current, [state_m + 48]
+        mov four_ten, 10
+        mov four_digit, 4
+        mul four_scaled, four_current, four_ten
+        add four_next, four_scaled, four_digit
+        store [state_m + 48], four_next
+    endc
+    med fifo_four_out_m, fifo_four_out, field
+    ret
+proc third:
+    acasc fifo_three: state_m -> fifo_three_out
+        load three_current, [state_m + 48]
+        mov three_ten, 10
+        mov three_digit, 3
+        mul three_scaled, three_current, three_ten
+        add three_next, three_scaled, three_digit
+        store [state_m + 48], three_next
+    endc
+    med fifo_three_out_m, fifo_three_out, field
+    ret
+ret

@@ -560,9 +560,9 @@ fn MedModelExpectation mediator_model_async_forward_expect() {
     expected.valid = enqueued == MedModelAsyncResult.SUCCESS &&
         drained == MedModelAsyncResult.SUCCESS && machine.completed == 1;
     DString output = dstring::temp();
+    output.append_string("DEAD");
     mediator_model_print(&expected, &output, machine.trace[0]);
-    output.append_string("\nALIVE");
-    mediator_model_print(&expected, &output, 0);
+    mediator_model_print(&expected, &output, machine.completed);
     return expected;
 }
 
@@ -576,8 +576,8 @@ fn MedModelExpectation mediator_model_async_view_expect() {
     (void)mediator_model_async_enqueue(&machine, 0, 0, snapshot, cells[1], false);
     (void)mediator_model_async_drain(&machine);
     DString output = dstring::temp();
+    output.append_string("DEAD");
     mediator_model_print(&expected, &output, machine.trace[0]);
-    output.append_string("\nALIVE");
     expected.output = output.str_view();
     return expected;
 }
@@ -597,9 +597,9 @@ fn MedModelExpectation mediator_model_async_enqueue_dead_expect(MedModelWorld* w
     expected.error = string::tformat("ABORT line %d: cascade blocked: dead mediator %s",
         world.direct_line, world.direct_name);
     DString output = dstring::temp();
-    mediator_model_print(&expected, &output, machine.trace[0]);
     mediator_model_print(&expected, &output, 42);
-    mediator_model_print(&expected, &output, 0);
+    mediator_model_print(&expected, &output, machine.trace[0]);
+    mediator_model_print(&expected, &output, machine.completed);
     output.append_string("\nDEAD");
     expected.output = output.str_view();
     return expected;
@@ -666,7 +666,7 @@ fn MedModelExpectation mediator_model_async_cancel_expect(MedModelWorld* world) 
     MedModelAsyncResult drained = mediator_model_async_drain(&machine);
     expected.valid = drained == MedModelAsyncResult.FAILED && machine.cancelled &&
         machine.completed == 1 && machine.trace_count == 1 && machine.count == 0;
-    expected.output = "11";
+    expected.output = "42\n11";
     expected.error = string::tformat("FAULT line %d: arithmetic overflow", world.direct_line);
     return expected;
 }
@@ -720,16 +720,16 @@ fn bool mediator_model_async_known_answers() {
     MedModelWorld world;
     mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_FORWARD, 0, "");
     MedModelExpectation item = mediator_model_expect(&world);
-    bool ok = expect(item.valid && item.status == 0 && item.output == "14\nALIVE\n0" &&
+    bool ok = expect(item.valid && item.status == 0 && item.output == "DEAD\n14\n1" &&
         item.error.len == 0 && item.body_entered && item.out_published,
         "async forwarding snapshots aliased formals and publishes once");
     mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_VIEW, 0, "");
     item = mediator_model_expect(&world);
-    ok = expect(item.valid && item.output == "73\nALIVE",
+    ok = expect(item.valid && item.output == "DEAD\n73",
         "async view capture owns its bounded snapshot") && ok;
     mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_ENQUEUE_DEAD, 9, "input_m");
     item = mediator_model_expect(&world);
-    ok = expect(item.valid && item.output == "1\n42\n0\nDEAD" &&
+    ok = expect(item.valid && item.output == "42\n1\n1\nDEAD" &&
         item.error == "ABORT line 9: cascade blocked: dead mediator input_m",
         "dead enqueue preserves prior work and skips the blocked task") && ok;
     mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_EXECUTION_DEAD, 18,
@@ -748,7 +748,7 @@ fn bool mediator_model_async_known_answers() {
         "async completion count and writes follow FIFO") && ok;
     mediator_model_direct_fixture(&world, MedModelDirectCase.ASYNC_CANCEL, 14, "");
     item = mediator_model_expect(&world);
-    ok = expect(item.valid && item.status == 1 && item.output == "11" &&
+    ok = expect(item.valid && item.status == 1 && item.output == "42\n11" &&
         item.error == "FAULT line 14: arithmetic overflow",
         "first async fault preserves completed writes and cancels later work") && ok;
     MedModelAsyncMachine machine;
@@ -1211,6 +1211,7 @@ fn void mediator_fuzz_emit_p2(MedFuzzWorld* world, DString* source) {
         }
     }
     if (world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+        mediator_fuzz_line(world, source, "    await nested_pending");
         mediator_fuzz_line(world, source, "    probe outer_m");
         mediator_fuzz_line(world, source, "    probe saved_view_m");
     }
@@ -1288,6 +1289,7 @@ fn void mediator_fuzz_emit_top(MedFuzzWorld* world, DString* source) {
         mediator_fuzz_line(world, source, mediator_fuzz_call_text(world, 1, produce_args[..],
             true, world.params[1]));
         mediator_fuzz_line(world, source, "med produced_m, produced, field");
+        mediator_fuzz_line(world, source, "await initial_pending");
         if (world.calls[2]) mediator_fuzz_emit_top_call(world, source, "produced_m", first);
         mediator_fuzz_line(world, source, "probe produced_m");
     } else if (world.calls[2]) {
@@ -1566,13 +1568,12 @@ fn void mediator_fuzz_execute_proc(MedFuzzRuntime* runtime, int proc,
         mediator_fuzz_execute_proc(runtime, 1, nested, nested_values);
     }
     if (proc == 2 && runtime.world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+        mediator_fuzz_drain(runtime);
         mediator_fuzz_probe(runtime, actuals[0]);
         MedFuzzRef saved_view = actuals[0];
         mediator_fuzz_probe(runtime, saved_view);
     }
-    if (runtime.expected.status == 0) {
-        mediator_fuzz_drain(runtime);
-    } else {
+    if (runtime.expected.status != 0) {
         runtime.head = 0;
         runtime.count = 0;
         runtime.cancelled = true;
@@ -1591,6 +1592,7 @@ fn void mediator_fuzz_execute_stale(MedFuzzRuntime* runtime) {
         mediator_fuzz_actual(runtime.world, 0) };
     long[2] values = { runtime.world.amount, 0 };
     mediator_fuzz_execute_proc(runtime, 1, root, values);
+    mediator_fuzz_drain(runtime);
     MedFuzzRef saved = root[0];
     saved.alive = runtime.publication_generation > 0;
     saved.out_snapshot = true;
@@ -1614,10 +1616,12 @@ fn void mediator_fuzz_execute_post(MedFuzzRuntime* runtime, MedFuzzRef first) {
     if (runtime.world.scenario == MedFuzzScenario.ASYNC_FORWARDING &&
             runtime.world.operations[4]) {
         mediator_fuzz_print_text(runtime, runtime.async_published ? "ALIVE" : "DEAD");
-        mediator_fuzz_print_long(runtime, 0);
+        mediator_fuzz_drain(runtime);
+        mediator_fuzz_print_long(runtime, runtime.completed_async);
     }
     if (runtime.world.scenario == MedFuzzScenario.ASYNC_FIFO && runtime.world.operations[4]) {
-        mediator_fuzz_print_long(runtime, 0);
+        mediator_fuzz_drain(runtime);
+        mediator_fuzz_print_long(runtime, runtime.completed_async);
     }
 }
 
@@ -1632,6 +1636,7 @@ fn MedFuzzExpectation mediator_fuzz_execute(MedFuzzWorld* world) {
         mediator_fuzz_execute_proc(&runtime, 2, actuals, values);
     }
     mediator_fuzz_execute_post(&runtime, actuals[0]);
+    if (runtime.expected.status == 0) mediator_fuzz_drain(&runtime);
     runtime.expected.output = runtime.output.str_view();
     return runtime.expected;
 }
@@ -1732,11 +1737,11 @@ fn int mediator_fuzz_model_selftest() {
     ok = mediator_fuzz_check_answer(6, "11\n26", 0, "") && ok;
     ok = mediator_fuzz_check_answer(7, "5", 0, "") && ok;
     ok = mediator_fuzz_check_answer(8, "6\nDEAD\n6", 0, "ABORT line") && ok;
-    ok = mediator_fuzz_check_answer(9, "36\nALIVE\n0", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(9, "DEAD\n36\n1", 0, "") && ok;
     ok = mediator_fuzz_check_answer(10, "DEAD\nDEAD\nALIVE", 0, "") && ok;
     ok = mediator_fuzz_check_answer(11, "9", 1, "out of bounds right_m") && ok;
     ok = mediator_fuzz_check_answer(12, "10", 1, "dead mediator right_m") && ok;
-    ok = mediator_fuzz_check_answer(13, "11\n22\n0", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(13, "11\n22\n2", 0, "") && ok;
     ok = mediator_fuzz_check_answer(14, "5", 1, "arithmetic overflow") && ok;
     ok = mediator_fuzz_check_answer(15, "5\nALIVE\n3", 0, "") && ok;
     MedFuzzWorld repeated = mediator_fuzz_valid_world(0);

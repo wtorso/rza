@@ -1374,18 +1374,6 @@ fn void emit_drain_result_check(Output* out) {
     out.append_string("    if (ctx->g_result.code != RZA_OK) goto rza_fault;\n");
 }
 
-fn void emit_async_drain(Output* out) {
-    if (!program_has_async()) return;
-    out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
-    emit_drain_result_check(out);
-}
-
-fn void emit_proc_drain(Output* out, bool lifecycle) {
-    if (!program_has_async() && (!g_lib_mode || !lifecycle)) return;
-    out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
-    emit_drain_result_check(out);
-}
-
 fn void emit_async_callbacks(Output* out) {
     for (sz i = 0; i < cascades.len(); i++) {
         if (cascades[i].is_async) emit_async_callback(out, (int)i);
@@ -1559,7 +1547,13 @@ fn void emit_proc_return_snapshot(Output* out, int ind, Instr* ins) {
 
 fn void emit_await(Output* out, int ind, Instr* ins) {
     pad(out, ind);
+    out.appendf("bool rza_resume_%d = ctx->g_activity == RZA_CONTEXT_EXECUTING;\n", ins.line);
+    pad(out, ind);
+    out.appendf("if (rza_resume_%d) ctx->g_activity = RZA_CONTEXT_DRAINING;\n", ins.line);
+    pad(out, ind);
     out.appendf("RzaAwaitResult awaited_%d = %s;\n", ins.line, async_drain_expr());
+    pad(out, ind);
+    out.appendf("if (rza_resume_%d) ctx->g_activity = RZA_CONTEXT_EXECUTING;\n", ins.line);
     pad(out, ind);
     out.appendf("%s = (int64_t)awaited_%d.completed;\n", value_cname(ins.a), ins.line);
     pad(out, ind);
@@ -1664,9 +1658,8 @@ fn void emit_body(Output* out, int func) {
             case Op.AWAIT: emit_await(out, ind, ins);
             case Op.RET: emit_proc_return_snapshot(out, ind, ins);
             case Op.LAYOUT:
-                // Shared epilogue drains first; return happens
-                // only afterward: top-level ret cannot bypass the queue.
-                // Procedure ret is closed by emit_proc.
+                // Procedure and top-level epilogues close frames without draining.
+                // Standalone main finalizes only after a successful top-level return.
         }
     }
 }
@@ -1748,7 +1741,6 @@ fn void emit_proc_body(Output* out, int pi, bool lifecycle) {
     emit_value_decls(out, 1, &function_live_values);
     if (lifecycle) emit_proc_frame_reset(out, p);
     emit_body(out, pi + 1);
-    emit_proc_drain(out, lifecycle);
     emit_value_writeonly(out, 1, &function_live_values);
     emit_proc_mediator_references(out, p);
     emit_drain_result_check(out);
@@ -1792,9 +1784,6 @@ fn void emit_proc_host(Output* out, int pi) {
     emit_proc_frame_reset(out, p);
     String result = p.returns_value ? "&rza_host_result" : "rza_result";
     emit_proc_host_call(out, p, result);
-    if (!program_has_async()) {
-        out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
-    }
     emit_drain_result_check(out);
     emit_proc_frame_decay(out, p);
     if (p.returns_value) {
@@ -1866,11 +1855,6 @@ fn void emit_top_core(Output* out, String name) {
     emit_coded_fault(out, 2, "RZA_FAULT_FRAME", 0, "frame allocation", "field");
     out.append_string("    }\n");
     emit_body(out, 0);
-    if (g_lib_mode) {
-        out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
-    } else {
-        emit_async_drain(out);
-    }
     emit_value_writeonly(out, 1, &function_live_values);
     emit_drain_result_check(out);
     out.append_string("    return true;\n");
@@ -1884,6 +1868,16 @@ fn void emit_main(Output* out) {
     out.append_string("int main(void) {\n    static RzaContext ctx;\n");
     out.append_string("    rza_context_init(&ctx);\n");
     out.append_string("    (void)rez3asm_main(&ctx);\n");
+    if (program_has_async()) {
+        out.append_string("    if (ctx.g_result.code == RZA_OK && ctx.g_async.count != 0) {\n");
+        if (program_single_async()) {
+            out.append_string("        (void)rez3asm_async_drain_single(&ctx);\n");
+        } else {
+            out.append_string("        (void)rez_async_drain(&ctx.g_async);\n");
+        }
+        out.append_string("        if (ctx.g_result.code != RZA_OK) rez3asm_cancel_async(&ctx);\n");
+        out.append_string("    }\n");
+    }
     out.append_string("    return ctx.g_result.code == RZA_OK ? 0 : 1;\n}\n");
 }
 

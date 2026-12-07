@@ -136,6 +136,8 @@ static int check_ready_and_boot(ContextBox *box, Observer *observer) {
     CHECK(mediator_is_zero(rza_med_state_m(ctx)) && read_word(ctx, 0) == INT64_MIN);
     CHECK(rza_boot(ctx).code == RZA_OK && rza_test_context_epoch(ctx) == 2);
     CHECK(rza_test_context_out_generation(ctx) == 2);
+    awaited = rza_await(ctx);
+    CHECK(awaited.result.code == RZA_OK && awaited.completed == 1);
     CHECK(read_word(ctx, 0) == 1 && !mediator_is_zero(rza_med_state_m(ctx)));
     CHECK(!mediator_is_zero(rza_med_boot_out_m(ctx)));
     CHECK(mediator_is_zero(rza_med_latent_m(ctx)));
@@ -189,6 +191,8 @@ static int check_reset_and_isolation(ContextBox *first, Observer *first_observer
     initialize_box(second, second_observer);
     use_primary(second_observer);
     CHECK(rza_boot(b).code == RZA_OK);
+    RzaAwaitResult awaited = rza_await(b);
+    CHECK(awaited.result.code == RZA_OK && awaited.completed == 1);
     int64_t result = 0;
     CHECK(rza_write(b, 100, 200, &result).code == RZA_OK && result == 300);
     CHECK(read_word(a, 0) == 20 && read_word(b, 0) == 100);
@@ -210,7 +214,10 @@ static int check_reset_and_isolation(ContextBox *first, Observer *first_observer
     CHECK(rza_test_context_crc(a) == 1 && rza_test_context_queue_clear(a));
     CHECK(rza_deref_cell(a, stale) == NULL && read_word(b, 0) == 100);
     CHECK(mediator_is_zero(rza_med_state_m(a)));
-    CHECK(rza_boot(a).code == RZA_OK && read_word(a, 0) == 1);
+    CHECK(rza_boot(a).code == RZA_OK);
+    awaited = rza_await(a);
+    CHECK(awaited.result.code == RZA_OK && awaited.completed == 1);
+    CHECK(read_word(a, 0) == 1);
     CHECK(read_word(b, 0) == 100 && second_observer->primary_count == 0);
     CHECK(rza_test_context_out_generation(a) == out_generation + 1);
     CHECK(rza_deref_cell(a, stale) == NULL && guards_ok(first) && guards_ok(second));
@@ -249,7 +256,10 @@ static int check_failed_boot(ContextBox *box, Observer *observer) {
     CHECK(rza_test_context_generation(ctx) == generation);
     CHECK(rza_test_context_epoch(ctx) == 2 && observer->primary_count == 1);
     rza_test_context_set_generation(ctx, 1);
-    CHECK(rza_boot(ctx).code == RZA_OK && read_word(ctx, 0) == 1);
+    CHECK(rza_boot(ctx).code == RZA_OK);
+    awaited = rza_await(ctx);
+    CHECK(awaited.result.code == RZA_OK && awaited.completed == 1);
+    CHECK(read_word(ctx, 0) == 1);
     observer->saved = rza_med_state_m(ctx);
     return 0;
 }

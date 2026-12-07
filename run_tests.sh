@@ -533,6 +533,43 @@ append_value_test_hook() {
         '}' >>"$generated"
 }
 
+append_explicit_drain_test_hook() {
+    local generated=$1
+    printf '%s\n' '' \
+        'uint32_t rza_test_explicit_queue_count(RzaContext *ctx) {' \
+        '    return ctx->g_async.count;' \
+        '}' '' \
+        'uint32_t rza_test_explicit_activity(RzaContext *ctx) {' \
+        '    return ctx->g_activity;' \
+        '}' '' \
+        'bool rza_test_explicit_queue_clear(RzaContext *ctx) {' \
+        '    return ctx->g_async.count == 0 && ctx->g_async.head == 0 &&' \
+        '        !ctx->ac_pending_1 && !ctx->ac_pending_2 &&' \
+        '        !ctx->ac_pending_3 && !ctx->ac_pending_4 &&' \
+        '        !ctx->ac_pending_5 && !ctx->ac_pending_6 &&' \
+        '        !ctx->ac_pending_7 && !ctx->ac_pending_8 &&' \
+        '        !ctx->ac_pending_9 && !ctx->ac_pending_10 &&' \
+        '        !ctx->ac_pending_11 && !ctx->ac_pending_12;' \
+        '}' '' \
+        'static RzaResult rza_test_explicit_fifo_parent(void *opaque) {' \
+        '    RzaContext *ctx = (RzaContext *)opaque;' \
+        '    if (!rez_async_enqueue(&ctx->g_async, ac_run_12, ctx,' \
+        '            &ctx->ac_pending_12)) return (RzaResult){ RZA_ABORT, 0 };' \
+        '    return ac_run_9(ctx);' \
+        '}' '' \
+        'int rza_test_explicit_fifo(RzaContext *ctx) {' \
+        '    if (ctx->g_async.count != 3) return 1;' \
+        '    ctx->ac_state_12.meds[0] = rza_med_state_m(ctx);' \
+        '    ctx->c_P_thirdXfifo_three_out = rez_cell_z(ctx->f_field, 8);' \
+        '    if (ctx->c_P_thirdXfifo_three_out == NULL) return 2;' \
+        '    ctx->ac_out_gen_12++;' \
+        '    uint32_t head = ctx->g_async.head;' \
+        '    if (ctx->g_async.tasks[head].run != ac_run_9) return 3;' \
+        '    ctx->g_async.tasks[head].run = rza_test_explicit_fifo_parent;' \
+        '    return 0;' \
+        '}' >>"$generated"
+}
+
 make_value_cleanup_mutant() {
     local kind=$1 output=$2
     awk -v kind="$kind" '
@@ -583,11 +620,11 @@ run_cleanup_oracle_mutants() {
         fi
         rza_run "$base/value-$kind.exe" >"$base/value-$kind.out" 2>&1
         status=$?
-        if [ "$status" -ne 97 ]; then
-            bad async_cancel_mutation "value $kind was not rejected at line 97: $status"
+        if [ "$status" -ne 106 ]; then
+            bad async_cancel_mutation "value $kind was not rejected at line 106: $status"
             return 1
         fi
-        echo "RED value_stale_$kind (predicate line 97)"
+        echo "RED value_stale_$kind (predicate line 106)"
     done
 }
 
@@ -794,6 +831,29 @@ run_c3_unit() {
     ok c3_unit
 }
 
+run_explicit_drain_standalone() {
+    local base="$BUILD/lib_explicit_drain.standalone"
+    if ! $TR tests/fixtures/library/lib_explicit_drain.rza --emit-c -o "$base.c" ||
+            ! rza_cc "$base.c" -o "$base.exe" 2>"$base.ccerr"; then
+        bad lib_explicit_drain "standalone finalization build failed"
+        return 1
+    fi
+    if [ -s "$base.ccerr" ]; then
+        bad lib_explicit_drain "standalone compiler warnings"
+        return 1
+    fi
+    if ! rza_run "$base.exe" >"$base.out" 2>"$base.runerr"; then
+        bad lib_explicit_drain "standalone finalization failed"
+        return 1
+    fi
+    tr --delete '\r' <"$base.out" >"$base.out.lf"
+    if [ -s "$base.runerr" ] || ! compare_text \
+            tests/fixtures/library/lib_explicit_drain.expected "$base.out.lf" >/dev/null; then
+        bad lib_explicit_drain "standalone finalization output mismatch"
+        return 1
+    fi
+}
+
 # Library mode: emit a C/header pair, compile it and its matching harness as separate
 # translation units, run, and compare with adjacent $dir/$1.expected
 run_lib() {
@@ -815,6 +875,11 @@ run_lib() {
     fi
     if [ "$t" = lib_value ] && ! append_value_test_hook "$BUILD/$t.lib.c"; then
         bad "$t" "cannot append test-only queue predicate"
+        return
+    fi
+    if [ "$t" = lib_explicit_drain ] &&
+            ! append_explicit_drain_test_hook "$BUILD/$t.lib.c"; then
+        bad "$t" "cannot append explicit-drain test hooks"
         return
     fi
     if [ -f "$dir/$t.harness.c" ]; then
@@ -843,6 +908,9 @@ run_lib() {
     if ! compare_text "$dir/$t.expected" "$BUILD/$t.out.lf" >/dev/null 2>&1; then
         bad "$t" "stdout mismatch"
         compare_text "$dir/$t.expected" "$BUILD/$t.out.lf"
+        return
+    fi
+    if [ "$t" = lib_explicit_drain ] && ! run_explicit_drain_standalone; then
         return
     fi
     ok "$t"
@@ -1469,6 +1537,7 @@ run_lib lib_abort
 run_lib lib_raise
 run_lib lib_async
 run_lib lib_async_boot
+run_lib lib_explicit_drain
 run_lib lib_async_fault
 run_async_mutants
 run_corpus_compare_cases
@@ -1516,7 +1585,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=355
+EXPECTED_PASS=356
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1526,7 +1595,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=354; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=355; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

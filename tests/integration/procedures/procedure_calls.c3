@@ -207,10 +207,11 @@ const String ASYNC_STALE_SOURCE = "res state, field, 8\nmed state_m, state, fiel
     "proc produce(med source_m:ro):\n    acasc produce: source_m -> produced\n"
     "        load value, [source_m + 0]\n    endc\n    ret\n"
     "proc observe(med saved_m:ro, med root_m:ro):\n    view saved_view_m, saved_m, 0, 8\n"
-    "    call produce(root_m)\n    probe saved_m\n    probe saved_view_m\n    ret\n"
+    "    call produce(root_m)\n    await nested_pending\n"
+    "    probe saved_m\n    probe saved_view_m\n    ret\n"
     "mov seven, 7\nstore [state_m + 0], seven\ncall produce(state_m)\n"
-    "med produced_m, produced, field\ncall observe(produced_m, state_m)\n"
-    "probe produced_m\nret\n";
+    "med produced_m, produced, field\nawait initial_pending\n"
+    "call observe(produced_m, state_m)\nprobe produced_m\nret\n";
 const String ASYNC_NON_FIELD_SOURCE = "cav temporary, field\n"
     "res local, temporary, 8\nmed local_m, local, temporary\n"
     "proc leaf(med input_m:ro):\n    acasc capture: input_m -> capture_out\n"
@@ -382,13 +383,13 @@ fn int? check_nested_and_zero() {
 }
 
 fn int? check_value_async_abort() {
-    return check_source("value-async-abort.rza", ASYNC_ABORT_SOURCE, 0, "1\n42\n0",
+    return check_source("value-async-abort.rza", ASYNC_ABORT_SOURCE, 0, "42\n1\n1",
         "ABORT line 10: cascade blocked: dead mediator out_m");
 }
 
 fn int? check_value_discard() {
     return check_valid_source("value-discard.rza", VALUE_EPILOGUE_SOURCE,
-        "40\n42\n40\nALIVE\nALIVE");
+        "42\nDEAD\nDEAD\n40\n40");
 }
 
 fn int? check_crc_value_runtime() {
@@ -571,32 +572,31 @@ fn int? check_frame_free_host_artifact(String library) {
         !host.contains(direct);
     bool staged_ok = expect(stages, "frame-free host must stage the internal result");
     int call = value_artifact_offset(host, staged);
-    int drain = value_artifact_offset(host, "if (ctx->g_async.count != 0)");
     int check = value_artifact_offset(host, "if (ctx->g_result.code != RZA_OK) goto rza_fault;");
     int decay = value_artifact_offset(host, "rez_decay(&ctx->g_runtime, &ctx->f_P_add);");
     int publish = value_artifact_offset(host, "*rza_result = rza_host_result;");
-    bool ordered = call >= 0 && call < drain && drain < check && check < decay &&
-        decay < publish;
+    bool ordered = call >= 0 && call < check && check < decay && decay < publish &&
+        !host.contains("rez_async_drain") && !host.contains("async_drain_single");
     int fault_label = value_artifact_offset(host, "rza_fault:\n");
     bool no_fault_publish = fault_label >= 0 &&
         !host[(sz)fault_label..].contains("*rza_result =");
     bool ordered_ok = expect(ordered && no_fault_publish,
-        "frame-free host publishes after cleanup and never on its fault path");
+        "frame-free host publishes after cleanup without draining or publishing on fault");
     return staged_ok && ordered_ok ? 0 : 1;
 }
 
 fn int? check_shared_epilogue(String body, String name, bool value) {
-    int drain = value_artifact_offset(body, "if (ctx->g_async.count != 0)");
     String decay_text = string::tformat("rez_decay(&ctx->g_runtime, &ctx->f_P_%s);", name);
     int decay = value_artifact_offset(body, decay_text);
-    bool ordered = drain >= 0 && drain < decay;
+    bool ordered = decay >= 0 && !body.contains("ctx->g_async.count") &&
+        !body.contains("rez_async_drain") && !body.contains("async_drain_single");
     if (value) {
         String snapshot = string::tformat("ret_P_%s = v2;", name);
         String publication = string::tformat(
             "if (rza_result != NULL) *rza_result = ret_P_%s;", name);
         int saved = value_artifact_offset(body, snapshot);
         int publish = value_artifact_offset(body, publication);
-        ordered = ordered && saved >= 0 && saved < drain && decay < publish;
+        ordered = ordered && saved >= 0 && saved < decay && decay < publish;
     }
     int fault_label = value_artifact_offset(body, "rza_fault:\n");
     bool fault_safe = fault_label >= 0 && !body[(sz)fault_label..].contains("*rza_result =") &&
@@ -604,7 +604,7 @@ fn int? check_shared_epilogue(String body, String name, bool value) {
     bool one_epilogue = text_count(body, "return true;") == 1 &&
         text_count(body, "rza_fault:\n") == 1 && !body.contains("RezAsyncQueue ");
     if (!expect(ordered && fault_safe && one_epilogue,
-            "shared value/void snapshot drain cleanup publication epilogue")) return 1;
+            "shared value/void snapshot cleanup publication epilogue never drains")) return 1;
     return 0;
 }
 

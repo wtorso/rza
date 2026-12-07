@@ -12,7 +12,7 @@ proc worker:
     ret
 call worker
 load _mr0_1, [x_m + 0]
-print _mr0_1; 1: procedure ret already drained the queue
+print _mr0_1; 0: procedure ret leaves the queue pending
 await _mr1
-print _mr1; 0: queue is empty after drain
+print _mr1; 1: explicit await drains the queue
 ret

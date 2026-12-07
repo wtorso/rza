@@ -558,33 +558,46 @@ fn int? check_async_drain_artifact() {
     String wrapper = artifact_function(library, "RzaResult rza_work(RzaContext *ctx) {");
     String driver = artifact_function(library, "static bool p_workload(RzaContext *ctx) {");
     String boot = artifact_function(library, "static bool rez3asm_boot(RzaContext *ctx) {");
-    if (!expect(!core.contains("ctx->g_async.count") &&
-            wrapper.contains("    (void)p_work(ctx);\n    if (ctx->g_async.count != 0)") &&
-            wrapper.contains("rez_async_drain(&ctx->g_async);") && wrapper.contains("rez_decay") &&
-            driver.contains("ctx->g_async.count") && boot.contains("ctx->g_async.count"),
-            "library cores omit internal checks; wrappers retain them")) return 1;
+    bool no_implicit = !core.contains("rez_async_drain") &&
+        !wrapper.contains("rez_async_drain") && !driver.contains("rez_async_drain") &&
+        !boot.contains("rez_async_drain") && !core.contains("ctx->g_async.count") &&
+        !wrapper.contains("ctx->g_async.count") && !driver.contains("ctx->g_async.count") &&
+        !boot.contains("ctx->g_async.count") && wrapper.contains("rez_decay");
+    if (!expect(no_implicit, "library boot, exports, calls, and returns never drain")) return 1;
     String asynchronous = emit_artifact("tests/fixtures/async/async_fifo.rza",
         temp_path("async-drain.c"))!;
-    if (!expect(asynchronous.contains("if (ctx->g_async.count != 0) (void)rez_async_drain") &&
-            !asynchronous.contains("\n    (void)rez_async_drain(&ctx->g_async);"),
-            "async programs retain the conditional drain call")) return 1;
+    String main = artifact_function(asynchronous, "int main(void) {");
+    int returned = value_artifact_offset(main, "(void)rez3asm_main(&ctx);");
+    int finalized = value_artifact_offset(main, "rez_async_drain(&ctx.g_async);");
+    bool finalization = returned >= 0 && returned < finalized &&
+        main.contains("ctx.g_result.code == RZA_OK && ctx.g_async.count != 0");
+    if (!expect(finalization,
+            "standalone finalization drains only after successful top-level return")) return 1;
     String async_proc = emit_artifact("tests/fixtures/async/async_framefree_drain.rza",
         temp_path("async-proc-drain.c"))!;
     String async_core = artifact_function(async_proc,
         "static bool p_framefree(RzaContext *ctx) {");
     String async_main = artifact_function(async_proc,
         "static bool rez3asm_main(RzaContext *ctx) {");
-    bool drains = async_core.contains("ctx->g_async.count") &&
-        async_main.contains("ctx->g_async.count");
-    if (!expect(drains, "async programs retain drains in procedures and at top level")) return 1;
+    bool no_return_drain = !async_core.contains("g_async.count") &&
+        !async_main.contains("g_async.count") && !async_core.contains("rez_async_drain") &&
+        !async_main.contains("rez_async_drain");
+    if (!expect(no_return_drain, "procedure and top-level return paths do not drain")) return 1;
     String single = emit_lib_artifact("bench/async_single.rza",
         temp_path("async-single-drain.c"))!;
     String direct = artifact_function(single,
         "rez3asm_async_drain_single(RzaContext *ctx) {");
+    String work = artifact_function(single, "static bool p_work(RzaContext *ctx) {");
+    bool await_transition = work.contains(
+            "bool rza_resume_20 = ctx->g_activity == RZA_CONTEXT_EXECUTING;") &&
+        work.contains("if (rza_resume_20) ctx->g_activity = RZA_CONTEXT_DRAINING;") &&
+        work.contains("if (rza_resume_20) ctx->g_activity = RZA_CONTEXT_EXECUTING;") &&
+        !work.contains("ctx->g_async.count");
     if (!expect(direct.contains("status = ac_run_1(task.context);") &&
             !direct.contains("status = task.run(task.context);") &&
-            single.contains("RzaAwaitResult drained = rez3asm_async_drain_single(ctx);"),
-            "one async callback uses a direct specialized drain")) return 1;
+            single.contains("RzaAwaitResult drained = rez3asm_async_drain_single(ctx);") &&
+            await_transition,
+            "explicit await uses the direct drain and restores executing activity")) return 1;
     String queue = emit_lib_artifact("bench/async_queue.rza",
         temp_path("async-queue-drain.c"))!;
     if (!expect(!queue.contains("rez3asm_async_drain_single") &&
@@ -676,6 +689,7 @@ fn int? check_value_library_artifact() {
     bool staged = add.contains("int64_t rza_host_result;") &&
         add.contains("(void)p_add(ctx, v0, v1, &rza_host_result);");
     bool add_safe = decay >= 0 && decay < publish && fault_label >= 0 &&
+        !add.contains("rez_async_drain") && !add.contains("async_drain_single") &&
         !add[(sz)fault_label..].contains("*rza_result =");
     if (!expect(staged && add_safe,
             "value host stages and publishes only after cleanup")) return 1;

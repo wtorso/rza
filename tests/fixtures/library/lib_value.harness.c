@@ -91,20 +91,27 @@ static int check_drain_fault(RzaContext *ctx) {
     CHECK(write_word(ctx, 16, -19) == 0);
     int64_t drain_result = -505;
     RzaResult status = rza_fail(ctx, 1, &drain_result);
-    CHECK(status.code == RZA_FAULT_ARITHMETIC_OVERFLOW && status.line == 15);
-    CHECK(drain_result == -505 && read_word(ctx, 0) == 1);
+    CHECK(status.code == RZA_OK && drain_result == 42);
+    CHECK(read_word(ctx, 0) == 1 && read_word(ctx, 8) == -18);
+    CHECK(read_word(ctx, 16) == -19 && !rza_test_value_queue_clear(ctx));
+    CHECK(!rza_frame_fail(ctx)->alive);
+    CHECK(rza_deref_cell(ctx, rza_med_completed_out_m(ctx)) == NULL);
+    CHECK(rza_deref_cell(ctx, rza_med_failing_out_m(ctx)) == NULL);
+    CHECK(rza_deref_cell(ctx, rza_med_cancelled_out_m(ctx)) == NULL);
+    RzaAwaitResult awaited = rza_await(ctx);
+    CHECK(awaited.completed == 1 && awaited.result.line == 15);
+    CHECK(awaited.result.code == RZA_FAULT_ARITHMETIC_OVERFLOW);
+    CHECK(drain_result == 42 && read_word(ctx, 0) == 1);
     CHECK(read_word(ctx, 8) == 11 && read_word(ctx, 16) == -19);
     CHECK(rza_test_value_queue_clear(ctx) && !rza_frame_fail(ctx)->alive);
     CHECK(rza_deref_cell(ctx, rza_med_completed_out_m(ctx)) != NULL);
     CHECK(rza_deref_cell(ctx, rza_med_failing_out_m(ctx)) == NULL);
     CHECK(rza_deref_cell(ctx, rza_med_cancelled_out_m(ctx)) == NULL);
     CHECK(callback_count == 2 && callback_unchanged == 2);
-    CHECK(callback_fault == status.code && callback_line == status.line);
+    CHECK(callback_fault == awaited.result.code && callback_line == awaited.result.line);
     CHECK(callback_reentry == RZA_FAULT_ENTRY_STATE);
-    RzaAwaitResult awaited = rza_await(ctx);
-    CHECK(awaited.completed == 0 && awaited.result.code == RZA_OK);
-    printf("drain %u %u %lld 1 11 -19 0 0\n", status.code, status.line,
-        (long long)drain_result);
+    printf("drain %u %u %lld 1 11 -19 0 0\n", awaited.result.code,
+        awaited.result.line, (long long)drain_result);
     int64_t retry_result = -707;
     status = rza_add(ctx, 40, 2, &retry_result);
     CHECK(status.code == RZA_OK && retry_result == 42);

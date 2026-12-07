@@ -204,7 +204,8 @@ fn int? proc_contracts_cascades() {
             "    acasc work: input_m,result_m -> out\n"
             "        load value, [input_m + 0]\n    store [result_m + 0], value\n"
             "    endc\n    ret\nmov value, 42\nstore [input_m + 0], value\n"
-            "call async\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
+            "call async\nawait completed\n"
+            "load result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_invalid_case("cascade-unlisted.rza",
             "proc bad(input_m: ro):\n    casc work: result_m -> output[field]\n"
             "    endc\n    ret\nret\n",
