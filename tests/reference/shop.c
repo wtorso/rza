@@ -17,6 +17,7 @@ typedef struct {
     bool expanded;
 } UiState;
 
+static RezContext runtime = { .next_generation = 1, .crc32c_hw = -1 };
 static RezCavity field_cavity;
 static RezCavity session_cavity;
 static RezCavity cart_cavity;
@@ -46,7 +47,7 @@ static int cart_load(RezCellMed cart_med, RezCavity *screen) {
 
 static void cart_enter(RezCavity *parent) {
     assert(parent != NULL);
-    cart_instance.base = rez_cav_enter(&cart_cavity, parent, cart_arena, 4096);
+    cart_instance.base = rez_cav_enter(&runtime, &cart_cavity, parent, cart_arena, 4096);
     assert(cart_instance.base != NULL);
     cart_instance.cart = rez_cell_z(cart_instance.base, sizeof(Cart));
     assert(cart_instance.cart != NULL);
@@ -56,7 +57,7 @@ static void run_screen(RezCavity *session, RezCellMed cart_med) {
     RezCavity *screen;
     UiState *ui;
     assert(session != NULL);
-    screen = rez_cav_enter(&screen_cavity, session, screen_arena, 4096);
+    screen = rez_cav_enter(&runtime, &screen_cavity, session, screen_arena, 4096);
     assert(screen != NULL);
     ui = rez_cell_z(screen, sizeof(UiState));
     assert(ui != NULL);
@@ -68,13 +69,13 @@ static void run_screen(RezCavity *session, RezCellMed cart_med) {
     if (cart_load(cart_med, screen) != 0) {
         printf("screen: cascade aborted (dead mediator)\n");
     }
-    rez_decay(screen);
+    rez_decay(&runtime, screen);
 }
 
 int main(void) {
     RezCellMed cart_med;
-    assert(rez_cav_enter(&field_cavity, NULL, field_arena, 65536) != NULL);
-    assert(rez_cav_enter(
+    assert(rez_cav_enter(&runtime, &field_cavity, NULL, field_arena, 65536) != NULL);
+    assert(rez_cav_enter(&runtime,
         &session_cavity,
         &field_cavity,
         session_arena,
@@ -92,8 +93,8 @@ int main(void) {
         "after back: mediator %s\n",
         rez_deref_cell(cart_med) != NULL ? "ALIVE (cart survived screen)" : "DEAD"
     );
-    rez_decay(cart_instance.base);
-    rez_decay(&session_cavity);
+    rez_decay(&runtime, cart_instance.base);
+    rez_decay(&runtime, &session_cavity);
     if (rez_deref_cell(cart_med) != NULL) {
         printf("unexpected: alive after decay\n");
     } else {

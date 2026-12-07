@@ -32,5 +32,6 @@ uint64_t workload_step(void) {
 }
 
 uint32_t workload_backend(void) {
-    return rez_crc32c_hardware() ? 1U : 0U;
+    static RezContext runtime = { .next_generation = 1, .crc32c_hw = -1 };
+    return rez_crc32c_hardware(&runtime) ? 1U : 0U;
 }

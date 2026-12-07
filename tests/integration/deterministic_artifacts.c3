@@ -169,25 +169,31 @@ fn int? check_crc_variant(String body, String name, bool hardware) {
     bool success = name == "crc_value";
     String left = success ? "v0" : "v4";
     String right = success ? "v1" : "v5";
-    String suffix = hardware ? "_x86" : "";
-    String helper = string::tformat("rez_crc32c_u64%s(%s, %s)", suffix, left, right);
+    String helper = hardware ? string::tformat("rez_crc32c_u64_x86(%s, %s)", left, right) :
+        string::tformat("rez_crc32c_u64(&g_runtime, %s, %s)", left, right);
     bool numeric = body.contains(helper) && (hardware || !body.contains("rez_crc32c_u64_x86"));
     String declaration = string::tformat("int64_t ret_P_%s;", name);
     String returned = success ? "v3" : "v6";
     String snapshot = string::tformat("ret_P_%s = %s;", name, returned);
     String publication = string::tformat(
         "if (rza_result != NULL) *rza_result = ret_P_%s;", name);
-    String reset = string::tformat("rez_frame_reset(&f_P_%s", name);
-    String decay = string::tformat("rez_decay(&f_P_%s);", name);
+    String reset = string::tformat("rez_frame_reset(&g_runtime, &f_P_%s", name);
+    String decay = string::tformat("rez_decay(&g_runtime, &f_P_%s);", name);
     bool one_epilogue = text_count(body, declaration) == 1 &&
         text_count(body, snapshot) == 1 && text_count(body, publication) == 1 &&
         text_count(body, "return true;") == 1 && text_count(body, "rza_fault:\n") == 1 &&
         text_count(body, "if (g_result.code != RZA_OK) goto rza_fault;") == 1 &&
-        text_count(body, reset) == 1 && text_count(body, decay) == 2;
+        text_count(body, reset) == 1 && text_count(body, decay) == 2 &&
+        text_count(body, "RZA_FAULT_FRAME") == 1;
+    int success_decay = value_artifact_offset(body, decay);
+    int publish = value_artifact_offset(body, publication);
     int fault_label = value_artifact_offset(body, "rza_fault:\n");
-    bool fault_safe = fault_label >= 0 && !body[(sz)fault_label..].contains("*rza_result =");
-    if (!expect(body.len > 0 && numeric && one_epilogue && fault_safe,
-            "CRC value variant locals, numeric dispatch, and epilogue")) return 1;
+    bool fault_safe = fault_label >= 0 && body[(sz)fault_label..].contains(decay) &&
+        !body[(sz)fault_label..].contains("*rza_result =") &&
+        !body[(sz)fault_label..].contains("RZA_FAULT_FRAME");
+    bool cleanup_safe = success_decay >= 0 && success_decay < publish && fault_safe;
+    if (!expect(body.len > 0 && numeric && one_epilogue && cleanup_safe,
+            "CRC context calls and non-failing success/fault cleanup")) return 1;
     return 0;
 }
 
@@ -210,7 +216,57 @@ fn int? check_crc_value_artifact() {
     String dispatch = artifact_function(generated, header);
     bool forwards = dispatch.contains("p_crc_value_crc0_sse42(v0, v1, rza_result)") &&
         dispatch.contains("return p_crc_value_crc0_portable(v0, v1, rza_result);");
-    if (!expect(forwards, "CRC value dispatcher forwards optional result unchanged")) return 1;
+    bool context = generated.contains(
+            "static RezContext g_runtime = { .next_generation = 1, .crc32c_hw = -1 };") &&
+        generated.contains("rez_crc32c_hardware(&g_runtime)");
+    if (!expect(forwards && context,
+            "CRC dispatcher and generated runtime context")) return 1;
+    return 0;
+}
+
+fn int? check_cleanup_exhaustion_artifact() {
+    String source = temp_path("cleanup-exhaustion.rza");
+    write_file(source, "proc succeed:\n    cav success_scratch, succeed\n"
+        "    mov result, 42\n    ret result\n"
+        "proc fail:\n    cav fault_scratch, fail\n"
+        "    mov maximum, 9223372036854775807\n    cadd overflow, maximum, 1\n    ret\nret\n")!;
+    String library = emit_lib_artifact(source, temp_path("cleanup-exhaustion.c"))!;
+    bool success_changed;
+    library = float_artifact_replace(library, "    ret_P_succeed = v0;\n",
+        "    g_runtime.next_generation = UINT32_MAX;\n    ret_P_succeed = v0;\n",
+        &success_changed);
+    bool fault_changed;
+    library = float_artifact_replace(library, "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n",
+        "    g_runtime.next_generation = UINT32_MAX;\n"
+        "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n", &fault_changed);
+    if (!expect(success_changed && fault_changed, "cleanup exhaustion mutation anchors")) return 1;
+    DString driver = dstring::temp(library);
+    driver.append_string("\nint main(void) {\n"
+        "    if (rza_boot().code != RZA_OK) return 1;\n"
+        "    int64_t result = 0;\n"
+        "    RzaResult status = rza_succeed(&result);\n"
+        "    if (status.code != RZA_OK || result != 42) return 2;\n"
+        "    if (g_runtime.next_generation != UINT32_MAX) return 3;\n"
+        "    g_runtime.next_generation = 3;\n"
+        "    status = rza_fail();\n"
+        "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW) return 4;\n"
+        "    if (g_runtime.next_generation != UINT32_MAX) return 5;\n"
+        "    return 0;\n}\n");
+    String driver_path = temp_path("cleanup-exhaustion-driver.c");
+    String executable = temp_path("cleanup-exhaustion-driver.exe");
+    write_file(driver_path, driver.str_view())!;
+    ProcessResult compiled = compile_c(driver_path, executable)!;
+    if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
+            "cleanup exhaustion driver compilation")) {
+        print_result(compiled);
+        return 1;
+    }
+    ProcessResult runtime = run_simple({ executable })!;
+    if (!expect(runtime.status == 0 && runtime.stdout_text.len == 0 &&
+            runtime.stderr_text.len == 0, "implicit cleanup preserves result and fault")) {
+        print_result(runtime);
+        return 1;
+    }
     return 0;
 }
 
@@ -302,8 +358,8 @@ fn int? check_frame_free_artifact() {
     String hello = emit_lib_artifact("tests/fixtures/library/lib_hello.rza",
         temp_path("frame-free-hello.c"))!;
     if (!expect(hello.contains("static bool p_greet(void) {") &&
-            text_count(hello, "rez_frame_reset(&f_P_greet") == 1 &&
-            text_count(hello, "rez_decay(&f_P_greet") == 2,
+            text_count(hello, "rez_frame_reset(&g_runtime, &f_P_greet") == 1 &&
+            text_count(hello, "rez_decay(&g_runtime, &f_P_greet);") == 2,
             "frame-free host cleans its frame on success and fault")) return 1;
     if (!expect(hello.contains("{ return rez_deref_cell(mediator); }") &&
             !hello.contains("{ return rez_deref_cell_inline(mediator); }"),
@@ -317,7 +373,7 @@ fn int? check_frame_free_artifact() {
         temp_path("frame-owning-raise.c"))!;
     if (!expect(raised.contains("static bool p_setup(void) {") &&
             raised.contains("RzaResult rza_setup(void) {") &&
-            text_count(raised, "rez_frame_reset(&f_P_setup") == 1,
+            text_count(raised, "rez_frame_reset(&g_runtime, &f_P_setup") == 1,
             "frame-owning procedure keeps core and host wrappers separate")) return 1;
     String[] sources = {
         "tests/fixtures/cascades/cascade.rza", "bench/table.rza", "bench/parser.rza"
@@ -343,7 +399,7 @@ fn int? check_value_library_artifact() {
         temp_path("value-library.c"))!;
     String add = artifact_function(library,
         "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result) {");
-    int decay = value_artifact_offset(add, "rez_decay(&f_P_add);");
+    int decay = value_artifact_offset(add, "rez_decay(&g_runtime, &f_P_add);");
     int publish = value_artifact_offset(add, "*rza_result = rza_host_result;");
     int fault_label = value_artifact_offset(add, "rza_fault:\n");
     bool staged = add.contains("int64_t rza_host_result;") &&
@@ -380,6 +436,7 @@ fn int? artifacts_run() {
     reset_temp_dir()!;
     if (check_repeat_and_change()! != 0) return 1;
     if (check_paths_and_indexed()! != 0) return 1;
+    if (check_cleanup_exhaustion_artifact()! != 0) return 1;
     if (check_crc_dispatch_artifact()! != 0) return 1;
     if (check_prefix_hoist_artifact()! != 0) return 1;
     if (check_async_drain_artifact()! != 0) return 1;

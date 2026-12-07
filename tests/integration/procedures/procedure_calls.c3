@@ -43,10 +43,10 @@ const String CRC_VALUE_HOST = "\nstatic int exercise_crc_value(void) {\n"
     "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW || status.line != 8) return 5;\n"
     "    return 0;\n}\n\nint main(void) {\n"
     "    if (rza_boot().code != RZA_OK) return 10;\n"
-    "    bool hardware = rez_crc32c_hardware();\n"
-    "#if REZ_CRC32C_X86\n    rez_crc32c_hw = 0;\n#endif\n"
+    "    bool hardware = rez_crc32c_hardware(&g_runtime);\n"
+    "#if REZ_CRC32C_X86\n    g_runtime.crc32c_hw = 0;\n#endif\n"
     "    int status = exercise_crc_value();\n    if (status != 0) return 20 + status;\n"
-    "#if REZ_CRC32C_X86\n    if (hardware) {\n        rez_crc32c_hw = 1;\n"
+    "#if REZ_CRC32C_X86\n    if (hardware) {\n        g_runtime.crc32c_hw = 1;\n"
     "        status = exercise_crc_value();\n"
     "        if (status != 0) return 40 + status;\n    }\n#endif\n"
     "    printf(\"CRC32C_VALUE_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
@@ -83,11 +83,11 @@ const String CRC_ABI_HOST = "static_assert(sizeof(RezCellMed) == 56);\n"
     "            NULL)) return 3;\n"
     "    return 0;\n}\n\nint main(void) {\n"
     "    if (!rez3asm_main()) return 10;\n"
-    "    bool hardware = rez_crc32c_hardware();\n"
-    "#if REZ_CRC32C_X86\n    rez_crc32c_hw = 0;\n#endif\n"
+    "    bool hardware = rez_crc32c_hardware(&g_runtime);\n"
+    "#if REZ_CRC32C_X86\n    g_runtime.crc32c_hw = 0;\n#endif\n"
     "    int status = exercise_crc_abi();\n"
     "    if (status != 0) return 20 + status;\n"
-    "#if REZ_CRC32C_X86\n    if (hardware) {\n        rez_crc32c_hw = 1;\n"
+    "#if REZ_CRC32C_X86\n    if (hardware) {\n        g_runtime.crc32c_hw = 1;\n"
     "        status = exercise_crc_abi();\n"
     "        if (status != 0) return 40 + status;\n    }\n#endif\n"
     "    printf(\"MEDIATOR_ABI_CRC_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
@@ -561,7 +561,7 @@ fn int? check_frame_free_host_artifact(String library) {
     int call = value_artifact_offset(host, staged);
     int drain = value_artifact_offset(host, "if (g_async.count != 0)");
     int check = value_artifact_offset(host, "if (g_result.code != RZA_OK) goto rza_fault;");
-    int decay = value_artifact_offset(host, "rez_decay(&f_P_add);");
+    int decay = value_artifact_offset(host, "rez_decay(&g_runtime, &f_P_add);");
     int publish = value_artifact_offset(host, "*rza_result = rza_host_result;");
     bool ordered = call >= 0 && call < drain && drain < check && check < decay &&
         decay < publish;
@@ -575,7 +575,7 @@ fn int? check_frame_free_host_artifact(String library) {
 
 fn int? check_shared_epilogue(String body, String name, bool value) {
     int drain = value_artifact_offset(body, "if (g_async.count != 0)");
-    String decay_text = string::tformat("rez_decay(&f_P_%s);", name);
+    String decay_text = string::tformat("rez_decay(&g_runtime, &f_P_%s);", name);
     int decay = value_artifact_offset(body, decay_text);
     bool ordered = drain >= 0 && drain < decay;
     if (value) {
@@ -848,7 +848,7 @@ fn int? check_ordered_abi_source(String name, String source, bool frame_free) {
     String discarded = string::tformat(
         "if (!p_%s(m_raw_m, v3, m_raw_m, v4, m_raw_m, NULL)) goto rza_fault;", name);
     bool lifecycle = frame_free ? !body.contains("rez_frame_reset") :
-        body.contains(string::tformat("rez_frame_reset(&f_P_%s", name));
+        body.contains(string::tformat("rez_frame_reset(&g_runtime, &f_P_%s", name));
     bool valid = body.len > 0 && lifecycle && core.contains(bound) &&
         core.contains(discarded) && !core.contains("RzaResult rza_") &&
         !core.contains("&m_raw_m") && !core.contains("static RezCellMed m_P");
@@ -864,7 +864,7 @@ fn int? check_crc_abi_artifact(String core) {
     String dispatch = artifact_function(core, abi_shape_header("p_crc_shape", "crc_shape"));
     String args = "m_Pcrc_shape_0, v0, m_Pcrc_shape_2, v1, m_Pcrc_shape_4, rza_result";
     bool variants = portable.len > 0 && hardware.len > 0 && dispatch.len > 0 &&
-        portable.contains("rez_crc32c_u64(v0, v1)") &&
+        portable.contains("rez_crc32c_u64(&g_runtime, v0, v1)") &&
         !portable.contains("rez_crc32c_u64_x86") &&
         hardware.contains("rez_crc32c_u64_x86(v0, v1)");
     bool hardware_forward = dispatch.contains(

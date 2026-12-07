@@ -192,7 +192,7 @@ fn void emit_decay_subtree(Output* out, int ind, int f) {
         assert(frames[cur].decay_id == decay_id);
         if (!frames[cur].is_field && !frames[cur].is_procframe) {
             pad(out, ind);
-            out.appendf("if (%s) rez_decay(%s);\n",
+            out.appendf("if (%s) rez_decay(&g_runtime, %s);\n",
                         frames[cur].cname, frames[cur].cname);
         }
         cur = subtree_next(f, cur);
@@ -877,6 +877,9 @@ fn void emit_alu3(Output* out, int ind, Instr* ins) {
     if (direct) {
         out.appendf("%s = %s %s %s;\n",
             value_cname(ins.a), value_cname(ins.b), name, rhs.str_view());
+    } else if (ins.alu_op == AluOp.CRC32C && !emit_crc_direct) {
+        out.appendf("%s = %s(&g_runtime, %s, %s);\n",
+            value_cname(ins.a), name, value_cname(ins.b), rhs.str_view());
     } else {
         out.appendf("%s = %s(%s, %s);\n",
             value_cname(ins.a), name, value_cname(ins.b), rhs.str_view());
@@ -958,7 +961,7 @@ fn void emit_own(Output* out, int ind, Instr* ins) {
     switch (ins.op) {
         case Op.CAV:
             pad(out, ind);
-            out.appendf("%s = rez_cav_enter(\n", frames[ins.x].cname);
+            out.appendf("%s = rez_cav_enter(&g_runtime,\n", frames[ins.x].cname);
             pad(out, ind + 1);
             out.appendf("%s, %s, A_%s, %d\n",
                         frames[ins.x].cname, fexpr(ins.y),
@@ -1004,7 +1007,7 @@ fn void emit_own(Output* out, int ind, Instr* ins) {
         case Op.DECAY:
             emit_decay_subtree(out, ind, ins.x);
             pad(out, ind);
-            out.appendf("if (%s) rez_decay(%s);\n", fexpr(ins.x), fexpr(ins.x));
+            out.appendf("if (%s) rez_decay(&g_runtime, %s);\n", fexpr(ins.x), fexpr(ins.x));
         case Op.PROBE:
             pad(out, ind);
             out.appendf("printf(\"%%s\\n\", rez_deref_cell(%s) ? "
@@ -1688,7 +1691,7 @@ fn void emit_proc_entry(Output* out, Proc* p) {
 }
 
 fn void emit_proc_frame_reset(Output* out, Proc* p) {
-    out.appendf("    if (!rez_frame_reset(&%s, f_field, A_%s, %d)) {\n",
+    out.appendf("    if (!rez_frame_reset(&g_runtime, &%s, f_field, A_%s, %d)) {\n",
                 frames[p.frame].cname, frames[p.frame].cname, frames[p.frame].cap);
     emit_coded_fault(out, 2, "RZA_FAULT_FRAME", p.line, "frame allocation", p.name);
     out.append_string("    }\n");
@@ -1696,7 +1699,7 @@ fn void emit_proc_frame_reset(Output* out, Proc* p) {
 
 fn void emit_proc_frame_decay(Output* out, Proc* p) {
     emit_decay_subtree(out, 1, p.frame);
-    out.appendf("    rez_decay(&%s);\n", frames[p.frame].cname);
+    out.appendf("    rez_decay(&g_runtime, &%s);\n", frames[p.frame].cname);
 }
 
 fn void emit_cancel_on_fault(Output* out, int ind) {
@@ -1820,7 +1823,7 @@ fn void emit_proc(Output* out, int pi) {
     out.append_string("#endif\n");
     emit_proc_entry(out, p);
     out.append_string("#if REZ_CRC32C_X86\n");
-    out.appendf("    if (rez_crc32c_hardware()) return %s(", hardware);
+    out.appendf("    if (rez_crc32c_hardware(&g_runtime)) return %s(", hardware);
     emit_proc_forward_arguments(out, p, "rza_result");
     out.append_string(");\n#endif\n");
     out.appendf("    return %s(", portable);
@@ -1835,7 +1838,7 @@ fn void emit_top_core(Output* out, String name) {
     assert(frames[0].is_field);
     assert(frames[0].cap >= 64 && frames[0].cap <= ARENA_FRAME_MAX);
     emit_value_decls(out, 1, &function_live_values);
-    out.appendf("    if (!rez_frame_reset(f_field, NULL, A_field, %d)) {\n",
+    out.appendf("    if (!rez_frame_reset(&g_runtime, f_field, NULL, A_field, %d)) {\n",
                 frames[0].cap);
     emit_coded_fault(out, 2, "RZA_FAULT_FRAME", 0, "frame allocation", "field");
     out.append_string("    }\n");
@@ -1960,6 +1963,8 @@ fn void emit_global_med_and_view_storage(Output* out) {
 }
 
 fn void emit_static_storage(Output* out) {
+    out.append_string(
+        "static RezContext g_runtime = { .next_generation = 1, .crc32c_hw = -1 };\n");
     out.append_string("static RezCavity S_field;\n");
     out.append_string("static RezCavity *f_field = &S_field;\n");
     out.appendf("_Alignas(REZ_ALIGNMENT) static char A_field[%d];\n", frames[0].cap);

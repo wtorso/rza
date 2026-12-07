@@ -26,18 +26,21 @@ typedef struct RezCavity {
     RezArena arena;
 } RezCavity;
 
-static uint32_t rez_g_gen = 1;
+typedef struct {
+    uint32_t next_generation;
+    int32_t crc32c_hw;
+} RezContext;
 
 static_assert(REZ_ALIGNMENT == 16);
 static_assert(sizeof(uint32_t) == 4);
 static_assert(sizeof(uint64_t) == 8);
 
-[[maybe_unused]] static void rez_decay(RezCavity *cavity) {
+[[maybe_unused]] static void rez_decay(RezContext *runtime, RezCavity *cavity) {
     if (cavity == NULL) return;
+    assert(runtime != NULL);
     assert(cavity->arena.used <= cavity->arena.cap);
     cavity->alive = false;
-    cavity->generation = rez_g_gen;
-    if (rez_g_gen != 0) rez_g_gen++;
+    cavity->generation = runtime->next_generation;
     cavity->arena.base = NULL;
     cavity->arena.used = 0;
     cavity->arena.cap = 0;
@@ -46,29 +49,34 @@ static_assert(sizeof(uint64_t) == 8);
 }
 
 [[maybe_unused]] static bool rez_frame_reset(
+    RezContext *runtime,
     RezCavity *cavity,
     RezCavity *parent,
     char *base,
     uint64_t cap
 ) {
+    if (runtime == NULL) return false;
     if (cavity == NULL) return false;
     if (base == NULL) return false;
     if ((uintptr_t)base % REZ_ALIGNMENT != 0) return false;
     if (cap == 0) return false;
-    if (rez_g_gen == 0) return false;
+    if (runtime->next_generation == 0) return false;
+    if (runtime->next_generation == UINT32_MAX) return false;
     assert(cavity != parent);
     cavity->parent = parent;
-    cavity->generation = rez_g_gen++;
+    cavity->generation = runtime->next_generation++;
     cavity->alive = true;
     cavity->arena.base = base;
     cavity->arena.used = 0;
     cavity->arena.cap = cap;
     assert(cavity->generation != 0);
+    assert(cavity->generation != UINT32_MAX);
     assert(cavity->arena.used == 0);
     return true;
 }
 
 [[maybe_unused]] static RezCavity *rez_cav_enter(
+    RezContext *runtime,
     RezCavity *cavity,
     RezCavity *parent,
     char *base,
@@ -76,7 +84,7 @@ static_assert(sizeof(uint64_t) == 8);
 ) {
     if (cavity == NULL) return NULL;
     if (cavity->alive) return NULL;
-    if (!rez_frame_reset(cavity, parent, base, cap)) return NULL;
+    if (!rez_frame_reset(runtime, cavity, parent, base, cap)) return NULL;
     assert(cavity->alive);
     assert(cavity->arena.base == base);
     return cavity;

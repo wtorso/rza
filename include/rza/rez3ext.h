@@ -1340,7 +1340,6 @@ bool rez_view_cell(
 #endif
 
 #if REZ_CRC32C_X86
-static int rez_crc32c_hw = -1;
 #if REZ_CRC32C_GNU
 __attribute__((target("sse4.2")))
 #endif
@@ -1353,22 +1352,24 @@ static uint64_t rez_crc32c_u64_x86(uint64_t state, uint64_t word) {
 }
 #endif
 
-[[maybe_unused]] static bool rez_crc32c_hardware(void) {
+[[maybe_unused]] static bool rez_crc32c_hardware(RezContext *runtime) {
+    assert(runtime != NULL);
 #if REZ_CRC32C_GNU
-    if (rez_crc32c_hw < 0) {
+    if (runtime->crc32c_hw < 0) {
         unsigned int eax, ebx, ecx, edx;
         __cpuid(1, eax, ebx, ecx, edx);
-        rez_crc32c_hw = (ecx & (1U << 19)) != 0;
+        runtime->crc32c_hw = (ecx & (1U << 19)) != 0;
     }
-    return rez_crc32c_hw != 0;
+    return runtime->crc32c_hw != 0;
 #elif REZ_CRC32C_MSVC
-    if (rez_crc32c_hw < 0) {
+    if (runtime->crc32c_hw < 0) {
         int registers[4];
         __cpuid(registers, 1);
-        rez_crc32c_hw = ((unsigned int)registers[2] & (1U << 19)) != 0;
+        runtime->crc32c_hw = ((unsigned int)registers[2] & (1U << 19)) != 0;
     }
-    return rez_crc32c_hw != 0;
+    return runtime->crc32c_hw != 0;
 #else
+    (void)runtime;
     return false;
 #endif
 }
@@ -1386,9 +1387,14 @@ static uint64_t rez_crc32c_u64_x86(uint64_t state, uint64_t word) {
     return (uint64_t)crc;
 }
 
-[[maybe_unused]] static uint64_t rez_crc32c_u64(uint64_t state, uint64_t word) {
+[[maybe_unused]] static uint64_t rez_crc32c_u64(
+    RezContext *runtime, uint64_t state, uint64_t word
+) {
+    assert(runtime != NULL);
 #if REZ_CRC32C_X86
-    if (rez_crc32c_hardware()) return rez_crc32c_u64_x86(state, word);
+    if (rez_crc32c_hardware(runtime)) return rez_crc32c_u64_x86(state, word);
+#else
+    (void)runtime;
 #endif
     return rez_crc32c_u64_fallback(state, word);
 }

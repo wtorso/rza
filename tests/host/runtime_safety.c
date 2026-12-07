@@ -9,32 +9,62 @@ _Alignas(REZ_ALIGNMENT) static char slot_arena[64];
 _Alignas(REZ_ALIGNMENT) static char exhausted_arena[64];
 _Alignas(16) static char misaligned_storage[65];
 
+static int32_t check_context_isolation(void) {
+    RezContext first = { .next_generation = 1, .crc32c_hw = -1 };
+    RezContext second = { .next_generation = 1, .crc32c_hw = -1 };
+    RezCavity a = {0}, b = {0};
+
+    CHECK(rez_frame_reset(&first, &a, NULL, field_arena, 64));
+    CHECK(first.next_generation == 2 && second.next_generation == 1);
+    CHECK(rez_frame_reset(&second, &b, NULL, proc_arena, 64));
+    CHECK(a.generation == 1 && b.generation == 1);
+    rez_decay(&first, &a);
+    CHECK(a.generation == 2 && first.next_generation == 2);
+    CHECK(b.alive && second.next_generation == 2);
+    CHECK(rez_frame_reset(&first, &a, NULL, field_arena, 64));
+    CHECK(a.generation == 2 && b.generation == 1);
+    rez_decay(&first, &a);
+    rez_decay(&second, &b);
+    return 0;
+}
+
 static int32_t check_generation_exhaustion(void) {
+    RezContext runtime = { .next_generation = 1, .crc32c_hw = -1 };
     RezCavity exhausted = {0};
+    RezCavity before;
     RezCellMed mediator;
-    uint32_t saved;
     void *cell;
 
-    CHECK(rez_frame_reset(&exhausted, NULL, exhausted_arena, 64));
+    CHECK(rez_frame_reset(&runtime, &exhausted, NULL, exhausted_arena, 64));
     cell = rez_cell_z(&exhausted, 8);
     CHECK(cell != NULL);
     mediator = rez_issue_cell(&exhausted, &exhausted, cell, 8);
-    saved = rez_g_gen;
 
-    rez_g_gen = 0;
-    rez_decay(&exhausted);
-    CHECK(rez_g_gen == 0);
-    CHECK(exhausted.generation == 0);
+    runtime.next_generation = 0;
+    rez_decay(&runtime, &exhausted);
+    CHECK(runtime.next_generation == 0 && exhausted.generation == 0);
     CHECK(rez_deref_cell(mediator) == NULL);
-    CHECK(!rez_frame_reset(&exhausted, NULL, exhausted_arena, 64));
+    before = exhausted;
+    CHECK(!rez_frame_reset(&runtime, &exhausted, NULL, exhausted_arena, 64));
+    CHECK(memcmp(&before, &exhausted, sizeof(exhausted)) == 0);
+
+    runtime.next_generation = UINT32_MAX - 1;
+    CHECK(rez_cav_enter(&runtime, &exhausted, NULL, exhausted_arena, 64) == &exhausted);
+    CHECK(exhausted.alive && exhausted.generation == UINT32_MAX - 1);
+    CHECK(runtime.next_generation == UINT32_MAX);
+    before = exhausted;
+    CHECK(!rez_frame_reset(&runtime, &exhausted, NULL, exhausted_arena, 64));
+    CHECK(memcmp(&before, &exhausted, sizeof(exhausted)) == 0);
     CHECK(rez_deref_cell(mediator) == NULL);
 
-    rez_g_gen = UINT32_MAX;
-    rez_decay(&exhausted);
-    CHECK(rez_g_gen == 0);
-    CHECK(exhausted.generation == UINT32_MAX);
-    CHECK(!rez_frame_reset(&exhausted, NULL, exhausted_arena, 64));
-    rez_g_gen = saved;
+    rez_decay(&runtime, &exhausted);
+    CHECK(runtime.next_generation == UINT32_MAX);
+    CHECK(!exhausted.alive && exhausted.generation == UINT32_MAX);
+    CHECK(exhausted.arena.base == NULL && exhausted.arena.used == 0);
+    CHECK(exhausted.arena.cap == 0);
+    before = exhausted;
+    CHECK(rez_cav_enter(&runtime, &exhausted, NULL, exhausted_arena, 64) == NULL);
+    CHECK(memcmp(&before, &exhausted, sizeof(exhausted)) == 0);
     return 0;
 }
 
@@ -194,20 +224,26 @@ static int32_t check_crc32c(void) {
         UINT64_C(0x8000000000000000),
         UINT64_C(0x3837363534333231)
     };
+    RezContext runtime = { .next_generation = 1, .crc32c_hw = -1 };
     uint64_t word = words[4];
     uint64_t expected = UINT64_C(1619493018) ^ UINT32_MAX;
     CHECK(rez_crc32c_u64_fallback(UINT32_MAX, word) == expected);
-    CHECK(rez_crc32c_u64(UINT32_MAX, word) == expected);
+    CHECK(rez_crc32c_u64(&runtime, UINT32_MAX, word) == expected);
 #if defined(_MSC_VER) && defined(_M_X64)
     static_assert(REZ_CRC32C_X86 == 1);
 #endif
 #if REZ_CRC32C_X86
-    if (rez_crc32c_hardware()) {
+    RezContext software = { .next_generation = 1, .crc32c_hw = 0 };
+    RezContext hardware = { .next_generation = 1, .crc32c_hw = 1 };
+    CHECK(!rez_crc32c_hardware(&software));
+    CHECK(rez_crc32c_hardware(&hardware));
+    CHECK(software.crc32c_hw == 0 && hardware.crc32c_hw == 1);
+    if (rez_crc32c_hardware(&runtime)) {
         for (uint32_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
             uint32_t state = i * UINT32_C(0x9e3779b9);
-            uint64_t software = rez_crc32c_u64_fallback(state, words[i]);
-            CHECK(rez_crc32c_u64_x86(state, words[i]) == software);
-            CHECK(rez_crc32c_u64(state, words[i]) == software);
+            uint64_t fallback = rez_crc32c_u64_fallback(state, words[i]);
+            CHECK(rez_crc32c_u64_x86(state, words[i]) == fallback);
+            CHECK(rez_crc32c_u64(&runtime, state, words[i]) == fallback);
         }
     }
 #endif
@@ -215,23 +251,25 @@ static int32_t check_crc32c(void) {
 }
 
 static int32_t check_reused_cell(
-    RezCavity *field, char *arena, void *cell, RezCellMed med
+    RezContext *runtime, RezCavity *field, char *arena, void *cell, RezCellMed med
 ) {
     RezCellMed stale = med;
-    rez_decay(field);
+    rez_decay(runtime, field);
     CHECK(rez_deref_cell(med) == NULL);
     CHECK(!rez_view_cell(med, 0, 1, 1, &med));
     CHECK(med.cell == NULL && med.size == 0);
     CHECK(rez_cell_z(field, 0) == NULL);
-    CHECK(rez_frame_reset(field, NULL, arena, 64));
+    CHECK(rez_frame_reset(runtime, field, NULL, arena, 64));
     CHECK(rez_cell_z(field, 8) == cell);
     CHECK(rez_deref_cell(stale) == NULL);
-    rez_decay(field);
+    rez_decay(runtime, field);
     return 0;
 }
 
 int main(void) {
+    RezContext runtime = { .next_generation = 1, .crc32c_hw = -1 };
     RezCavity field = {0}, proc = {0}, slot = {0}, misaligned = {0};
+    RezCavity before;
     RezArena empty = {0};
     RezArena misaligned_arena = { .base = misaligned_storage + 1, .cap = 64 };
     RezCellMed med;
@@ -239,29 +277,29 @@ int main(void) {
     void *cell;
 
     static_assert(REZ3EXT_ABI == 5);
+    static_assert(sizeof(((RezContext *)NULL)->next_generation) == 4);
+    static_assert(sizeof(((RezContext *)NULL)->crc32c_hw) == 4);
     CHECK(rez_arena_alloc_z(&misaligned_arena, 1) == NULL);
-    CHECK(!rez_frame_reset(&misaligned, NULL, misaligned_storage + 1, 64));
+    CHECK(!rez_frame_reset(&runtime, &misaligned, NULL, misaligned_storage + 1, 64));
     CHECK(!misaligned.alive);
     CHECK(misaligned.generation == 0);
-    CHECK(rez_frame_reset(&field, NULL, field_arena, 64));
-    CHECK(rez_frame_reset(&proc, &field, proc_arena, 64));
-    gen = proc.generation;
-    saved = rez_g_gen;
-    rez_g_gen = 0;
-    CHECK(!rez_frame_reset(&proc, &field, proc_arena, 64));
-    CHECK(proc.generation == gen);
-    CHECK(proc.alive);
-    CHECK(proc.arena.base == proc_arena);
-    rez_g_gen = saved;
+    CHECK(rez_frame_reset(&runtime, &field, NULL, field_arena, 64));
+    CHECK(rez_frame_reset(&runtime, &proc, &field, proc_arena, 64));
+    saved = runtime.next_generation;
+    runtime.next_generation = 0;
+    before = proc;
+    CHECK(!rez_frame_reset(&runtime, &proc, &field, proc_arena, 64));
+    CHECK(memcmp(&before, &proc, sizeof(proc)) == 0);
+    runtime.next_generation = saved;
 
-    CHECK(rez_cav_enter(&slot, NULL, slot_arena, 64) == &slot);
+    CHECK(rez_cav_enter(&runtime, &slot, NULL, slot_arena, 64) == &slot);
     gen = slot.generation;
-    CHECK(rez_cav_enter(&slot, NULL, slot_arena, 64) == NULL);
+    CHECK(rez_cav_enter(&runtime, &slot, NULL, slot_arena, 64) == NULL);
     CHECK(slot.generation == gen);
-    rez_decay(&slot);
+    rez_decay(&runtime, &slot);
     CHECK(!slot.alive);
     CHECK(slot.arena.base == NULL);
-    CHECK(rez_cav_enter(&slot, NULL, slot_arena, 64) == &slot);
+    CHECK(rez_cav_enter(&runtime, &slot, NULL, slot_arena, 64) == &slot);
     CHECK(slot.generation != gen);
     CHECK(slot.arena.base == slot_arena);
 
@@ -288,9 +326,10 @@ int main(void) {
     CHECK(check_allocation_generation(&field, cell) == 0);
     CHECK(check_forged_view_metadata(med) == 0);
 
-    CHECK(check_reused_cell(&field, field_arena, cell, med) == 0);
-    rez_decay(&proc);
-    rez_decay(&slot);
+    CHECK(check_reused_cell(&runtime, &field, field_arena, cell, med) == 0);
+    rez_decay(&runtime, &proc);
+    rez_decay(&runtime, &slot);
     CHECK(check_async_queue() == 0);
+    CHECK(check_context_isolation() == 0);
     return check_generation_exhaustion();
 }
