@@ -43,8 +43,7 @@ uint64_t workload_step(void) {
     uint64_t digest = 0;
     ASYNC_NO_UNROLL
     for (uint64_t iteration = 0; iteration < ASYNC_BOOT_COUNT; iteration++) {
-        if (rza_context_reset(&context).code != RZA_OK) exit(1);
-        if (rza_boot(&context).code != RZA_OK) exit(1);
+        if (rza_reset(&context).code != RZA_OK) exit(1);
         if (rza_work(&context).code != RZA_OK) exit(1);
         digest += read_cell(rza_med_state_m(&context));
         digest += read_cell(rza_med_completed_m(&context));

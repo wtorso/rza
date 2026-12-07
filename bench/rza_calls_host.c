@@ -40,8 +40,7 @@ uint64_t workload_step(void) {
 }
 #elif defined(CALLS_ABI_DIRECT)
 uint64_t workload_step(void) {
-    if (rza_context_reset(&context).code != RZA_OK) exit(1);
-    if (rza_boot(&context).code != RZA_OK) exit(1);
+    if (rza_reset(&context).code != RZA_OK) exit(1);
     CALLS_NO_UNROLL
     for (uint64_t iteration = 0; iteration < CALL_COUNT; iteration++) {
         if (rza_work(&context).code != RZA_OK) exit(1);
@@ -52,8 +51,7 @@ uint64_t workload_step(void) {
 static RzaResult (*volatile work_target)(RzaContext *) = rza_work;
 
 uint64_t workload_step(void) {
-    if (rza_context_reset(&context).code != RZA_OK) exit(1);
-    if (rza_boot(&context).code != RZA_OK) exit(1);
+    if (rza_reset(&context).code != RZA_OK) exit(1);
     CALLS_NO_UNROLL
     for (uint64_t iteration = 0; iteration < CALL_COUNT; iteration++) {
         if (work_target(&context).code != RZA_OK) exit(1);

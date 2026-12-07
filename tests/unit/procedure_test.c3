@@ -35,6 +35,25 @@ fn void expect_procedure_struct_error(String message) {
     assert(lsp_diags[0].msg == message);
 }
 
+fn void expect_reserved_lifecycle_name(String name) {
+    start_invalid_layout(string::tformat("proc %s:\n    ret\nret\n", name));
+    assert(violations == 2 && lsp_diags.len() == 2);
+    assert(lsp_diags[0].line == 1 && lsp_diags[0].rule == "STRUCT");
+    assert(lsp_diags[0].msg == string::tformat(
+        "procedure name %s collides with lib host API", name));
+    assert(lsp_diags[1].line == 3 && lsp_diags[1].rule == "STRUCT");
+    assert(lsp_diags[1].msg == "code after top-level ret");
+    free_checker();
+}
+
+fn void context_init_is_reserved_before_library_emission() @test {
+    expect_reserved_lifecycle_name("context_init");
+}
+
+fn void context_reset_is_reserved_before_library_emission() @test {
+    expect_reserved_lifecycle_name("context_reset");
+}
+
 fn void procedure_formals_use_real_entry_values_and_scoped_lookup() @test {
     prepare_checker("proc first:\nret\nproc second:\nret\ncall second\nret\n");
     assert(PROC_PARAM_MAX == 64);

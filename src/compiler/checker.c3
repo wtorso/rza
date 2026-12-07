@@ -342,7 +342,7 @@ fn void cascade_scope_viol(int line, String name) {
 // Host API names are unique and checked before C generation.
 fn bool host_name_bad(String name, int line) {
 	if (name == "boot" || name == "arena_alloc" || name == "deref_cell" || name == "rez3ext_abi"
-		|| name == "await"
+		|| name == "await" || name == "context_init" || name == "context_reset"
 		|| name.starts_with(
 		"frame_"
 	) || name.starts_with("med_")) {

@@ -692,6 +692,160 @@ fn int? check_value_library_artifact() {
     return 0;
 }
 
+fn int? check_lifecycle_name_rejection(String name) {
+    String source = temp_path(string::tformat("reserved-%s.rza", name));
+    write_file(source, string::tformat("proc %s:\n    ret\nret\n", name))!;
+    String absent = temp_path(string::tformat("reserved-%s-absent.c", name));
+    String absent_h = artifact_header_path(absent);
+    ProcessResult missing = run_simple({ compiler_path(), source, "--emit-lib", "-o", absent })!;
+    String diagnostic = string::tformat(
+        "VIOLATION line 1 [STRUCT]: procedure name %s collides with lib host API\n"
+        "VIOLATION line 3 [STRUCT]: code after top-level ret", name);
+    bool valid = expect(missing.status == 1 && missing.stdout_text.len == 0 &&
+        normalize_lines(missing.stderr_text) == diagnostic, "reserved lifecycle diagnostic");
+    if (!valid) print_result(missing);
+    valid = expect(!path::exists(path::tnew(absent)!) &&
+        !path::exists(path::tnew(absent_h)!), "reserved lifecycle creates no artifacts") && valid;
+    String existing = temp_path(string::tformat("reserved-%s-existing.c", name));
+    String existing_h = artifact_header_path(existing);
+    write_file(existing, "old C\n")!;
+    write_file(existing_h, "old header\n")!;
+    ProcessResult present = run_simple({ compiler_path(), source, "--emit-lib", "-o", existing })!;
+    valid = expect(present.status == 1 && present.stdout_text.len == 0 &&
+        normalize_lines(present.stderr_text) == diagnostic,
+        "reserved lifecycle existing-output diagnostic") && valid;
+    char[] old_c = read_file(existing, artifact_output_buf[..])!;
+    char[16] old_h_buffer;
+    char[] old_h = read_file(existing_h, old_h_buffer[..])!;
+    valid = expect((String)old_c == "old C\n" && (String)old_h == "old header\n",
+        "reserved lifecycle preserves existing artifacts") && valid;
+    return valid ? 0 : 1;
+}
+
+fn int? check_lifecycle_name_rejections() {
+    if (check_lifecycle_name_rejection("context_init")! != 0) return 1;
+    if (check_lifecycle_name_rejection("context_reset")! != 0) return 1;
+    io::printn("RESERVED_LIFECYCLE_NAMES_OK (2 programs)");
+    return 0;
+}
+
+struct BenchmarkResetCase {
+    String name;
+    String source;
+    String host;
+    String definition;
+    uint expected_resets;
+}
+
+fn String artifact_replace_all(String text, String before, String replacement) {
+    DString out = dstring::temp();
+    String rest = text;
+    while (true) {
+        sz? found = rest.index_of(before);
+        if (catch found) {
+            out.append_string(rest);
+            break;
+        }
+        out.append_string(rest[:found]);
+        out.append_string(replacement);
+        rest = rest[found + before.len..];
+    }
+    return out.str_view();
+}
+
+fn void? write_benchmark_probe_host(BenchmarkResetCase item, String header, String path) {
+    char[] original = read_file(item.host, artifact_source_buf[..])!;
+    String renamed = artifact_replace_all((String)original,
+        "rza_context_reset(", "benchmark_probe_context_reset(");
+    renamed = artifact_replace_all(renamed, "rza_reset(", "benchmark_probe_reset(");
+    renamed = artifact_replace_all(renamed, "rza_boot(", "benchmark_probe_boot(");
+    DString host = dstring::temp();
+    host.appendf("#define GENERATED_RZA_HEADER \"%s\"\n", header);
+    host.appendf("#define %s 1\n", item.definition);
+    host.appendf("#include \"%s\"\n", header);
+    host.append_string("RzaResult benchmark_probe_boot(RzaContext *ctx);\n"
+        "RzaResult benchmark_probe_reset(RzaContext *ctx);\n"
+        "RzaResult benchmark_probe_context_reset(RzaContext *ctx);\n");
+    host.append_string(renamed);
+    write_file(path, host.str_view())!;
+}
+
+fn void? write_benchmark_probe_main(BenchmarkResetCase item, String header, String path) {
+    DString probe = dstring::temp();
+    probe.appendf("#include <stdint.h>\n#include <stdio.h>\n#include \"%s\"\n", header);
+    probe.append_string("static uint64_t boots;\nstatic uint64_t resets;\n"
+        "static uint64_t context_resets;\n"
+        "RzaResult benchmark_probe_boot(RzaContext *ctx) {\n"
+        "    boots++;\n    return rza_boot(ctx);\n}\n"
+        "RzaResult benchmark_probe_reset(RzaContext *ctx) {\n"
+        "    resets++;\n    return rza_reset(ctx);\n}\n"
+        "RzaResult benchmark_probe_context_reset(RzaContext *ctx) {\n"
+        "    context_resets++;\n    return rza_context_reset(ctx);\n}\n"
+        "void workload_prepare(void);\nuint64_t workload_step(void);\n"
+        "int main(void) {\n"
+        "    workload_prepare();\n"
+        "    uint64_t first = workload_step();\n"
+        "    uint64_t second = workload_step();\n");
+    probe.appendf("    printf(\"BENCHMARK_PROBE name=%s ", item.name);
+    probe.append_string("boot=%llu reset=%llu context_resets=%llu\\n\",\n");
+    probe.append_string("        (unsigned long long)boots,\n");
+    probe.append_string("        (unsigned long long)resets,\n"
+        "        (unsigned long long)context_resets);\n"
+        "    if (first != second) return 90;\n");
+    probe.appendf("    if (boots != 1 || resets != %d || context_resets != 0) return 91;\n",
+        item.expected_resets);
+    probe.append_string("    return 0;\n}\n");
+    write_file(path, probe.str_view())!;
+}
+
+fn int? check_benchmark_reset_case(BenchmarkResetCase item) {
+    String generated = temp_path(string::tformat("benchmark-%s.c", item.name));
+    emit_lib_artifact(item.source, generated)!;
+    String header = artifact_header_path(generated);
+    String host = temp_path(string::tformat("benchmark-%s-host.c", item.name));
+    String probe = temp_path(string::tformat("benchmark-%s-probe.c", item.name));
+    write_benchmark_probe_host(item, header, host)!;
+    write_benchmark_probe_main(item, header, probe)!;
+    String executable = temp_path(string::tformat("benchmark-%s.exe", item.name));
+    ProcessResult compiled = compile_c_sources({ generated, host, probe }, executable)!;
+    if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
+            "benchmark reset probe compilation")) {
+        print_result(compiled);
+        return 1;
+    }
+    ProcessResult runtime = run_simple({ executable })!;
+    String expected = string::tformat("BENCHMARK_PROBE name=%s boot=1 reset=%d context_resets=0",
+        item.name, item.expected_resets);
+    if (!expect(runtime.status == 0 && normalize_lines(runtime.stdout_text) == expected &&
+            runtime.stderr_text.len == 0, "benchmark exported reset call sequence")) {
+        print_result(runtime);
+        return 1;
+    }
+    return 0;
+}
+
+fn int? check_benchmark_reset_calls() {
+    BenchmarkResetCase[] cases = {
+        { .name = "async-single", .source = "bench/async_single.rza",
+            .host = "bench/rza_async_host.c", .definition = "ASYNC_SINGLE",
+            .expected_resets = 2048 },
+        { .name = "async-queue", .source = "bench/async_queue.rza",
+            .host = "bench/rza_async_host.c", .definition = "ASYNC_QUEUE",
+            .expected_resets = 256 },
+        { .name = "calls-direct", .source = "bench/calls.rza",
+            .host = "bench/rza_calls_host.c", .definition = "CALLS_ABI_DIRECT",
+            .expected_resets = 2 },
+        { .name = "calls-indirect", .source = "bench/calls.rza",
+            .host = "bench/rza_calls_host.c", .definition = "CALLS_ABI_INDIRECT",
+            .expected_resets = 2 },
+    };
+    foreach (item : cases) {
+        if (check_benchmark_reset_case(item)! != 0) return 1;
+    }
+    io::printn("BENCHMARK_RESET_CALLS_OK (4 programs)");
+    return 0;
+}
+
 fn int artifacts_main() {
     defer (void)cleanup_temp_dir();
     int? status = artifacts_run();
@@ -705,6 +859,8 @@ fn int artifacts_main() {
 fn int? artifacts_run() {
     assert(ARTIFACT_READ_BYTES_MAX == OUTPUT_BYTES_MAX);
     reset_temp_dir()!;
+    if (check_lifecycle_name_rejections()! != 0) return 1;
+    if (check_benchmark_reset_calls()! != 0) return 1;
     if (check_repeat_and_change()! != 0) return 1;
     if (check_library_pair_artifacts()! != 0) return 1;
     if (check_paths_and_indexed()! != 0) return 1;
