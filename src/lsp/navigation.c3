@@ -225,7 +225,7 @@ fn String nav_location_json(NavPosition* pos, NavSymbol symbol) {
 	return out.copy_str(workmem);
 }
 
-fn int nav_typed_cell(NavPosition* pos) {
+fn int nav_typed_layout(NavPosition* pos) {
 	String line  = nav_line(pos);
 	int relative = pos.word_start - pos.line_start;
 	if (relative <= 0 || line[relative - 1] != '.') return -1;
@@ -240,7 +240,7 @@ fn int nav_typed_cell(NavPosition* pos) {
 	String name = nav_slice(line, (sz)(open + 1), (sz)plus).trim();
 	int mi      = find_med(name, nav_current_proc(pos));
 	if (mi < 0 || meds[mi].line >= pos.line + 1) return -1;
-	return meds[mi].cell;
+	return med_layout(mi);
 }
 
 fn CompletionContext nav_declaration_context(NavPosition* pos) {
@@ -348,6 +348,32 @@ fn int nav_call_argument(NavPosition* pos, bool want_formal) {
 	return -1;
 }
 
+fn int nav_call_mediator(NavPosition* pos, bool want_formal) {
+	String line  = nav_line(pos);
+	int relative = pos.word_start - pos.line_start;
+	sz? opening  = line.index_of_char('(');
+	if (catch opening) return -1;
+	if ((sz)relative <= opening) return -1;
+	int argument = 0;
+	for (sz i = opening + 1; i < (sz)relative; i++) {
+		if (line[i] == ')') return -1;
+		if (line[i] == ',') argument++;
+	}
+	for (int i = 0; i < (int)instrs.len(); i++) {
+		Instr ins = instrs[i];
+		if (ins.op != Op.CALL || ins.line != pos.line + 1 || argument >= ins.c) continue;
+		Proc callee      = procs[ins.x];
+		ProcParam formal = proc_params[(sz)(callee.first_param + argument)];
+		CallArg actual   = call_args[ins.b + argument];
+		if (formal.kind != ProcParamKind.MEDIATOR || actual.kind != ProcParamKind.MEDIATOR) {
+			return -1;
+		}
+		if (meds[actual.med].name != nav_word(pos)) return -1;
+		return want_formal ? formal.med : actual.med;
+	}
+	return -1;
+}
+
 fn int nav_value_model_line(int id) {
 	for (int i = 0; i < (int)proc_params.len(); i++) {
 		if (proc_params[i].value == id) return proc_params[i].line;
@@ -423,6 +449,17 @@ fn NavSymbol nav_value_symbol(NavPosition* pos, int id) {
 	return { .kind = NavKind.VALUE, .index = id, .aux = column, .line = line };
 }
 
+fn int nav_signature_mediator(NavPosition* pos) {
+	String word = nav_word(pos);
+	int column  = pos.word_start - pos.line_start;
+	for (int i = 0; i < (int)proc_params.len(); i++) {
+		ProcParam param = proc_params[i];
+		if (param.kind == ProcParamKind.MEDIATOR && param.line == pos.line + 1 &&
+				param.name_column == column && param.name == word) return param.med;
+	}
+	return nav_call_mediator(pos, true);
+}
+
 fn int nav_signature_value(NavPosition* pos) {
 	String word = nav_word(pos);
 	int column  = pos.word_start - pos.line_start;
@@ -449,17 +486,22 @@ fn NavSymbol nav_resolve_value(NavPosition* pos) {
 }
 
 fn NavSymbol nav_resolve(NavPosition* pos) {
-	int ci = nav_typed_cell(pos);
-	if (ci >= 0) {
-		int li = cells[ci].layout;
-		if (li < 0) return { };
-		int field = find_layout_field(li, nav_word(pos));
+	int typed_layout = nav_typed_layout(pos);
+	if (typed_layout >= 0) {
+		int field = find_layout_field(typed_layout, nav_word(pos));
 		if (field < 0) return { };
-		return { .kind = NavKind.FIELD, .index = field, .aux = ci, .line = layouts[li].line };
+		return {
+			.kind = NavKind.FIELD, .index = field, .aux = typed_layout,
+			.line = layouts[typed_layout].line
+		};
 	}
 	if (completion_field_access(pos)) return { };
 	String word = nav_word(pos);
 	if (word.len == 0) return { };
+	int mediator = nav_signature_mediator(pos);
+	if (mediator >= 0) {
+		return { .kind = NavKind.MED, .index = mediator, .line = meds[mediator].line };
+	}
 	int signature = nav_signature_value(pos);
 	if (signature >= 0) return nav_value_symbol(pos, signature);
 	CompletionContext context = nav_declaration_context(pos);
@@ -478,7 +520,7 @@ fn NavSymbol nav_resolve(NavPosition* pos) {
 		int pi = proc_map.get(word) ?? -1;
 		if (pi >= 0) return { .kind = NavKind.PROC, .index = pi, .line = procs[pi].line };
 	} else if (context == CompletionContext.MED) {
-		int mi = med_map.get(word) ?? -1;
+		int mi = find_med(word, nav_current_proc(pos));
 		if (mi >= 0) return { .kind = NavKind.MED, .index = mi, .line = meds[mi].line };
 	} else if (context == CompletionContext.CELL) {
 		int cell_index = cell_map.get(word) ?? -1;
@@ -541,6 +583,35 @@ fn String nav_value_hover(NavSymbol symbol) {
 	return out.copy_str(workmem);
 }
 
+fn void nav_append_med_hover(DString* out, NavSymbol symbol) {
+	int mi     = symbol.index;
+	int source = meds[mi].view_source;
+	if (med_is_formal_root(mi)) {
+		int li = med_layout(mi);
+		out.appendf("med %s\n```\nprocedure parameter; ",
+			clip_utf8(meds[mi].name, NAV_NAME_MAX));
+		if (li >= 0) out.appendf("layout `%s`; ", clip_utf8(layouts[li].name, NAV_NAME_MAX));
+		out.appendf("%s access; symbolic extent.", meds[mi].read_only ? "ro" : "rw");
+		return;
+	}
+	int ci = meds[mi].cell;
+	if (source >= 0) {
+		out.appendf("view %s\n```\nview of mediator `%s`; ",
+			clip_utf8(meds[mi].name, NAV_NAME_MAX), clip_utf8(meds[source].name, NAV_NAME_MAX));
+		if (meds[mi].extent < 0) {
+			out.append_string("dynamic extent.");
+		} else {
+			out.appendf("extent %d %s.", meds[mi].extent, med_layout(mi) >= 0 ? "elements" : "bytes");
+		}
+		return;
+	}
+	int issuer = meds[mi].issuer;
+	out.appendf("med %s\n```\nmediator for cell `%s`; issuer frame `%s`; ",
+		clip_utf8(meds[mi].name, NAV_NAME_MAX), clip_utf8(cells[ci].name, NAV_NAME_MAX),
+		clip_utf8(frames[issuer].name, NAV_NAME_MAX));
+	nav_append_cell_summary(out, ci);
+}
+
 fn String nav_hover_text(NavSymbol symbol) {
 	if (symbol.kind == NavKind.VALUE) return nav_value_hover(symbol);
 	DString out = dstring::new(workmem);
@@ -556,7 +627,7 @@ fn String nav_hover_text(NavSymbol symbol) {
 		);
 	} else if (symbol.kind == NavKind.FIELD) {
 		LayoutField field = layout_fields[symbol.index];
-		int li            = cells[symbol.aux].layout;
+		int li            = symbol.aux;
 		out.appendf(
 			"%s\n```\n%s field of `%s`; offset %d bytes.",
 			clip_utf8(field.name, NAV_NAME_MAX),
@@ -577,26 +648,7 @@ fn String nav_hover_text(NavSymbol symbol) {
 		out.appendf("res %s\n```\n", clip_utf8(cells[symbol.index].name, NAV_NAME_MAX));
 		nav_append_cell_summary(&out, symbol.index);
 	} else if (symbol.kind == NavKind.MED) {
-		int ci = meds[symbol.index].cell;
-		int source = meds[symbol.index].view_source;
-		if (source >= 0) {
-			out.appendf("view %s\n```\nview of mediator `%s`; ",
-				clip_utf8(meds[symbol.index].name, NAV_NAME_MAX),
-				clip_utf8(meds[source].name, NAV_NAME_MAX));
-			if (meds[symbol.index].extent < 0) {
-				out.append_string("dynamic extent.");
-			} else {
-				out.appendf("extent %d %s.", meds[symbol.index].extent,
-					cells[ci].layout >= 0 ? "elements" : "bytes");
-			}
-		} else {
-			int issuer = meds[symbol.index].issuer;
-			out.appendf("med %s\n```\nmediator for cell `%s`; issuer frame `%s`; ",
-				clip_utf8(meds[symbol.index].name, NAV_NAME_MAX),
-				clip_utf8(cells[ci].name, NAV_NAME_MAX),
-				clip_utf8(frames[issuer].name, NAV_NAME_MAX));
-			nav_append_cell_summary(&out, ci);
-		}
+		nav_append_med_hover(&out, symbol);
 	} else if (symbol.kind == NavKind.PROC) {
 		out.appendf(
 			"proc %s\n```\ncell-based parameter and result exchange.",

@@ -108,9 +108,12 @@ fn void reference_scan_line(NavPosition* pos, NavSymbol target, NavSymbol linked
 		) || reference_same_symbol(found, linked);
 		int actual           = nav_call_argument(pos, false);
 		bool actual_matches  = actual >= 0 && target.kind == NavKind.VALUE && target.index == actual;
+		int actual_med       = nav_call_mediator(pos, false);
+		bool med_matches     = actual_med >= 0 && target.kind == NavKind.MED &&
+			target.index == actual_med;
 		bool linked_proc_use = target.kind == NavKind.FRAME && found.kind == NavKind.PROC
 			&& !declaration;
-		if ((matches || actual_matches) && (for_rename || !linked_proc_use)) {
+		if ((matches || actual_matches || med_matches) && (for_rename || !linked_proc_use)) {
 			reference_add(pos, declaration);
 		}
 	}

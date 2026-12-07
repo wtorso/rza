@@ -274,6 +274,16 @@ fn int? completion_procedure_value_checks(Process* child) {
 	return 0;
 }
 
+fn int? completion_mediator_formal_checks(Process* child) {
+	Object* response = lsp_call_json(child, change_message(MED_FORMAL_TEXT, 80))!;
+	if (!expect(json_diagnostics(response)!.len() == 0, "formal completion document")) return 1;
+	if (expect_completion(child, 193, 4, 28, { "value", "other" }, false)! != 0) return 1;
+	if (expect_completion(child, 194, 8, 22,
+			{ "shared_m", "renamed_m", "input_m" }, false)! != 0) return 1;
+	if (expect_completion(child, 195, 8, 18, { "value" }, false)! != 0) return 1;
+	return expect_completion(child, 196, 11, 20, { "shared_m" }, false);
+}
+
 fn int? completion_checks(Process* child) {
 	if (completion_name_checks(child)! != 0) return 1;
 	if (completion_scope_checks(child)! != 0) return 1;
@@ -286,6 +296,7 @@ fn int? completion_checks(Process* child) {
 	if (completion_value_checks(child)! != 0) return 1;
 	if (completion_value_kind_checks(child)! != 0) return 1;
 	if (completion_procedure_value_checks(child)! != 0) return 1;
+	if (completion_mediator_formal_checks(child)! != 0) return 1;
 	return 0;
 }
 

@@ -240,6 +240,56 @@ fn int? navigation_procedure_value_checks(Process* child) {
 	return 0;
 }
 
+const String MED_FORMAL_TEXT = "layout Entry: value:i64, other:i64\n"
+	"res shared, field, Entry[4]\n"
+	"med shared_m, shared, field\n"
+	"proc first(value, med input_m:rw:Entry):\n"
+	"    load vv0, [input_m + 0].value\n"
+	"    ret\n"
+	"proc second(value, med input_m:rw:Entry, med renamed_m:rw:Entry):\n"
+	"    load vv1, [input_m + 0].other\n"
+	"    call first(value, input_m)\n"
+	"    ret\n"
+	"mov number, 1\n"
+	"call second(number, shared_m, shared_m)\n"
+	"ret\n";
+
+fn int? navigation_mediator_formal_checks(Process* child) {
+	Object* response = lsp_call_json(child, change_message(MED_FORMAL_TEXT, 80))!;
+	if (!expect(json_diagnostics(response)!.len() == 0, "mediator formal document")) return 1;
+	response = position_call(child, "textDocument/definition", 183, GOOD_URI, 3, 24)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 22, 29),
+			"formal declaration definition")) return 1;
+	response = position_call(child, "textDocument/definition", 184, GOOD_URI, 4, 17)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 22, 29),
+			"formal body definition")) return 1;
+	response = position_call(child, "textDocument/definition", 185, GOOD_URI, 7, 17)!;
+	if (!expect(location_matches(response, GOOD_URI, 6, 23, 30),
+			"same formal name in another procedure")) return 1;
+	response = position_call(child, "textDocument/definition", 186, GOOD_URI, 8, 24)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 22, 29),
+			"callee formal definition from call actual")) return 1;
+	response = position_call(child, "textDocument/definition", 187, GOOD_URI, 4, 30)!;
+	if (!expect(location_matches(response, GOOD_URI, 0, 14, 19),
+			"symbolic typed field definition")) return 1;
+	response = position_call(child, "textDocument/hover", 188, GOOD_URI, 7, 30)!;
+	if (!expect(hover_markdown(response).contains("i64 field of `Entry`; offset 8 bytes."),
+			"symbolic typed field hover")) return 1;
+	response = position_call(child, "textDocument/hover", 189, GOOD_URI, 4, 17)!;
+	String markdown = hover_markdown(response);
+	if (!expect(markdown.contains("input_m") && markdown.contains("Entry") &&
+			markdown.contains("procedure parameter"), "formal hover")) return 1;
+	response = position_call(child, "textDocument/definition", 190, GOOD_URI, 2, 6)!;
+	if (!expect(location_matches(response, GOOD_URI, 2, 4, 12),
+			"global mediator remains independent")) return 1;
+	response = lsp_call_json(child, open_message(BAD_URI, PROC_VALUE_TEXT, 81))!;
+	if (!expect(json_diagnostics(response)!.len() == 0, "formal switch document")) return 1;
+	response = position_call(child, "textDocument/definition", 191, GOOD_URI, 4, 17)!;
+	if (!expect(location_matches(response, GOOD_URI, 3, 22, 29),
+			"formal document model restored")) return 1;
+	return 0;
+}
+
 fn int? navigation_checks(Process* child) {
 	if (navigation_hover_definition_checks(child)! != 0) return 1;
 	if (navigation_document_switch_checks(child)! != 0) return 1;
@@ -249,6 +299,7 @@ fn int? navigation_checks(Process* child) {
 	if (navigation_view_checks(child)! != 0) return 1;
 	if (navigation_value_checks(child)! != 0) return 1;
 	if (navigation_procedure_value_checks(child)! != 0) return 1;
+	if (navigation_mediator_formal_checks(child)! != 0) return 1;
 	return 0;
 }
 

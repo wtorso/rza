@@ -53,3 +53,47 @@ fn void test_nav_procedure_value_model_locations() @test {
 	test::eq(nav_value_hover(symbol).contains("procedure parameter"), true);
 	free_checker();
 }
+
+fn NavPosition nav_unit_position(int line, int column) {
+	NavPosition pos = { .doc_index = 0, .line = line };
+	String text = lsp_doc_text(0);
+	assert(nav_line_bounds(text, line, &pos.line_start, &pos.line_end));
+	pos.word_start = pos.line_start + column;
+	pos.word_end = pos.word_start;
+	while (pos.word_end < pos.line_end && nav_word_char(text[pos.word_end])) pos.word_end++;
+	pos.cursor = pos.word_end;
+	return pos;
+}
+
+fn void test_nav_symbolic_formals_use_procedure_and_layout_identity() @test {
+	String source = "layout Entry: value:i64\n"
+		"proc first(med input_m:rw:Entry):\n"
+		"    load vv0, [input_m + 0].value\n"
+		"    ret\n"
+		"proc second(med input_m:ro:Entry):\n"
+		"    load vv1, [input_m + 0].value\n"
+		"    ret\nret\n";
+	prepare_checker(source);
+	lsp_doc_write(0, "file:///symbolic-navigation-unit.rza", source, 1);
+	int first = find_med("input_m", 1);
+	int second = find_med("input_m", 2);
+	assert(first >= 0 && second >= 0 && first != second);
+	NavPosition pos = nav_unit_position(1, 15);
+	NavSymbol symbol = nav_resolve(&pos);
+	test::eq(symbol.kind, NavKind.MED);
+	test::eq(symbol.index, first);
+	test::eq(symbol.line, 2);
+	test::eq(nav_hover_text(symbol).contains("procedure parameter"), true);
+	pos = nav_unit_position(2, 15);
+	test::eq(nav_resolve(&pos).index, first);
+	pos = nav_unit_position(5, 15);
+	test::eq(nav_resolve(&pos).index, second);
+	pos = nav_unit_position(2, 28);
+	symbol = nav_resolve(&pos);
+	test::eq(symbol.kind, NavKind.FIELD);
+	test::eq(symbol.index, find_layout_field(0, "value"));
+	test::eq(symbol.aux, 0);
+	test::eq(nav_hover_text(symbol).contains("i64 field of `Entry`"), true);
+	lsp_docs[0].used = false;
+	free_checker();
+}

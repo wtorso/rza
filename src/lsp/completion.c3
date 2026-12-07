@@ -71,8 +71,7 @@ fn void CompletionWriter.close(CompletionWriter* self) {
 	assert(self.out.len() <= LSP_RESPONSE_MAX);
 }
 
-fn void completion_fields(CompletionWriter* writer, NavPosition* pos, int ci) {
-	int li = cells[ci].layout;
+fn void completion_fields(CompletionWriter* writer, NavPosition* pos, int li) {
 	if (li < 0) return;
 	String prefix = nav_prefix(pos);
 	Layout layout = layouts[li];
@@ -126,7 +125,7 @@ fn void completion_meds(CompletionWriter* writer, NavPosition* pos) {
 	int scope       = nav_current_proc(pos);
 	int source_line = pos.line + 1;
 	for (int i = 0; i < (int)meds.len(); i++) {
-		if (meds[i].line >= source_line || find_med(meds[i].name, scope) < 0) {
+		if (meds[i].line >= source_line || find_med(meds[i].name, scope) != i) {
 			continue;
 		}
 		writer.append(meds[i].name, 18, "mediator", prefix);
@@ -199,6 +198,30 @@ fn bool completion_value_argument(String op, String line, int relative) {
 	return open >= 0;
 }
 
+fn CompletionContext completion_call_context(NavPosition* pos) {
+	String line  = nav_line(pos);
+	int relative = pos.word_start - pos.line_start;
+	sz? opening  = line.index_of_char('(');
+	if (catch opening) return CompletionContext.NONE;
+	if ((sz)relative <= opening) return CompletionContext.NONE;
+	int argument = 0;
+	for (sz i = opening + 1; i < (sz)relative; i++) {
+		if (line[i] == ')') return CompletionContext.NONE;
+		if (line[i] == ',') argument++;
+	}
+	int start = (int)opening;
+	while (start > 0 && nav_word_char(line[start - 1])) start--;
+	if (start == (int)opening) return CompletionContext.NONE;
+	String name = nav_slice(line, (sz)start, opening);
+	int pi      = proc_map.get(name) ?? -1;
+	if (pi < 0) return CompletionContext.NONE;
+	Proc callee = procs[pi];
+	if (argument >= callee.param_count) return CompletionContext.NONE;
+	ProcParam formal = proc_params[(sz)(callee.first_param + argument)];
+	return formal.kind == ProcParamKind.MEDIATOR
+		? CompletionContext.MED : CompletionContext.VALUE_RUNTIME;
+}
+
 fn CompletionContext completion_value_context(String op, int commas) {
 	if (op == "print" || (op == "brz" || op == "brnz") && commas == 0) {
 		return CompletionContext.VALUE_RUNTIME;
@@ -227,6 +250,10 @@ fn CompletionContext completion_context(NavPosition* pos, bool* allow_field) {
 	}
 	*allow_field = true;
 	if (completion_memory_value(line, relative)) return CompletionContext.VALUE_NUMERIC;
+	if (op == "call") {
+		CompletionContext call = completion_call_context(pos);
+		if (call != CompletionContext.NONE) return call;
+	}
 	if (completion_value_argument(op, line, relative)) return CompletionContext.VALUE_RUNTIME;
 	if (op == "comptime") {
 		for (int i = end; i < relative; i++) {
@@ -271,9 +298,9 @@ fn void on_completion(Object* id, Object* params) {
 	CompletionWriter writer;
 	writer.init();
 	defer writer.deinit();
-	int ci = nav_typed_cell(&pos);
-	if (ci >= 0) {
-		completion_fields(&writer, &pos, ci);
+	int li = nav_typed_layout(&pos);
+	if (li >= 0) {
+		completion_fields(&writer, &pos, li);
 	} else if (!completion_field_access(&pos)) {
 		bool allow_field          = true;
 		CompletionContext context = completion_context(&pos, &allow_field);

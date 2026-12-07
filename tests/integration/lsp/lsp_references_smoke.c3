@@ -505,6 +505,68 @@ fn int? reference_procedure_value_checks(Process* child) {
 		"formal rename collision with a procedure value");
 }
 
+fn int? reference_mediator_formal_checks(Process* child) {
+	ExpectedLocation[] first = { { 3, 22, 29 }, { 4, 15, 22 }, { 8, 22, 29 } };
+	if (set_reference_document(child, MED_FORMAL_TEXT, 82)! != 0) return 1;
+	if (expect_references(child, 560, GOOD_URI, 4, 17, true, first,
+			"formal references include declaration, body, and call")! != 0) return 1;
+	if (expect_references(child, 561, GOOD_URI, 4, 17, false,
+			{ { 4, 15, 22 }, { 8, 22, 29 } },
+			"formal references exclude declaration")! != 0) return 1;
+	ExpectedLocation[] second = {
+		{ 6, 23, 30 }, { 7, 15, 22 }, { 8, 22, 29 }, { 11, 20, 28 }
+	};
+	if (expect_references(child, 562, GOOD_URI, 7, 17, true, second,
+			"same-named caller formal retains call actual")! != 0) return 1;
+	return expect_references(child, 563, GOOD_URI, 2, 6, true,
+		{ { 2, 4, 12 }, { 11, 20, 28 }, { 11, 30, 38 } },
+		"global mediator references stay independent");
+}
+
+fn int? rename_mediator_formal_checks(Process* child) {
+	ExpectedLocation[] edits = { { 3, 22, 29 }, { 4, 15, 22 }, { 8, 22, 29 } };
+	Object* response = rename_call(child, 564, GOOD_URI, 4, 17, "renamed_m")!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 82, "renamed_m", edits),
+			"formal rename has exact target edits")) return 1;
+	String edited = apply_rename(MED_FORMAL_TEXT, response)!;
+	if (set_reference_document(child, edited, 83)! != 0) return 1;
+	if (expect_references(child, 565, GOOD_URI, 3, 24, true,
+			{ { 3, 22, 31 }, { 4, 15, 24 }, { 8, 22, 31 } },
+			"renamed formal retains identity")! != 0) return 1;
+	if (set_reference_document(child, MED_FORMAL_TEXT, 84)! != 0) return 1;
+	response = rename_call(child, 566, GOOD_URI, 2, 6, "global_m")!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 84, "global_m",
+			{ { 2, 4, 12 }, { 11, 20, 28 }, { 11, 30, 38 } }),
+			"global rename excludes procedure formals")) return 1;
+	edited = apply_rename(MED_FORMAL_TEXT, response)!;
+	return set_reference_document(child, edited, 85);
+}
+
+const String MED_RENAME_COLLISION_TEXT = "layout Entry: value:i64\n"
+	"res shared, field, Entry[2]\n"
+	"med shared_m, shared, field\n"
+	"proc target(med input_m:rw:Entry, med other_m:ro:Entry)(shared_m:rw):\n"
+	"    view local_m, input_m, 0, 1\n"
+	"    load vv0, [input_m + 0].value\n"
+	"    ret\n"
+	"call target(shared_m, shared_m)\n"
+	"ret\n";
+
+fn int? rename_mediator_collision_checks(Process* child) {
+	if (set_reference_document(child, MED_RENAME_COLLISION_TEXT, 90)! != 0) return 1;
+	if (expect_rename_error(child, 567, 5, 17, "renamed", -32602,
+			"formal rename requires mediator suffix")! != 0) return 1;
+	if (expect_rename_error(child, 568, 5, 17, "shared_m", -32803,
+			"formal rename rejects global and suffix shadowing")! != 0) return 1;
+	if (expect_rename_error(child, 569, 5, 17, "other_m", -32803,
+			"formal rename rejects sibling formal")! != 0) return 1;
+	if (expect_rename_error(child, 570, 5, 17, "local_m", -32803,
+			"formal rename rejects current procedure local")! != 0) return 1;
+	return expect_references(child, 571, GOOD_URI, 5, 17, true,
+		{ { 3, 16, 23 }, { 4, 18, 25 }, { 5, 15, 22 }, { 7, 12, 20 } },
+		"failed formal renames leave original references intact");
+}
+
 fn int? references_checks(Process* child) {
 	int status = 0;
 	if (reference_proc_field_checks(child)! != 0) status = 1;
@@ -516,6 +578,9 @@ fn int? references_checks(Process* child) {
 	if (reference_view_checks(child)! != 0) status = 1;
 	if (reference_value_checks(child)! != 0) status = 1;
 	if (reference_procedure_value_checks(child)! != 0) status = 1;
+	if (reference_mediator_formal_checks(child)! != 0) status = 1;
+	if (rename_mediator_formal_checks(child)! != 0) status = 1;
+	if (rename_mediator_collision_checks(child)! != 0) status = 1;
 	if (rename_checks(child)! != 0) status = 1;
 	return status;
 }
