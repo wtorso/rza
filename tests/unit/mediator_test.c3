@@ -708,3 +708,51 @@ fn void forged_and_wrong_context_alias_proofs_are_rejected() @test {
 	assert(!med_alias_proof_valid(proof, -1, right, same));
 	free_checker();
 }
+
+fn void mixed_actual_order_changes_formal_view_alias_relation() @test {
+	prepare_checker("layout Entry: value:i64\nres a, field, Entry[8]\n"
+		"med a_m, a, field\nview head_m, a_m, 0, 4\nview late_m, a_m, 2, 6\n"
+		"proc ordered(tag, med left_m:ro:Entry, med right_m:ro:Entry):\n"
+		"view left_view_m, left_m, 0, 2\nview right_view_m, right_m, 2, 2\nret\n"
+		"mov tag, 7\ncall ordered(tag, head_m, late_m)\n"
+		"call ordered(tag, late_m, head_m)\nret\n");
+	int left = find_med("left_view_m", 1);
+	int right = find_med("right_view_m", 1);
+	int original = alias_call_at_line(11);
+	int swapped = alias_call_at_line(12);
+	assert(left >= 0 && right >= 0 && original >= 0 && swapped >= 0);
+	assert_alias(left, right, original, AliasRelation.NO_ALIAS);
+	assert_alias(left, right, swapped, AliasRelation.MUST_ALIAS);
+	AliasProof proof = med_alias_proof(left, right, original);
+	assert(!med_alias_proof_valid(proof, left, right, swapped));
+	AliasProof forged = med_alias_proof(left, right, swapped);
+	forged.relation = AliasRelation.NO_ALIAS;
+	assert(!med_alias_proof_valid(forged, left, right, swapped));
+	free_checker();
+}
+
+fn void prepare_mixed_async_view_chain() {
+	prepare_checker("layout Entry: value:i64\nres rooted, field, Entry[2]\n"
+		"med rooted_m, rooted, field\nview rooted_view_m, rooted_m, 0, 2\n"
+		"proc leaf(tag, med input_m:ro:Entry):\nview window_m, input_m, 0, 1\n"
+		"acasc capture: window_m -> capture_out\nendc\nret\n"
+		"proc middle(med input_m:ro:Entry, tag):\ncall leaf(tag, input_m)\nret\n"
+		"proc outer(tag, med input_m:ro:Entry):\ncall middle(input_m, tag)\nret\n"
+		"mov tag, 1\ncall outer(tag, rooted_view_m)\nawait done\nret\n");
+	assert(proc_params[1].requires_field_root);
+	assert(proc_params[2].requires_field_root && proc_params[5].requires_field_root);
+}
+
+fn void verifier_rejects_transitive_async_gap_in_mixed_view_chain() @test {
+	prepare_mixed_async_view_chain();
+	proc_params[2].requires_field_root = false;
+	expect_formal_struct_error("missing async field-root requirement");
+}
+
+fn void verifier_rejects_out_site_gap_in_mixed_view_chain() @test {
+	prepare_mixed_async_view_chain();
+	int out = cascades[0].out_cell;
+	assert(out >= 0 && cells[out].async_site == 0);
+	cells[out].async_site = -1;
+	expect_formal_struct_error("cell capture_out has invalid async allocation site");
+}

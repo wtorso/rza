@@ -216,6 +216,29 @@ fn bool verify_meds() {
     return true;
 }
 
+fn bool verify_cell_mediators() {
+    int[NODE_MAX] positions = {};
+    for (sz i = 0; i < meds.len(); i++) {
+        Med med = meds[i];
+        if (med.root_kind == MedRootKind.FORMAL) continue;
+        int ci = med.cell;
+        int position = positions[ci]++;
+        if (position >= cells[ci].med_count || cells[ci].med_idxs[position] != (int)i) {
+            Cell cell = cells[ci];
+            return verify_struct_error(cell.line, string::tformat(
+                "cell %s has invalid mediator inventory", cell.name));
+        }
+    }
+    for (sz i = 0; i < cells.len(); i++) {
+        Cell cell = cells[i];
+        if (positions[i] != cell.med_count) {
+            return verify_struct_error(cell.line, string::tformat(
+                "cell %s has invalid mediator inventory", cell.name));
+        }
+    }
+    return true;
+}
+
 fn bool verify_proc_param(ProcParam param) {
     if (param.kind == ProcParamKind.MEDIATOR) {
         if (param.value != -1 || !verify_med_index(param.med) || param.layout < -1 ||
@@ -306,8 +329,18 @@ fn bool verify_procs() {
         if (!verify_proc_return(proc, (int)i + 1)) return false;
         for (int j = 0; j < proc.med_count; j++) {
             int med = proc.med_idxs[j];
-            if (!verify_med_index(med) || meds[med].scope != 0) {
+            if (!verify_med_index(med)) {
                 return verify_struct_error(proc.line, "invalid procedure capability");
+            }
+            Med capability = meds[med];
+            if (capability.root_kind != MedRootKind.CELL || capability.scope != 0 ||
+                    capability.cascade != -1) {
+                return verify_struct_error(proc.line, "invalid procedure capability");
+            }
+            for (int k = 0; k < j; k++) {
+                if (proc.med_idxs[k] == med) {
+                    return verify_struct_error(proc.line, "invalid procedure capability");
+                }
             }
         }
     }
@@ -338,6 +371,11 @@ fn bool verify_cascades() {
                 return verify_struct_error(cascade.line, "invalid cascade input mediator");
             }
             int input = cascade.med_idxs[j];
+            for (int k = 0; k < j; k++) {
+                if (cascade.med_idxs[k] == input) {
+                    return verify_struct_error(cascade.line, "invalid cascade input mediator");
+                }
+            }
             if (cascade.is_async && !med_is_formal(input) && !med_has_field_root(input)) {
                 return verify_struct_error(cascade.line, "async cascade input lacks field root");
             }
@@ -497,10 +535,18 @@ fn bool verify_signature_instructions() {
     if (call_arg_count < 0 || call_arg_count > NODE_MAX) {
         return verify_struct_error(0, "invalid call argument range");
     }
+    int expected_arg = 0;
     for (sz i = 0; i < instrs.len(); i++) {
-        if (!verify_signature_instruction(instrs[i])) return false;
+        Instr ins = instrs[i];
+        if (!verify_signature_instruction(ins)) return false;
+        if (ins.op != Op.CALL) continue;
+        if (ins.b != expected_arg) {
+            return verify_struct_error(ins.line, "invalid call argument range");
+        }
+        expected_arg += ins.c;
     }
-    return true;
+    return expected_arg == call_arg_count ||
+        verify_struct_error(0, "invalid call argument range");
 }
 
 fn bool verify_async_capture_requirement(int func, int param) {
@@ -934,8 +980,8 @@ fn void verify_model() {
         verify_definition[i] = -1;
         verify_param_entry[i] = 0;
     }
-    if (!verify_frames() || !verify_cells() || !verify_meds() || !verify_procs() ||
-            !verify_cascades() || !verify_blocks() || !verify_edges() ||
+    if (!verify_frames() || !verify_cells() || !verify_meds() || !verify_cell_mediators() ||
+            !verify_procs() || !verify_cascades() || !verify_blocks() || !verify_edges() ||
             !verify_instruction_indices() || !verify_signature_instructions() ||
             !verify_async_requirements() || !verify_instruction_values()) return;
     if (!verify_region_family(0)) return;

@@ -199,3 +199,81 @@ fn void unreachable_async_body_capture_is_still_an_enqueue_read() @test {
         "endc\nawait done\nret\n",
         11, "outer", 7);
 }
+
+fn void expect_verify_matrix_error(String message) {
+    verify_model();
+    assert(violations == 1 && lsp_diags.len() == 1);
+    assert(lsp_diags[0].rule == "STRUCT" && lsp_diags[0].msg == message);
+    free_checker();
+}
+
+fn void verifier_rejects_formal_root_in_concrete_cell_inventory() @test {
+    prepare_checker("res raw, field, 8\nmed raw_m, raw, field\n"
+        "proc consume(med input_m:ro):\nret\ncall consume(raw_m)\nret\n");
+    int formal = find_med("input_m", 1);
+    assert(formal >= 0 && meds[formal].cell == -1);
+    assert(cells[0].med_count == 1 && cells[0].med_idxs[0] == 0);
+    cells[0].med_idxs[0] = formal;
+    expect_verify_matrix_error("cell raw has invalid mediator inventory");
+}
+
+fn void verifier_rejects_overlapping_mixed_call_argument_ranges() @test {
+    prepare_checker("layout Entry: value:i64\nres entries, field, Entry[8]\n"
+        "med entries_m, entries, field\nview head_m, entries_m, 0, 4\n"
+        "view tail_m, entries_m, 4, 4\n"
+        "proc consume(tag, med left_m:ro:Entry, med right_m:ro:Entry):\nret\n"
+        "mov tag, 1\ncall consume(tag, head_m, tail_m)\n"
+        "call consume(tag, tail_m, head_m)\nret\n");
+    int first = -1;
+    int second = -1;
+    for (sz i = 0; i < instrs.len(); i++) {
+        if (instrs[i].op != Op.CALL || instrs[i].func != 0) continue;
+        if (first < 0) {
+            first = (int)i;
+        } else {
+            second = (int)i;
+        }
+    }
+    assert(first >= 0 && second >= 0 && call_arg_count == 6);
+    assert(instrs[first].b == 0 && instrs[second].b == 3);
+    instrs[second].b = instrs[first].b;
+    expect_verify_matrix_error("invalid call argument range");
+}
+
+fn void prepare_proc_capability_matrix() {
+    prepare_checker("res a, field, 8\nres b, field, 8\n"
+        "med a_m, a, field\nmed b_m, b, field\n"
+        "casc local: a_m -> local_out[field]\nview local_view_m, a_m, 0, 1\nendc\n"
+        "proc leaf(tag)(a_m:ro, b_m:rw):\nret\n"
+        "proc caller(tag)(a_m:rw, b_m:rw):\ncall leaf(tag)\nret\n"
+        "mov tag, 1\ncall caller(tag)\nret\n");
+    assert(procs.len() == 2 && procs[0].med_count == 2);
+}
+
+fn void verifier_rejects_duplicate_global_capabilities_on_forwarding_call() @test {
+    prepare_proc_capability_matrix();
+    procs[0].med_idxs[1] = procs[0].med_idxs[0];
+    expect_verify_matrix_error("invalid procedure capability");
+}
+
+fn void verifier_rejects_cascade_local_view_as_global_capability() @test {
+    prepare_proc_capability_matrix();
+    int local = find_med("local_view_m", 0);
+    assert(local >= 0 && meds[local].scope == 0 && meds[local].cascade >= 0);
+    procs[0].med_idxs[1] = local;
+    procs[0].med_write[1] = false;
+    expect_verify_matrix_error("invalid procedure capability");
+}
+
+fn void verifier_rejects_duplicate_formal_and_global_cascade_inputs() @test {
+    prepare_checker("res a, field, 8\nres b, field, 8\n"
+        "med a_m, a, field\nmed b_m, b, field\n"
+        "proc consume(med input_m:rw)(a_m:ro, b_m:ro):\n"
+        "casc combine: input_m, a_m, b_m -> out[field]\nendc\nret\n"
+        "call consume(a_m)\nret\n");
+    assert(cascades.len() == 1 && cascades[0].med_count == 3);
+    int duplicate = cascades[0].med_idxs[1];
+    cascades[0].med_idxs[2] = duplicate;
+    cascades[0].med_names[2] = meds[duplicate].name;
+    expect_verify_matrix_error("invalid cascade input mediator");
+}

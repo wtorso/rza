@@ -409,3 +409,47 @@ fn void verifier_rejects_multiple_terminal_returns_in_rzir() @test {
     expect_procedure_struct_error("invalid procedure return metadata");
     free_checker();
 }
+
+fn void prepare_forwarding_mutation_matrix() {
+    prepare_checker("layout Entry: value:i64\nlayout Other: value:i64\n"
+        "res entries, field, Entry[4]\nres others, field, Other[4]\n"
+        "med entries_m, entries, field\nmed other_m, others, field\n"
+        "proc leaf(tag, med input_m:rw:Entry):\nret\n"
+        "proc middle(med input_m:rw:Entry, tag):\ncall leaf(tag, input_m)\nret\n"
+        "proc outer(tag, med input_m:rw:Entry):\ncall middle(input_m, tag)\nret\n"
+        "mov tag, 1\ncall outer(tag, entries_m)\nret\n");
+    assert(proc_params.len() == 6 && call_arg_count == 6);
+}
+
+fn void verifier_rejects_wrong_actuals_across_mixed_forwarding_chains() @test {
+    prepare_forwarding_mutation_matrix();
+    call_args[1].kind = ProcParamKind.VALUE;
+    call_args[1].value = call_args[0].value;
+    call_args[1].med = -1;
+    expect_procedure_struct_error("invalid call argument signature");
+    free_checker();
+    prepare_forwarding_mutation_matrix();
+    call_args[1].med = proc_params[1].med;
+    expect_procedure_struct_error("invalid call argument substitution");
+    free_checker();
+    prepare_forwarding_mutation_matrix();
+    call_args[5].med = 1;
+    expect_procedure_struct_error("invalid call argument layout");
+    free_checker();
+    prepare_forwarding_mutation_matrix();
+    proc_params[2].read_only = true;
+    meds[proc_params[2].med].read_only = true;
+    expect_procedure_struct_error("invalid call argument capability");
+    free_checker();
+}
+
+fn void verifier_rejects_mediator_metadata_in_mixed_value_slots() @test {
+    prepare_forwarding_mutation_matrix();
+    proc_params[0].layout = 0;
+    expect_procedure_struct_error("invalid procedure parameter metadata");
+    free_checker();
+    prepare_forwarding_mutation_matrix();
+    call_args[0].med = proc_params[2].med;
+    expect_procedure_struct_error("invalid call argument value");
+    free_checker();
+}
