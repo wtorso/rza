@@ -249,20 +249,31 @@ fn int context_model_descriptor_answers() {
 }
 
 fn bool context_model_stale_descriptor_answers(ContextModel* model, ContextModelOperation op) {
+    ContextModelDescriptor saved = model.contexts[0].descriptors[0];
     op = context_fuzz_op(ContextModelOperationKind.RESET, 0);
     (void)context_model_apply(model, op);
-    op = context_fuzz_op(ContextModelOperationKind.DEREF, 0);
-    op.slot = 0;
-    ContextModelObservation observed = context_model_apply(model, op);
-    bool ok = expect(observed.steps[0].code == CONTEXT_MODEL_MEDIATOR_CONTRACT &&
-        !observed.steps[0].dereferenced,
-        "reset makes an old-epoch descriptor stale even when ABA fields repeat");
     op = context_fuzz_op(ContextModelOperationKind.BOOT, 0);
     (void)context_model_apply(model, op);
     op = context_fuzz_op(ContextModelOperationKind.ISSUE, 0);
     op.slot = 0;
-    op.root = 10;
+    op.root = saved.root;
+    op.callsite = saved.callsite;
     (void)context_model_apply(model, op);
+    ContextModelDescriptor current = model.contexts[0].descriptors[0];
+    bool ok = expect(saved.metadata && current.metadata && current.epoch != saved.epoch &&
+        current.generation == saved.generation && current.root == saved.root &&
+        current.layout == saved.layout && current.extent == saved.extent &&
+        current.capability == saved.capability && current.callsite == saved.callsite,
+        "reset reissue repeats ABA fields only in a new epoch");
+    op = context_fuzz_op(ContextModelOperationKind.DEREF, 0);
+    op.has_saved_descriptor = true;
+    op.saved_descriptor = saved;
+    ContextModelObservation observed = context_model_apply(model, op);
+    ok = expect(observed.steps[0].code == CONTEXT_MODEL_MEDIATOR_CONTRACT &&
+        !observed.steps[0].dereferenced && observed.steps[0].descriptor.metadata &&
+        observed.steps[0].descriptor.epoch == saved.epoch &&
+        observed.steps[0].descriptor.epoch != model.contexts[0].epoch,
+        "public deref rejects a saved descriptor specifically for its old epoch") && ok;
     op = context_fuzz_op(ContextModelOperationKind.DEREF, 0);
     observed = context_model_apply(model, op);
     ok = expect(observed.steps[0].code == CONTEXT_MODEL_OK &&
@@ -394,6 +405,7 @@ fn int context_fuzz_main() {
     if (context_model_known_answers() != 0) return 1;
     if (context_fuzz_flipped_selftest() != 0) return 1;
     if (context_fuzz_shrink_selftest() != 0) return 1;
+    if (context_fuzz_distinct_selftest() != 0) return 1;
     if (context_fuzz_coverage_selftest() != 0) return 1;
     return context_fuzz_corpus();
 }
@@ -721,6 +733,7 @@ fn ContextFuzzWorld context_fuzz_valid_world(ulong seed) {
     } else {
         context_fuzz_valid_isolation(&world);
     }
+    context_fuzz_vary_valid(&world);
     return world;
 }
 
@@ -765,7 +778,16 @@ fn ContextFuzzWorld context_fuzz_invalid_world(ulong seed) {
             context_fuzz_add_boot(&world, 0);
             context_fuzz_add_issue(&world, 0, 10, 4, CONTEXT_MODEL_RW);
             context_fuzz_add(&world, context_fuzz_op(ContextModelOperationKind.RESET, 0));
-            context_fuzz_add(&world, context_fuzz_op(ContextModelOperationKind.DEREF, 0));
+            context_fuzz_add_boot(&world, 0);
+            context_fuzz_add_issue(&world, 0, 10, 4, CONTEXT_MODEL_RW);
+            op = context_fuzz_op(ContextModelOperationKind.DEREF, 0);
+            op.has_saved_descriptor = true;
+            op.saved_descriptor = {
+                .metadata = true, .context = 0, .epoch = 0, .generation = 1,
+                .root = 10, .layout = 3, .extent = 8,
+                .capability = CONTEXT_MODEL_RW, .callsite = 4,
+            };
+            context_fuzz_add(&world, op);
             world.expected_code = CONTEXT_MODEL_MEDIATOR_CONTRACT;
         case ContextFuzzInvalid.OUT_EXHAUSTION:
             world.out_generations = { CONTEXT_MODEL_GENERATION_MAX, 1 };
@@ -774,6 +796,7 @@ fn ContextFuzzWorld context_fuzz_invalid_world(ulong seed) {
             context_fuzz_add_await(&world, 0);
             world.expected_code = CONTEXT_MODEL_CONTEXT_EXHAUSTED;
     }
+    context_fuzz_vary_invalid(&world);
     return world;
 }
 
@@ -858,6 +881,17 @@ fn int context_fuzz_run_world(ContextFuzzWorld world) {
             world.expected_code, last.completed, world.expected_completed);
         return 1;
     }
+    if (!world.valid && world.mutation == ContextFuzzInvalid.STALE_EPOCH) {
+        ContextModelDescriptor current = observed.contexts[0].descriptors[0];
+        bool genuine = last.descriptor.metadata && current.metadata &&
+            last.descriptor.epoch != current.epoch &&
+            last.descriptor.generation == current.generation &&
+            last.descriptor.root == current.root && last.descriptor.layout == current.layout &&
+            last.descriptor.extent == current.extent &&
+            last.descriptor.capability == current.capability &&
+            last.descriptor.callsite == current.callsite;
+        if (!expect(genuine, "context stale-epoch corpus uses saved ABA metadata")) return 1;
+    }
     return 0;
 }
 
@@ -872,4 +906,225 @@ fn int context_fuzz_corpus() {
     io::printn("CONTEXT_FUZZ OK (128 host sequences: 64 valid + 64 invalid)");
     io::printfn("CONTEXT_FUZZ_DIAGNOSTICS shrink_attempts=%d", context_fuzz_shrink_attempts);
     return 0;
+}
+
+fn bool context_fuzz_operation_equal(ContextModelOperation left,
+        ContextModelOperation right) {
+    if (left.kind != right.kind || left.context != right.context ||
+            left.source != right.source || left.slot != right.slot ||
+            left.other_slot != right.other_slot || left.root != right.root ||
+            left.layout != right.layout || left.extent != right.extent ||
+            left.capability != right.capability || left.callsite != right.callsite ||
+            left.line != right.line || left.fault_code != right.fault_code ||
+            left.task_fault != right.task_fault || left.out != right.out ||
+            left.value != right.value || left.enqueue != right.enqueue ||
+            left.enqueue_during_drain != right.enqueue_during_drain ||
+            left.abort != right.abort || left.forged != right.forged ||
+            left.has_saved_descriptor != right.has_saved_descriptor ||
+            left.reentry != right.reentry || left.task_reentry != right.task_reentry) {
+        return false;
+    }
+    return context_fuzz_descriptor_equal(left.saved_descriptor, right.saved_descriptor);
+}
+
+fn bool context_fuzz_same_operations(ContextFuzzWorld left, ContextFuzzWorld right) {
+    if (left.count != right.count) return false;
+    for (int i = 0; i < left.count; i++) {
+        if (!context_fuzz_operation_equal(left.operations[i], right.operations[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn int context_fuzz_distinct_family(bool valid) {
+    for (ulong seed = 0; seed < 64; seed++) {
+        ContextFuzzWorld current = valid ? context_fuzz_valid_world(seed) :
+            context_fuzz_invalid_world(seed);
+        for (ulong previous = 0; previous < seed; previous++) {
+            ContextFuzzWorld earlier = valid ? context_fuzz_valid_world(previous) :
+                context_fuzz_invalid_world(previous);
+            if (context_fuzz_same_operations(current, earlier)) {
+                String label = valid ? "valid" : "invalid";
+                (void)expect(false, string::tformat(
+                    "context %s seeds %d and %d have identical operations",
+                    label, previous, seed));
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+fn int context_fuzz_distinct_selftest() {
+    if (context_fuzz_distinct_family(true) != 0) return 1;
+    return context_fuzz_distinct_family(false);
+}
+
+fn long context_fuzz_seed_value(ulong seed) {
+    return 1000 + (long)seed;
+}
+
+fn void context_fuzz_vary_valid_early(ContextFuzzWorld* world) {
+    long value = context_fuzz_seed_value(world.seed);
+    uint seed = (uint)world.seed;
+    switch (world.scenario) {
+        case ContextFuzzValid.BOOT:
+            world.operations[0].value = value;
+        case ContextFuzzValid.BOOT_FAULT_RETRY:
+            world.operations[0].line = 100 + seed;
+        case ContextFuzzValid.EXPORT_FAULT_RETRY:
+            world.operations[1].line = 200 + seed;
+            world.operations[2].value = value;
+            world.operations[2].out = seed % 2;
+        case ContextFuzzValid.EXPLICIT_AWAIT:
+            world.operations[1].value = value;
+            world.operations[1].out = seed % 2;
+        case ContextFuzzValid.FIFO:
+            world.operations[1].value = value * 2;
+            world.operations[2].value = value * 2 + 1;
+            world.operations[1].out = seed % 2;
+            world.operations[2].out = (seed + 1) % 2;
+        case ContextFuzzValid.ENQUEUE_DURING_DRAIN:
+            world.operations[1].value = value;
+            world.operations[1].out = seed % 2;
+        case ContextFuzzValid.ASYNC_FAULT:
+            world.operations[1].value = value;
+            world.operations[2].value = value + 1;
+            world.operations[2].line = 300 + seed;
+            world.operations[3].value = value + 2;
+            world.operations[2].out = seed % 2;
+        case ContextFuzzValid.ASYNC_ABORT:
+            world.operations[1].value = value;
+            world.operations[2].value = value + 1;
+            world.operations[2].out = seed % 2;
+        default:
+            unreachable();
+    }
+}
+
+fn void context_fuzz_vary_valid_late(ContextFuzzWorld* world) {
+    long value = context_fuzz_seed_value(world.seed);
+    uint seed = (uint)world.seed;
+    switch (world.scenario) {
+        case ContextFuzzValid.NESTED_AWAIT:
+            world.operations[1].value = value;
+            world.operations[1].out = seed % 2;
+        case ContextFuzzValid.ACTIVE_RESET:
+            world.operations[0].line = 400 + seed;
+        case ContextFuzzValid.RESET_REUSE:
+            world.operations[0].value = value;
+            world.operations[2].value = value;
+            world.operations[5].value = value + 1;
+            world.operations[5].out = seed % 2;
+        case ContextFuzzValid.STALE_GENERATION:
+            world.operations[1].root = 10 + seed;
+            world.operations[1].callsite = 4 + seed;
+        case ContextFuzzValid.CALLSITE_ALIAS:
+            world.operations[1].root = 10 + seed;
+            world.operations[2].root = 10 + seed;
+            world.operations[1].callsite = 7 + seed;
+            world.operations[2].callsite = 7 + seed;
+            world.operations[3].callsite = 7 + seed;
+        case ContextFuzzValid.CAPABILITY_NARROWING:
+            world.operations[1].root = 10 + seed;
+            world.operations[1].callsite = 7 + seed;
+        case ContextFuzzValid.AB_ISOLATION:
+            world.operations[2].value = value;
+            world.operations[3].value = value + 1;
+            world.operations[2].out = seed % 2;
+            world.operations[3].out = (seed + 1) % 2;
+        case ContextFuzzValid.GENERATION_EXHAUSTION:
+            world.injection_context = (int)(seed % 2);
+            for (int i = 0; i < world.count; i++) {
+                world.operations[i].context = world.injection_context;
+                world.operations[i].source = world.injection_context;
+                world.operations[i].line = 500 + seed;
+            }
+        default:
+            unreachable();
+    }
+}
+
+fn void context_fuzz_vary_valid(ContextFuzzWorld* world) {
+    if (world.scenario <= ContextFuzzValid.ASYNC_ABORT) {
+        context_fuzz_vary_valid_early(world);
+        return;
+    }
+    context_fuzz_vary_valid_late(world);
+}
+
+fn void context_fuzz_prepend(ContextFuzzWorld* world, ContextModelOperation op) {
+    assert(world.count < CONTEXT_FUZZ_OPERATIONS_MAX);
+    for (int i = world.count; i > 0; i--) world.operations[i] = world.operations[i - 1];
+    world.operations[0] = op;
+    world.count++;
+}
+
+fn void context_fuzz_vary_invalid_early(ContextFuzzWorld* world) {
+    long value = context_fuzz_seed_value(world.seed);
+    uint seed = (uint)world.seed;
+    switch (world.mutation) {
+        case ContextFuzzInvalid.BOOT_TWICE:
+            world.operations[0].enqueue = true;
+            world.operations[0].value = value;
+            world.operations[0].out = seed % 2;
+        case ContextFuzzInvalid.EXPORT_BEFORE_BOOT:
+            world.operations[0].enqueue = true;
+            world.operations[0].value = value;
+            world.operations[0].out = seed % 2;
+        case ContextFuzzInvalid.AWAIT_BEFORE_BOOT:
+            int context = (int)(seed % 2);
+            ContextModelOperation op = context_fuzz_op(
+                ContextModelOperationKind.SET_HANDLER, context);
+            op.value = value;
+            context_fuzz_prepend(world, op);
+            world.operations[1].context = context;
+            world.operations[1].source = context;
+        case ContextFuzzInvalid.CROSS_CONTEXT:
+            world.operations[1].root = 10 + seed;
+            world.operations[1].callsite = 4 + seed;
+            world.operations[1].capability = seed % 2 == 0 ?
+                CONTEXT_MODEL_RO : CONTEXT_MODEL_RW;
+        default:
+            unreachable();
+    }
+}
+
+fn void context_fuzz_vary_invalid_late(ContextFuzzWorld* world) {
+    long value = context_fuzz_seed_value(world.seed);
+    uint seed = (uint)world.seed;
+    switch (world.mutation) {
+        case ContextFuzzInvalid.FORGED_DESCRIPTOR:
+        case ContextFuzzInvalid.RW_FROM_RO:
+            world.operations[1].root = 10 + seed;
+            world.operations[1].callsite = 4 + seed;
+        case ContextFuzzInvalid.STALE_EPOCH:
+            uint capability = seed % 2 == 0 ? CONTEXT_MODEL_RO : CONTEXT_MODEL_RW;
+            world.operations[1].root = 10 + seed;
+            world.operations[1].callsite = 4 + seed;
+            world.operations[1].capability = capability;
+            world.operations[4].root = 10 + seed;
+            world.operations[4].callsite = 4 + seed;
+            world.operations[4].capability = capability;
+            world.operations[5].saved_descriptor.root = 10 + seed;
+            world.operations[5].saved_descriptor.callsite = 4 + seed;
+            world.operations[5].saved_descriptor.capability = capability;
+        case ContextFuzzInvalid.OUT_EXHAUSTION:
+            uint out = seed % 2;
+            world.out_generations = { 1, 1 };
+            world.out_generations[out] = CONTEXT_MODEL_GENERATION_MAX;
+            world.operations[1].out = out;
+            world.operations[1].value = value;
+        default:
+            unreachable();
+    }
+}
+
+fn void context_fuzz_vary_invalid(ContextFuzzWorld* world) {
+    if (world.mutation <= ContextFuzzInvalid.CROSS_CONTEXT) {
+        context_fuzz_vary_invalid_early(world);
+        return;
+    }
+    context_fuzz_vary_invalid_late(world);
 }

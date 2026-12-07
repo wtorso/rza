@@ -139,6 +139,8 @@ struct ContextModelOperation {
     bool enqueue_during_drain;
     bool abort;
     bool forged;
+    bool has_saved_descriptor;
+    ContextModelDescriptor saved_descriptor;
     ContextModelReentry reentry;
     ContextModelReentry task_reentry;
 }
@@ -185,8 +187,11 @@ fn bool context_model_descriptor_state(ContextModelLifecycle lifecycle) {
 
 fn ContextModelDescriptor context_model_input(ContextModel* model,
         ContextModelOperation op) {
-    if (!context_model_index_ok(op.source) || !context_model_slot_ok(op.slot)) return {};
-    ContextModelDescriptor descriptor = model.contexts[op.source].descriptors[op.slot];
+    ContextModelDescriptor descriptor = op.saved_descriptor;
+    if (!op.has_saved_descriptor) {
+        if (!context_model_index_ok(op.source) || !context_model_slot_ok(op.slot)) return {};
+        descriptor = model.contexts[op.source].descriptors[op.slot];
+    }
     if (op.forged) descriptor.metadata = false;
     return descriptor;
 }
