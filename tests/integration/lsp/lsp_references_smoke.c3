@@ -523,23 +523,57 @@ fn int? reference_mediator_formal_checks(Process* child) {
 		"global mediator references stay independent");
 }
 
-fn int? rename_mediator_formal_checks(Process* child) {
-	ExpectedLocation[] edits = { { 3, 22, 29 }, { 4, 15, 22 }, { 8, 22, 29 } };
+fn int? rename_callee_mediator_formal_checks(Process* child) {
+	if (set_reference_document(child, MED_FORMAL_TEXT, 82)! != 0) return 1;
+	ExpectedLocation[] edits = { { 3, 22, 29 }, { 4, 15, 22 } };
 	Object* response = rename_call(child, 564, GOOD_URI, 4, 17, "renamed_m")!;
 	if (!expect(rename_edit_matches(response, GOOD_URI, 82, "renamed_m", edits),
-			"formal rename has exact target edits")) return 1;
+			"callee rename excludes caller actual")) return 1;
 	String edited = apply_rename(MED_FORMAL_TEXT, response)!;
 	if (set_reference_document(child, edited, 83)! != 0) return 1;
 	if (expect_references(child, 565, GOOD_URI, 3, 24, true,
-			{ { 3, 22, 31 }, { 4, 15, 24 }, { 8, 22, 31 } },
-			"renamed formal retains identity")! != 0) return 1;
+			{ { 3, 22, 31 }, { 4, 15, 24 }, { 8, 22, 29 } },
+			"renamed callee references retain unchanged caller actual")! != 0) return 1;
+	return 0;
+}
+
+fn int? rename_absent_callee_mediator_formal_checks(Process* child) {
 	if (set_reference_document(child, MED_FORMAL_TEXT, 84)! != 0) return 1;
-	response = rename_call(child, 566, GOOD_URI, 2, 6, "global_m")!;
-	if (!expect(rename_edit_matches(response, GOOD_URI, 84, "global_m",
+	ExpectedLocation[] edits = { { 3, 22, 29 }, { 4, 15, 22 } };
+	Object* response = rename_call(child, 572, GOOD_URI, 4, 17, "callee_m")!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 84, "callee_m", edits),
+			"callee rename does not require caller replacement name")) return 1;
+	String edited = apply_rename(MED_FORMAL_TEXT, response)!;
+	if (!expect(edited.contains("call first(value, input_m)"),
+			"absent callee name leaves caller actual unchanged")) return 1;
+	if (set_reference_document(child, edited, 85)! != 0) return 1;
+	return set_reference_document(child, MED_FORMAL_TEXT, 86);
+}
+
+fn int? rename_caller_mediator_formal_checks(Process* child) {
+	if (set_reference_document(child, MED_FORMAL_TEXT, 86)! != 0) return 1;
+	ExpectedLocation[] edits = { { 6, 23, 30 }, { 7, 15, 22 }, { 8, 22, 29 } };
+	Object* response = rename_call(child, 573, GOOD_URI, 7, 17, "caller_m")!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 86, "caller_m", edits),
+			"caller rename edits its declaration, body, and actual")) return 1;
+	String edited = apply_rename(MED_FORMAL_TEXT, response)!;
+	if (!expect(edited.contains("call second(number, shared_m, shared_m)"),
+			"caller rename preserves its own callee actual")) return 1;
+	if (set_reference_document(child, edited, 87)! != 0) return 1;
+	if (expect_references(child, 574, GOOD_URI, 6, 24, true,
+			{ { 6, 23, 31 }, { 7, 15, 23 }, { 8, 22, 30 }, { 11, 20, 28 } },
+			"renamed caller references retain both actual roles")! != 0) return 1;
+	return set_reference_document(child, MED_FORMAL_TEXT, 88);
+}
+
+fn int? rename_global_mediator_checks(Process* child) {
+	if (set_reference_document(child, MED_FORMAL_TEXT, 88)! != 0) return 1;
+	Object* response = rename_call(child, 566, GOOD_URI, 2, 6, "global_m")!;
+	if (!expect(rename_edit_matches(response, GOOD_URI, 88, "global_m",
 			{ { 2, 4, 12 }, { 11, 20, 28 }, { 11, 30, 38 } }),
 			"global rename excludes procedure formals")) return 1;
-	edited = apply_rename(MED_FORMAL_TEXT, response)!;
-	return set_reference_document(child, edited, 85);
+	String edited = apply_rename(MED_FORMAL_TEXT, response)!;
+	return set_reference_document(child, edited, 89);
 }
 
 const String MED_RENAME_COLLISION_TEXT = "layout Entry: value:i64\n"
@@ -579,7 +613,10 @@ fn int? references_checks(Process* child) {
 	if (reference_value_checks(child)! != 0) status = 1;
 	if (reference_procedure_value_checks(child)! != 0) status = 1;
 	if (reference_mediator_formal_checks(child)! != 0) status = 1;
-	if (rename_mediator_formal_checks(child)! != 0) status = 1;
+	if (rename_callee_mediator_formal_checks(child)! != 0) status = 1;
+	if (rename_absent_callee_mediator_formal_checks(child)! != 0) status = 1;
+	if (rename_caller_mediator_formal_checks(child)! != 0) status = 1;
+	if (rename_global_mediator_checks(child)! != 0) status = 1;
 	if (rename_mediator_collision_checks(child)! != 0) status = 1;
 	if (rename_checks(child)! != 0) status = 1;
 	return status;
