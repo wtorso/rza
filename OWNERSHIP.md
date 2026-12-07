@@ -192,12 +192,14 @@ failed access does not perform its data transfer; earlier writes remain.
 ### `casc ... endc`
 
 Static rules require visible inputs, an explicit live OUT frame, permitted body operations, and
-valid value scopes. A statically dead input at declaration is `VIOLATION`. Runtime checks every
+valid value scopes. A statically dead concrete input at declaration is `VIOLATION`. Symbolic
+formals defer entry liveness to runtime, so a known-dead actual to a generic call is accepted.
+Repeating an input name is `DUP`; different formals may alias one actual. Runtime checks every
 input before the body. The first dead input produces `ABORT`; the body and OUT
 allocation/publication are skipped. On entry to a live body, operations execute synchronously in
-source/CFG order. A body fault stops execution and prevents OUT publication but does not roll back
-earlier body writes. Success allocates and publishes the zeroed eight-byte OUT cell and its
-mediators.
+source/CFG order, including aliased accesses. A body fault stops execution and prevents OUT
+publication but does not roll back earlier body writes. Success allocates and publishes the zeroed
+eight-byte OUT cell and its mediators.
 
 ### `acasc ... endc`
 

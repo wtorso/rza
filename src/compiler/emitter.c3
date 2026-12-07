@@ -1100,7 +1100,7 @@ fn void emit_casc_start(Output* out, int ind, Instr* ins) {
         int mi = ca.med_idxs[i];
         assert(mi >= 0);
         assert(mi < (int)meds.len());
-        assert(meds[mi].gen > 0);
+        assert(med_is_formal(mi) || meds[mi].gen > 0);
         pad(out, ind);
         out.appendf("void *p_%s = rez_deref_cell(%s);\n",
                     meds[mi].name, meds[mi].cname);

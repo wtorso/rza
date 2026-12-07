@@ -20,6 +20,9 @@ enum MedModelDirectCase : char {
     EMPTY_VIEW,
     DEAD_BEFORE_BOUNDS,
     PARTIAL_WRITE,
+    SYNC_DEAD_ENTRY,
+    SYNC_FIRST_DEAD,
+    SYNC_ALIAS,
 }
 
 struct MedModelExpectation {
@@ -27,6 +30,8 @@ struct MedModelExpectation {
     int status;
     String output;
     String error;
+    bool body_entered;
+    bool out_published;
 }
 
 struct MedModelRing {
@@ -394,6 +399,64 @@ fn MedModelExpectation mediator_model_partial_expect(MedModelWorld* world) {
     return expected;
 }
 
+fn bool mediator_model_sync_enter(MedModelExpectation* expected, int line,
+        String cascade, String[2] names, bool[2] alive) {
+    for (int i = 0; i < 2; i++) {
+        if (alive[i]) continue;
+        expected.error = string::tformat("ABORT line %d: cascade %s: dead mediator %s",
+            line, cascade, names[i]);
+        return false;
+    }
+    expected.body_entered = true;
+    expected.out_published = true;
+    return true;
+}
+
+fn MedModelExpectation mediator_model_sync_dead_expect(MedModelWorld* world) {
+    MedModelExpectation expected = { .valid = true };
+    DString output = dstring::temp();
+    long caller_cell = 91;
+    mediator_model_print(&expected, &output, caller_cell);
+    String[2] names = { "output_m", "input_m" };
+    bool[2] alive = { true, false };
+    if (mediator_model_sync_enter(&expected, world.direct_line, "blocked", names, alive)) {
+        caller_cell = 7;
+        mediator_model_print(&expected, &output, caller_cell);
+    }
+    output.append_string(expected.out_published ? "\nALIVE" : "\nDEAD");
+    expected.output = output.str_view();
+    mediator_model_print(&expected, &output, caller_cell);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_sync_first_expect(MedModelWorld* world) {
+    MedModelExpectation expected = { .valid = true };
+    String[2] names = { "first_m", "second_m" };
+    bool[2] alive = { false, false };
+    (void)mediator_model_sync_enter(&expected, world.direct_line, "ordered", names, alive);
+    return expected;
+}
+
+fn MedModelExpectation mediator_model_sync_alias_expect(MedModelWorld* world) {
+    MedModelExpectation expected = { .valid = true };
+    DString output = dstring::temp();
+    String[2] names = { "left_m", "right_m" };
+    bool[2] alive = { true, true };
+    if (!mediator_model_sync_enter(&expected, world.direct_line, "alias", names, alive)) {
+        return expected;
+    }
+    long cell = 1;
+    cell = 2;
+    long first = cell;
+    cell = 3;
+    long second = cell;
+    mediator_model_print(&expected, &output, first + second);
+    mediator_model_print(&expected, &output, cell);
+    output.append_string(expected.out_published ? "\nALIVE" : "\nDEAD");
+    expected.output = output.str_view();
+    return expected;
+}
+
 fn MedModelExpectation mediator_model_expect(MedModelWorld* world) {
     switch (world.direct_case) {
         case MedModelDirectCase.NONE:
@@ -416,6 +479,12 @@ fn MedModelExpectation mediator_model_expect(MedModelWorld* world) {
             return mediator_model_access_expect(world, false, 0, 0, 8);
         case MedModelDirectCase.PARTIAL_WRITE:
             return mediator_model_partial_expect(world);
+        case MedModelDirectCase.SYNC_DEAD_ENTRY:
+            return mediator_model_sync_dead_expect(world);
+        case MedModelDirectCase.SYNC_FIRST_DEAD:
+            return mediator_model_sync_first_expect(world);
+        case MedModelDirectCase.SYNC_ALIAS:
+            return mediator_model_sync_alias_expect(world);
     }
 }
 
@@ -431,5 +500,23 @@ fn int mediator_model_known_answers() {
     bool direct_ok = expect(direct.valid && direct.status == 0 && direct.error.len == 0 &&
         direct.output == "2\n1\n10\n121\n20\n30\n70\n-1\n0\n0",
         "two independent Rings follow the direct-call model");
-    return regions_ok && calls_ok && direct_ok ? 0 : 1;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.SYNC_DEAD_ENTRY, 10, "");
+    MedModelExpectation dead = mediator_model_expect(&world);
+    bool sync_ok = expect(dead.valid && dead.status == 0 &&
+        dead.output == "91\nDEAD\n91" &&
+        dead.error == "ABORT line 10: cascade blocked: dead mediator input_m" &&
+        !dead.body_entered && !dead.out_published,
+        "dead sync entry preserves writes and skips body and OUT");
+    mediator_model_direct_fixture(&world, MedModelDirectCase.SYNC_FIRST_DEAD, 8, "");
+    MedModelExpectation first = mediator_model_expect(&world);
+    sync_ok = expect(first.valid && first.status == 0 && first.output.len == 0 &&
+        first.error == "ABORT line 8: cascade ordered: dead mediator first_m" &&
+        !first.body_entered && !first.out_published,
+        "sync entry reports the first dead input") && sync_ok;
+    mediator_model_direct_fixture(&world, MedModelDirectCase.SYNC_ALIAS, 4, "");
+    MedModelExpectation aliased = mediator_model_expect(&world);
+    sync_ok = expect(aliased.valid && aliased.status == 0 && aliased.error.len == 0 &&
+        aliased.output == "5\n3\nALIVE" && aliased.body_entered && aliased.out_published,
+        "aliased sync inputs execute body accesses in source order") && sync_ok;
+    return regions_ok && calls_ok && direct_ok && sync_ok ? 0 : 1;
 }

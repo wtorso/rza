@@ -106,6 +106,35 @@ const String PARTIAL_WRITE_SOURCE = "res caller, field, 8\nmed caller_m, caller,
     "    store [first_m + 0], visible\n    store [second_m + 0], visible\n"
     "    ret visible\ndecay temporary\n"
     "call answer, fail(caller_m, empty_m, dead_m)\nprint answer\nret\n";
+const String SYNC_DEAD_ENTRY_SOURCE = "res caller, field, 8\n"
+    "med caller_m, caller, field\ncav temporary, field\n"
+    "res dead, temporary, 8\nmed dead_m, dead, temporary\n"
+    "proc generic(med output_m:rw, med input_m:rw):\n"
+    "    mov visible, 91\n    store [output_m + 0], visible\n    print visible\n"
+    "    casc blocked: output_m,input_m -> blocked_out[field]\n"
+    "        mov hidden, 7\n        store [output_m + 0], hidden\n"
+    "        print hidden\n    endc\n    ret\ndecay temporary\n"
+    "call generic(caller_m, dead_m)\nmed blocked_out_m, blocked_out, field\n"
+    "probe blocked_out_m\nload preserved, [caller_m + 0]\nprint preserved\nret\n";
+const String SYNC_FIRST_DEAD_SOURCE = "cav first_frame, field\n"
+    "res first, first_frame, 8\nmed first_actual_m, first, first_frame\n"
+    "cav second_frame, field\nres second, second_frame, 8\n"
+    "med second_actual_m, second, second_frame\n"
+    "proc ordered(med first_m:rw, med second_m:rw):\n"
+    "    casc ordered: first_m,second_m -> ordered_out[field]\n"
+    "        mov hidden, 1\n        print hidden\n    endc\n    ret\n"
+    "decay first_frame\ndecay second_frame\n"
+    "call ordered(first_actual_m, second_actual_m)\nret\n";
+const String SYNC_ALIAS_SOURCE = "res aliased, field, 8\nmed aliased_m, aliased, field\n"
+    "proc pair(med left_m:rw, med right_m:rw):\n"
+    "    casc alias: left_m,right_m -> alias_out[field]\n"
+    "        mov one, 1\n        store [left_m + 0], one\n"
+    "        mov two, 2\n        store [right_m + 0], two\n"
+    "        load first, [left_m + 0]\n        mov three, 3\n"
+    "        store [left_m + 0], three\n        load second, [right_m + 0]\n"
+    "        add result, first, second\n        print result\n    endc\n    ret\n"
+    "call pair(aliased_m, aliased_m)\nload final, [aliased_m + 0]\nprint final\n"
+    "med alias_out_m, alias_out, field\nprobe alias_out_m\nret\n";
 
 const String DIRECT_RING_SOURCE = "layout Ring: read_pos:i64, count:i64\n"
     "layout Slot: value:i64\nres ring_a, field, Ring\nres slots_a, field, Slot[2]\n"
@@ -552,8 +581,26 @@ fn int? check_direct_runtime() {
             MedModelDirectCase.EMPTY_VIEW, 6, "window_m")! != 0) return 1;
     if (check_direct_source("direct-dead-before-bounds.rza", DEAD_BOUNDS_SOURCE,
             MedModelDirectCase.DEAD_BEFORE_BOUNDS, 6, "input_m")! != 0) return 1;
-    return check_direct_source("direct-partial-write.rza", PARTIAL_WRITE_SOURCE,
-        MedModelDirectCase.PARTIAL_WRITE, 14, "first_m");
+    if (check_direct_source("direct-partial-write.rza", PARTIAL_WRITE_SOURCE,
+            MedModelDirectCase.PARTIAL_WRITE, 14, "first_m")! != 0) return 1;
+    if (check_direct_source("sync-dead-entry.rza", SYNC_DEAD_ENTRY_SOURCE,
+            MedModelDirectCase.SYNC_DEAD_ENTRY, 10, "")! != 0) return 1;
+    if (check_direct_source("sync-first-dead.rza", SYNC_FIRST_DEAD_SOURCE,
+            MedModelDirectCase.SYNC_FIRST_DEAD, 8, "")! != 0) return 1;
+    return check_direct_source("sync-alias.rza", SYNC_ALIAS_SOURCE,
+        MedModelDirectCase.SYNC_ALIAS, 4, "");
+}
+
+fn int? check_sync_cascade_diagnostics() {
+    String duplicate = "proc bad(med input_m:rw):\n"
+        "casc duplicate: input_m,input_m -> out[bad]\nendc\nret\nret\n";
+    if (expect_invalid("sync-formal-duplicate.rza", duplicate, 2, "DUP",
+            "cascade duplicate: duplicate input link input_m")! != 0) return 1;
+    String concrete = "cav temporary, field\nres dead, temporary, 8\n"
+        "med dead_m, dead, temporary\ndecay temporary\n"
+        "casc direct: dead_m -> direct_out[field]\nendc\nret\n";
+    return expect_invalid("sync-concrete-dead.rza", concrete, 5, "I3",
+        "sync cascade aborted: dead link on entry direct dead_m");
 }
 
 fn int? check_direct_library_closed() {
@@ -610,6 +657,7 @@ fn int? procedure_calls_run() {
     reset_temp_dir()!;
     if (mediator_model_known_answers() != 0) return 1;
     if (check_direct_runtime()! != 0) return 1;
+    if (check_sync_cascade_diagnostics()! != 0) return 1;
     if (check_direct_artifacts()! != 0) return 1;
     if (check_header_matrix()! != 0) return 1;
     if (check_nested_and_zero()! != 0) return 1;

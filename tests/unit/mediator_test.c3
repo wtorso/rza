@@ -302,6 +302,33 @@ fn void c_emission_opens_only_direct_mediator_formals() @test {
 }
 
 
+fn void prepare_formal_cascade_case() {
+	prepare_checker("res live, field, 8\nmed live_m, live, field\n"
+		"cav temporary, field\nres dead, temporary, 8\nmed dead_m, dead, temporary\n"
+		"proc generic(med input_m:rw):\n"
+		"casc work: input_m -> out[field]\nmov one, 1\nstore [input_m + 0], one\n"
+		"endc\nret\ndecay temporary\nret\n");
+	assert(meds.len() == 3 && cascades.len() == 1);
+	assert(cascades[0].med_idxs[0] == 2 && meds[2].gen == 0);
+}
+
+fn void formal_sync_cascade_uses_runtime_liveness() @test {
+	prepare_formal_cascade_case();
+	assert(!med_statically_dead(0) && med_statically_dead(1));
+	assert(!med_statically_dead(2));
+	String code = emit();
+	assert(code.len > 0 && violations == 0);
+	assert(code.contains("void *p_input_m = rez_deref_cell(m_Pgeneric_0);"));
+	assert(code.contains("rez3asm_abort(7, \"work\", \"input_m\");"));
+	free_checker();
+}
+
+fn void verifier_rejects_invalid_formal_cascade_input_index() @test {
+	prepare_formal_cascade_case();
+	cascades[0].med_idxs[0] = (int)meds.len();
+	expect_formal_struct_error("invalid cascade input mediator");
+}
+
 fn void mixed_calls_preserve_ordered_actuals_and_nominal_layouts() @test {
 	prepare_checker("layout Entry: value:i64\nres raw, field, 8\n"
 		"res short_entries, field, Entry[2]\nres long_entries, field, Entry[16]\n"

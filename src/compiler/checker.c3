@@ -422,6 +422,13 @@ fn bool med_alive(int mi) {
 	return meds[mi].home_gen == frames[home].gen;
 }
 
+fn bool med_statically_dead(int mi) {
+	assert(mi >= 0);
+	assert(mi < (int)meds.len());
+	if (meds[mi].root_kind == MedRootKind.FORMAL) return false;
+	return !med_alive(mi);
+}
+
 fn int subtree_sibling_next(int root, int cur) {
 	assert(root >= 0);
 	assert(root < (int)frames.len());
@@ -1750,7 +1757,7 @@ fn void add_casc_input(
 			|| !frames[cells[meds[mdi].cell].home].is_field) {
 			viol(line, "I3", cat({ "async cascade holds non-root link ", name, " ", tok }));
 		}
-	} else if (!med_alive(mdi)) {
+	} else if (med_statically_dead(mdi)) {
 		viol(line, "I3", cat({ "sync cascade aborted: dead link on entry ", name, " ", tok }));
 	}
 }
