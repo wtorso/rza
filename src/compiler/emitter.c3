@@ -2009,7 +2009,7 @@ fn void emit_static_storage(Output* out) {
 
 fn bool reject_mediator_formal_emission() {
     if (!g_lib_mode || !program_has_mediator_formals()) return false;
-    viol(0, "STRUCT", "C emission for mediator formals is not implemented");
+    viol(0, "STRUCT", "--emit-lib does not support mediator formals");
     return true;
 }
 

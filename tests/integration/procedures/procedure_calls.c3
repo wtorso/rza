@@ -1,6 +1,7 @@
 module rza_tests;
 
 import std::io;
+import std::io::path;
 
 const String VALUE_GLOBALS = "res input, field, 8\nmed input_m, input, field\n";
 const String CALL_PREFIX = "proc add(a, b):\n    add sum, a, b\n    ret sum\nmov x, 1\n";
@@ -56,6 +57,41 @@ const String DIRECT_ARTIFACT_SOURCE = "res raw, field, 16\nmed raw_m, raw, field
     "    crc32c result, value, other\n    ret result\nmov x, 1\nmov y, 2\n"
     "call answer, mixed(raw_m, x, raw_m, y, raw_m)\n"
     "call mixed(raw_m, x, raw_m, y, raw_m)\nret\n";
+const String FRAME_FREE_ABI_SOURCE = "res raw, field, 8\nmed raw_m, raw, field\n"
+    "proc free_shape(med first_m:ro, left, med middle_m:ro, right, med last_m:ro):\n"
+    "    add sum, left, right\n    ret sum\nmov x, 40\nmov y, 2\n"
+    "call answer, free_shape(raw_m, x, raw_m, y, raw_m)\nprint answer\n"
+    "call free_shape(raw_m, x, raw_m, y, raw_m)\nret\n";
+const String FRAME_OWNING_ABI_SOURCE = "res raw, field, 8\nmed raw_m, raw, field\n"
+    "proc normal(med first_m:ro, left, med middle_m:ro, right, med last_m:ro):\n"
+    "    cav scratch, normal\n    add sum, left, right\n    ret sum\n"
+    "mov x, 40\nmov y, 2\ncall answer, normal(raw_m, x, raw_m, y, raw_m)\n"
+    "print answer\ncall normal(raw_m, x, raw_m, y, raw_m)\nret\n";
+const String CRC_ABI_SOURCE =
+    "proc crc_shape(med first_m:ro, left, med middle_m:ro, right, med last_m:ro):\n"
+    "    crc32c checksum, left, right\n    xor result, checksum, 0xffffffff\n"
+    "    ret result\nret\n";
+const String CRC_ABI_HOST = "static_assert(sizeof(RezCellMed) == 56);\n"
+    "static int exercise_crc_abi(void) {\n"
+    "    RezCellMed med = {0};\n"
+    "    int64_t word = INT64_C(0x3837363534333231);\n"
+    "    int64_t result = 0;\n"
+    "    if (!p_crc_shape(med, INT64_C(0xffffffff), med, word, med,\n"
+    "            &result)) return 1;\n"
+    "    if (result != INT64_C(1619493018)) return 2;\n"
+    "    if (!p_crc_shape(med, INT64_C(0xffffffff), med, word, med,\n"
+    "            NULL)) return 3;\n"
+    "    return 0;\n}\n\nint main(void) {\n"
+    "    if (!rez3asm_main()) return 10;\n"
+    "    bool hardware = rez_crc32c_hardware();\n"
+    "#if REZ_CRC32C_X86\n    rez_crc32c_hw = 0;\n#endif\n"
+    "    int status = exercise_crc_abi();\n"
+    "    if (status != 0) return 20 + status;\n"
+    "#if REZ_CRC32C_X86\n    if (hardware) {\n        rez_crc32c_hw = 1;\n"
+    "        status = exercise_crc_abi();\n"
+    "        if (status != 0) return 40 + status;\n    }\n#endif\n"
+    "    printf(\"MEDIATOR_ABI_CRC_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
+    "    return 0;\n}\n";
 const String ORDERED_ALIAS_SOURCE = "layout Entry: value:i64\n"
     "res entries, field, Entry[2]\nmed entries_m, entries, field\n"
     "proc pair(med left_m:rw:Entry, med right_m:rw:Entry):\n"
@@ -683,7 +719,7 @@ fn int? check_async_artifacts() {
             "async view capture copies its local view instead of storing a pointer")) {
         return 1;
     }
-    return check_direct_library_closed();
+    return 0;
 }
 
 fn int? check_async_cascade_diagnostics() {
@@ -713,19 +749,143 @@ fn int? check_sync_cascade_diagnostics() {
         "sync cascade aborted: dead link on entry direct dead_m");
 }
 
-fn int? check_direct_library_closed() {
-    String path = temp_path("direct-lib-closed.rza");
-    write_file(path, DIRECT_ARTIFACT_SOURCE)!;
-    String generated = temp_path("direct-lib-closed.c");
-    ProcessResult result = run_simple({compiler_path(), path, "--emit-lib", "-o", generated})!;
-    bool valid = result.status == 1 && result.stdout_text.len == 0 &&
+fn bool library_diagnostic(ProcessResult result) {
+    return result.status == 1 && result.stdout_text.len == 0 &&
         normalize_lines(result.stderr_text) ==
-            "VIOLATION line 0 [STRUCT]: C emission for mediator formals is not implemented";
-    if (!expect(valid, "direct mediator library emission remains closed")) {
-        print_result(result);
+            "VIOLATION line 0 [STRUCT]: --emit-lib does not support mediator formals";
+}
+
+fn int? check_library_rejection(String name, String source) {
+    String path = temp_path(string::tformat("%s-lib.rza", name));
+    String absent = temp_path(string::tformat("%s-lib-absent.c", name));
+    String sentinel = temp_path(string::tformat("%s-lib-sentinel.c", name));
+    write_file(path, source)!;
+    ProcessResult missing = run_simple({compiler_path(), path, "--emit-lib", "-o", absent})!;
+    bool valid = library_diagnostic(missing);
+    if (!expect(valid, "library rejection with nonexistent output")) print_result(missing);
+    valid = expect(!path::exists(path::tnew(absent)!),
+        "library rejection creates no output") && valid;
+    String contents = "sentinel: existing library artifact\n";
+    write_file(sentinel, contents)!;
+    ProcessResult existing = run_simple({compiler_path(), path, "--emit-lib", "-o", sentinel})!;
+    bool diagnostic = library_diagnostic(existing);
+    if (!expect(diagnostic, "library rejection with sentinel output")) print_result(existing);
+    valid = diagnostic && valid;
+    bool preserved = path::exists(path::tnew(sentinel)!);
+    if (preserved) {
+        char[128] buffer;
+        char[] data = read_file(sentinel, buffer[..])!;
+        preserved = (String)data == contents;
+    }
+    valid = expect(preserved, "library rejection preserves sentinel bytes") && valid;
+    return valid ? 0 : 1;
+}
+
+fn int? check_library_boundary() {
+    String[] names = { "called", "unused", "uncalled" };
+    String[] sources = {
+        "res raw, field, 8\nmed raw_m, raw, field\n"
+            "proc called(med input_m:ro):\n    load result, [input_m + 0]\n"
+            "    ret result\ncall answer, called(raw_m)\nret\n",
+        "res raw, field, 8\nmed raw_m, raw, field\n"
+            "proc unused(med input_m:ro):\n    mov result, 42\n    ret result\n"
+            "call unused(raw_m)\nret\n",
+        "proc uncalled(med input_m:ro):\n    ret\nret\n"
+    };
+    int status = 0;
+    for (sz i = 0; i < sources.len; i++) {
+        if (check_library_rejection(names[i], sources[i])! != 0) status = 1;
+    }
+    return status;
+}
+
+fn String abi_shape_header(String cname, String proc_name) {
+    return string::tformat(
+        "static bool %s(RezCellMed m_P%s_0, int64_t v0, RezCellMed m_P%s_2, "
+        "int64_t v1, RezCellMed m_P%s_4, int64_t *rza_result) {",
+        cname, proc_name, proc_name, proc_name);
+}
+
+fn int? check_ordered_abi_source(String name, String source, bool frame_free) {
+    if (check_valid_source(string::tformat("%s-abi.rza", name), source, "42")! != 0) return 1;
+    String path = temp_path(string::tformat("%s-abi-artifact.rza", name));
+    write_file(path, source)!;
+    String core = emit_artifact(path, temp_path(string::tformat("%s-abi.c", name)))!;
+    String signature = abi_shape_header(string::tformat("p_%s", name), name);
+    String body = artifact_function(core, signature);
+    String bound = string::tformat(
+        "if (!p_%s(m_raw_m, v3, m_raw_m, v4, m_raw_m, &v5)) goto rza_fault;", name);
+    String discarded = string::tformat(
+        "if (!p_%s(m_raw_m, v3, m_raw_m, v4, m_raw_m, NULL)) goto rza_fault;", name);
+    bool lifecycle = frame_free ? !body.contains("rez_frame_reset") :
+        body.contains(string::tformat("rez_frame_reset(&f_P_%s", name));
+    bool valid = body.len > 0 && lifecycle && core.contains(bound) &&
+        core.contains(discarded) && !core.contains("RzaResult rza_") &&
+        !core.contains("&m_raw_m") && !core.contains("static RezCellMed m_P");
+    if (!expect(valid, "ordered normal/frame-free internal ABI artifact")) return 1;
+    return 0;
+}
+
+fn int? check_crc_abi_artifact(String core) {
+    String portable = artifact_function(core,
+        abi_shape_header("p_crc_shape_crc0_portable", "crc_shape"));
+    String hardware = artifact_function(core,
+        abi_shape_header("p_crc_shape_crc0_sse42", "crc_shape"));
+    String dispatch = artifact_function(core, abi_shape_header("p_crc_shape", "crc_shape"));
+    String args = "m_Pcrc_shape_0, v0, m_Pcrc_shape_2, v1, m_Pcrc_shape_4, rza_result";
+    bool variants = portable.len > 0 && hardware.len > 0 && dispatch.len > 0 &&
+        portable.contains("rez_crc32c_u64(v0, v1)") &&
+        !portable.contains("rez_crc32c_u64_x86") &&
+        hardware.contains("rez_crc32c_u64_x86(v0, v1)");
+    bool hardware_forward = dispatch.contains(
+        string::tformat("return p_crc_shape_crc0_sse42(%s);", args));
+    bool portable_forward = dispatch.contains(
+        string::tformat("return p_crc_shape_crc0_portable(%s);", args));
+    bool forwards = hardware_forward && portable_forward;
+    bool closed = !core.contains("RzaResult rza_") && !core.contains("static RezCellMed m_P");
+    if (!expect(variants && forwards && closed,
+            "portable/hardware CRC and dispatcher preserve ordered mediator ABI")) return 1;
+    return 0;
+}
+
+fn int? run_crc_abi_driver(String core) {
+    sz? main_start = core.index_of("int main(void) {");
+    if (catch main_start) {
+        expect(false, "generated main anchor for internal CRC driver");
         return 1;
     }
+    DString driver = dstring::temp(core[:main_start]);
+    driver.append_string(CRC_ABI_HOST);
+    String generated = temp_path("crc-abi-driver.c");
+    String executable = temp_path("crc-abi-driver.exe");
+    write_file(generated, driver.str_view())!;
+    ProcessResult compiled = compile_c(generated, executable)!;
+    if (!expect(compiled.status == 0 && compiled.stderr_text.len == 0,
+            "mediator ABI driver compilation with zero warnings")) {
+        print_result(compiled);
+        return 1;
+    }
+    ProcessResult runtime = run_simple({executable})!;
+    String output = normalize_lines(runtime.stdout_text);
+    bool expected = output == "MEDIATOR_ABI_CRC_OK hardware=0" ||
+        output == "MEDIATOR_ABI_CRC_OK hardware=1";
+    if (!expect(runtime.status == 0 && runtime.stderr_text.len == 0 && expected,
+            "mediator CRC portable/hardware execution and 56-byte mediator layout")) {
+        print_result(runtime);
+        return 1;
+    }
+    io::printn(output);
     return 0;
+}
+
+fn int? check_complete_internal_abi() {
+    if (check_ordered_abi_source("free_shape", FRAME_FREE_ABI_SOURCE, true)! != 0) return 1;
+    if (check_ordered_abi_source("normal", FRAME_OWNING_ABI_SOURCE, false)! != 0) return 1;
+    String path = temp_path("crc-abi.rza");
+    write_file(path, CRC_ABI_SOURCE)!;
+    String core = dstring::temp(emit_artifact(path, temp_path("crc-abi.c"))!).str_view();
+    if (check_crc_abi_artifact(core)! != 0) return 1;
+    return run_crc_abi_driver(core);
 }
 
 fn int? check_direct_artifacts() {
@@ -760,7 +920,7 @@ fn int? check_direct_artifacts() {
         inspect.len > 0 && inspect.contains("rez_deref_cell(m_Pinspect_0)") &&
         !inspect.contains("void *p_input_m");
     if (!expect(no_entry, "dead formals are dereferenced only by their operations")) return 1;
-    return check_direct_library_closed();
+    return 0;
 }
 
 fn int? procedure_calls_run() {
@@ -787,6 +947,8 @@ fn int? procedure_calls_run() {
     if (check_value_discard()! != 0) return 1;
     if (check_crc_value_runtime()! != 0) return 1;
     if (check_value_artifacts()! != 0) return 1;
+    if (check_complete_internal_abi()! != 0) return 1;
+    if (check_library_boundary()! != 0) return 1;
     io::printn("PROCEDURE_CALLS OK");
     return 0;
 }

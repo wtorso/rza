@@ -297,7 +297,7 @@ fn void c_emission_opens_only_direct_mediator_formals() @test {
 	code = emit();
 	assert(code.len == 0 && violations == 1 && lsp_diags.len() == 1);
 	assert(lsp_diags[0].rule == "STRUCT");
-	assert(lsp_diags[0].msg == "C emission for mediator formals is not implemented");
+	assert(lsp_diags[0].msg == "--emit-lib does not support mediator formals");
 	free_checker();
 }
 

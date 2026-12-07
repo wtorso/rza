@@ -238,7 +238,11 @@ when needed, a reset procedure frame. Actuals are resolved in positional order b
 instruction; no value argument aliases a caller value, and mediator forwarding preserves capability.
 Direct C lowering passes mediator snapshots as ordered by-value `RezCellMed` parameters, with an
 optional result pointer last. Passing a snapshot performs no call-entry dereference and exposes no
-new host ABI.
+new host ABI. `--emit-lib` rejects the whole program if any procedure has a mediator formal,
+whether that formal or procedure is used or called. It reports
+`VIOLATION line 0 [STRUCT]: --emit-lib does not support mediator formals` before output generation;
+an absent output remains absent and an existing output remains byte-identical. No public `rza_`
+wrapper is generated for mediator formals. `--emit-c` retains the direct internal ABI.
 
 A successful value return reads the result snapshot, drains the existing program-wide async FIFO,
 checks the drain result, closes the procedure frame and subtree, and only then publishes the
