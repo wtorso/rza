@@ -109,7 +109,7 @@ fn int? check_paths_and_indexed() {
     if (!expect(view_first == view_second &&
             view_first.starts_with(source_prefix(VIEW_ARTIFACT_SOURCE)) &&
             view_first.contains("rez_view_cell(") &&
-            view_first.contains("rez_cell_bounds(m_dynamic_m, 0, 8)"),
+            view_first.contains("rez_cell_bounds(ctx->m_dynamic_m, 0, 8)"),
             "view artifact paths, hash, or dynamic bounds")) return 1;
     char[] indexed = read_file("tests/fixtures/core/indexed.rza", artifact_source_buf[..])!;
     String first_c = dstring::temp(emit_artifact("tests/fixtures/core/indexed.rza",
@@ -149,9 +149,105 @@ fn String artifact_function(String text, String header) {
     return text[start..start + end + 3];
 }
 
+fn bool forbidden_program_global(String text) {
+    String[] patterns = {
+        "static RezContext g_runtime", "static RezCavity S_",
+        "_Alignas(REZ_ALIGNMENT) static char A_", "static void *c_",
+        "static RezCellMed m_", "static uint64_t v", "static bool v",
+        "static AcState_", "static bool ac_pending_", "static uint32_t ac_out_gen_",
+        "\nRezAsyncQueue g_async;", "static RzaResult g_result;",
+        "static RzaDiagnosticHandler g_diag;", "static void *g_diag_context;",
+        "static bool g_active;", "static bool g_boot_started;",
+    };
+    foreach (pattern : patterns) {
+        if (text.contains(pattern)) return true;
+    }
+    return false;
+}
+
+fn int? check_context_storage_artifact() {
+    String generated = dstring::temp(emit_artifact("tests/fixtures/async/async_fifo.rza",
+        temp_path("context-storage.c"))!).str_view();
+    String repeated = emit_artifact("tests/fixtures/async/async_fifo.rza",
+        temp_path("context-storage-repeat.c"))!;
+    bool complete = generated.contains("typedef struct RzaContext {") &&
+        generated.contains("    RezContext g_runtime;") &&
+        generated.contains("    RezCavity S_field;") &&
+        generated.contains("    RezCavity *f_field;") &&
+        generated.contains("    void *c_a;") && generated.contains("    RezCellMed m_a_m;") &&
+        generated.contains("    AcState_1 ac_state_1;") &&
+        generated.contains("    bool ac_pending_1;") &&
+        generated.contains("    uint32_t ac_out_gen_1;") &&
+        generated.contains("    RezAsyncQueue g_async;") &&
+        generated.contains("    RzaResult g_result;");
+    bool standalone = generated.contains("int main(void) {\n    static RzaContext ctx = {") &&
+        generated.contains(".f_field = &ctx.S_field") &&
+        generated.contains("(void)rez3asm_main(&ctx);") &&
+        generated.contains("return ctx.g_result.code == RZA_OK ? 0 : 1;") &&
+        !generated.contains("static RzaContext g_rza_default_context");
+    if (!expect(complete, "complete program-specific context storage")) return 1;
+    if (!expect(standalone, "standalone static context initialization")) return 1;
+    if (!expect(!forbidden_program_global(generated),
+            "standalone emits no file-scope mutable program state")) return 1;
+    if (!expect(generated == repeated, "context emission is byte-identical")) return 1;
+    String view = emit_artifact("tests/fixtures/views/view_sync.rza",
+        temp_path("context-view-storage.c"))!;
+    if (!expect(view.contains("    uint64_t voff_") && view.contains("    uint64_t vlen_") &&
+            view.contains("    uint64_t vnext_off_") && view.contains("    uint64_t vnext_len_") &&
+            !forbidden_program_global(view), "view snapshots move into context storage")) return 1;
+    return 0;
+}
+
+fn int? check_context_async_artifact() {
+    String generated = emit_artifact("tests/fixtures/library/lib_async.rza",
+        temp_path("context-async.c"))!;
+    bool body = generated.contains("static RzaResult ac_body_1(RzaContext *ctx) {") &&
+        generated.contains("ctx->ac_state_1.meds[0]") &&
+        generated.contains("rez_async_enqueue(&ctx->g_async, ac_run_1, ctx,") &&
+        generated.contains("&ctx->ac_pending_1))");
+    bool adapter = generated.contains("static RzaResult ac_run_1(void *opaque) {\n"
+        "    RzaContext *ctx = (RzaContext *)opaque;\n"
+        "    return ac_body_1(ctx);\n}\n");
+    bool drain = generated.contains("rez3asm_async_drain_single(RzaContext *ctx)") &&
+        generated.contains("assert(task.run == ac_run_1);") &&
+        generated.contains("status = ac_run_1(task.context);");
+    if (!expect(body && adapter && drain,
+            "async bodies are context-first behind unchanged queue adapters")) return 1;
+    String multiple = emit_artifact("tests/fixtures/async/async_fifo.rza",
+        temp_path("context-async-generic.c"))!;
+    if (!expect(multiple.contains("rez_async_drain(&ctx->g_async)"),
+            "generic async drain retains the runtime queue algorithm")) return 1;
+    return 0;
+}
+
+fn int? check_context_library_artifact() {
+    String library = emit_lib_artifact("tests/fixtures/library/lib_async.rza",
+        temp_path("context-library.c"))!;
+    bool temporary = text_count(library, "static RzaContext g_rza_default_context = {") == 1 &&
+        text_count(library, "/* Temporary Task 3 ABI 5 default context. */") == 1;
+    bool wrappers = library.contains("static bool p_bump(RzaContext *ctx)") &&
+        library.contains("RzaResult rza_bump(void)") &&
+        library.contains("RzaResult rza_boot(void)") &&
+        library.contains("RzaAwaitResult rza_await(void)");
+    if (!expect(temporary && wrappers && !forbidden_program_global(library),
+            "library has one temporary default and unchanged ABI 5 wrappers")) return 1;
+    String calls = emit_lib_artifact("bench/calls.rza", temp_path("context-calls.c"))!;
+    if (!expect(calls.contains("static bool p_work(RzaContext *ctx)") &&
+            calls.contains("if (!p_work(ctx)) goto rza_fault;") &&
+            calls.contains("RzaResult rza_work(void)"),
+            "internal calls are context-first without changing public exports")) return 1;
+    return 0;
+}
+
+fn int? check_context_artifacts() {
+    if (check_context_storage_artifact()! != 0) return 1;
+    if (check_context_async_artifact()! != 0) return 1;
+    return check_context_library_artifact();
+}
+
 fn int mediator_deref_count(String text) {
-    return text_count(text, "rez_deref_cell(m_x_m)") +
-        text_count(text, "rez_deref_cell_inline(m_x_m)");
+    return text_count(text, "rez_deref_cell(ctx->m_x_m)") +
+        text_count(text, "rez_deref_cell_inline(ctx->m_x_m)");
 }
 
 fn int? check_prefix_hoist_artifact() {
@@ -170,19 +266,19 @@ fn int? check_crc_variant(String body, String name, bool hardware) {
     String left = success ? "v0" : "v4";
     String right = success ? "v1" : "v5";
     String helper = hardware ? string::tformat("rez_crc32c_u64_x86(%s, %s)", left, right) :
-        string::tformat("rez_crc32c_u64(&g_runtime, %s, %s)", left, right);
+        string::tformat("rez_crc32c_u64(&ctx->g_runtime, %s, %s)", left, right);
     bool numeric = body.contains(helper) && (hardware || !body.contains("rez_crc32c_u64_x86"));
     String declaration = string::tformat("int64_t ret_P_%s;", name);
     String returned = success ? "v3" : "v6";
     String snapshot = string::tformat("ret_P_%s = %s;", name, returned);
     String publication = string::tformat(
         "if (rza_result != NULL) *rza_result = ret_P_%s;", name);
-    String reset = string::tformat("rez_frame_reset(&g_runtime, &f_P_%s", name);
-    String decay = string::tformat("rez_decay(&g_runtime, &f_P_%s);", name);
+    String reset = string::tformat("rez_frame_reset(&ctx->g_runtime, &ctx->f_P_%s", name);
+    String decay = string::tformat("rez_decay(&ctx->g_runtime, &ctx->f_P_%s);", name);
     bool one_epilogue = text_count(body, declaration) == 1 &&
         text_count(body, snapshot) == 1 && text_count(body, publication) == 1 &&
         text_count(body, "return true;") == 1 && text_count(body, "rza_fault:\n") == 1 &&
-        text_count(body, "if (g_result.code != RZA_OK) goto rza_fault;") == 1 &&
+        text_count(body, "if (ctx->g_result.code != RZA_OK) goto rza_fault;") == 1 &&
         text_count(body, reset) == 1 && text_count(body, decay) == 2 &&
         text_count(body, "RZA_FAULT_FRAME") == 1;
     int success_decay = value_artifact_offset(body, decay);
@@ -211,14 +307,14 @@ fn int? check_crc_value_artifact() {
             if (check_crc_variant(body, name, variant == 1)! != 0) return 1;
         }
     }
-    String header = "static bool p_crc_value(int64_t v0, int64_t v1, "
+    String header = "static bool p_crc_value(RzaContext *ctx, int64_t v0, int64_t v1, "
         "int64_t *rza_result) {";
     String dispatch = artifact_function(generated, header);
-    bool forwards = dispatch.contains("p_crc_value_crc0_sse42(v0, v1, rza_result)") &&
-        dispatch.contains("return p_crc_value_crc0_portable(v0, v1, rza_result);");
-    bool context = generated.contains(
-            "static RezContext g_runtime = { .next_generation = 1, .crc32c_hw = -1 };") &&
-        generated.contains("rez_crc32c_hardware(&g_runtime)");
+    bool forwards = dispatch.contains("p_crc_value_crc0_sse42(ctx, v0, v1, rza_result)") &&
+        dispatch.contains("return p_crc_value_crc0_portable(ctx, v0, v1, rza_result);");
+    bool context = generated.contains("    RezContext g_runtime;") &&
+        generated.contains(".g_runtime = { .next_generation = 1, .crc32c_hw = -1 },") &&
+        generated.contains("rez_crc32c_hardware(&ctx->g_runtime)");
     if (!expect(forwards && context,
             "CRC dispatcher and generated runtime context")) return 1;
     return 0;
@@ -233,11 +329,11 @@ fn int? check_cleanup_exhaustion_artifact() {
     String library = emit_lib_artifact(source, temp_path("cleanup-exhaustion.c"))!;
     bool success_changed;
     library = float_artifact_replace(library, "    ret_P_succeed = v0;\n",
-        "    g_runtime.next_generation = UINT32_MAX;\n    ret_P_succeed = v0;\n",
+        "    ctx->g_runtime.next_generation = UINT32_MAX;\n    ret_P_succeed = v0;\n",
         &success_changed);
     bool fault_changed;
     library = float_artifact_replace(library, "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n",
-        "    g_runtime.next_generation = UINT32_MAX;\n"
+        "    ctx->g_runtime.next_generation = UINT32_MAX;\n"
         "    if (rez_i64_cadd(v1, 1LL, &v2)) {\n", &fault_changed);
     if (!expect(success_changed && fault_changed, "cleanup exhaustion mutation anchors")) return 1;
     DString driver = dstring::temp(library);
@@ -246,11 +342,13 @@ fn int? check_cleanup_exhaustion_artifact() {
         "    int64_t result = 0;\n"
         "    RzaResult status = rza_succeed(&result);\n"
         "    if (status.code != RZA_OK || result != 42) return 2;\n"
-        "    if (g_runtime.next_generation != UINT32_MAX) return 3;\n"
-        "    g_runtime.next_generation = 3;\n"
+        "    if (g_rza_default_context.g_runtime.next_generation != UINT32_MAX) "
+        "return 3;\n"
+        "    g_rza_default_context.g_runtime.next_generation = 3;\n"
         "    status = rza_fail();\n"
         "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW) return 4;\n"
-        "    if (g_runtime.next_generation != UINT32_MAX) return 5;\n"
+        "    if (g_rza_default_context.g_runtime.next_generation != UINT32_MAX) "
+        "return 5;\n"
         "    return 0;\n}\n");
     String driver_path = temp_path("cleanup-exhaustion-driver.c");
     String executable = temp_path("cleanup-exhaustion-driver.exe");
@@ -273,8 +371,8 @@ fn int? check_cleanup_exhaustion_artifact() {
 fn int? check_crc_dispatch_artifact() {
     String generated = emit_artifact("bench/crc32c_hw.rza",
         temp_path("crc-dispatch.c"))!;
-    if (!expect(generated.contains("static bool p_checksum_crc0_portable(void)") &&
-            generated.contains("static bool p_checksum_crc0_sse42(void)") &&
+    if (!expect(generated.contains("static bool p_checksum_crc0_portable(RzaContext *ctx)") &&
+            generated.contains("static bool p_checksum_crc0_sse42(RzaContext *ctx)") &&
             generated.contains("rez_crc32c_u64_x86(v3"),
             "CRC procedure has portable and hardware variants")) return 1;
     return check_crc_value_artifact();
@@ -283,41 +381,45 @@ fn int? check_crc_dispatch_artifact() {
 fn int? check_async_drain_artifact() {
     String synchronous = emit_artifact("tests/fixtures/core/hoist_prefix.rza",
         temp_path("sync-no-drain.c"))!;
-    if (!expect(!synchronous.contains("g_async.count"),
+    if (!expect(!synchronous.contains("ctx->g_async.count"),
             "programs without async tasks omit the queue check")) return 1;
     String library = emit_lib_artifact("bench/calls.rza",
         temp_path("sync-library-drain.c"))!;
-    String core = artifact_function(library, "static bool p_work(void) {");
+    String core = artifact_function(library, "static bool p_work(RzaContext *ctx) {");
     String wrapper = artifact_function(library, "RzaResult rza_work(void) {");
-    String driver = artifact_function(library, "static bool p_workload(void) {");
-    String boot = artifact_function(library, "static bool rez3asm_boot(void) {");
-    if (!expect(!core.contains("g_async.count") &&
-            wrapper.contains("    (void)p_work();\n    if (g_async.count != 0)") &&
-            wrapper.contains("rez_async_drain(&g_async);") && wrapper.contains("rez_decay") &&
-            driver.contains("g_async.count") && boot.contains("g_async.count"),
+    String driver = artifact_function(library, "static bool p_workload(RzaContext *ctx) {");
+    String boot = artifact_function(library, "static bool rez3asm_boot(RzaContext *ctx) {");
+    if (!expect(!core.contains("ctx->g_async.count") &&
+            wrapper.contains("    (void)p_work(ctx);\n    if (ctx->g_async.count != 0)") &&
+            wrapper.contains("rez_async_drain(&ctx->g_async);") && wrapper.contains("rez_decay") &&
+            driver.contains("ctx->g_async.count") && boot.contains("ctx->g_async.count"),
             "library cores omit internal checks; wrappers retain them")) return 1;
     String asynchronous = emit_artifact("tests/fixtures/async/async_fifo.rza",
         temp_path("async-drain.c"))!;
-    if (!expect(asynchronous.contains("if (g_async.count != 0) (void)rez_async_drain") &&
-            !asynchronous.contains("\n    (void)rez_async_drain(&g_async);"),
+    if (!expect(asynchronous.contains("if (ctx->g_async.count != 0) (void)rez_async_drain") &&
+            !asynchronous.contains("\n    (void)rez_async_drain(&ctx->g_async);"),
             "async programs retain the conditional drain call")) return 1;
     String async_proc = emit_artifact("tests/fixtures/async/async_framefree_drain.rza",
         temp_path("async-proc-drain.c"))!;
-    String async_core = artifact_function(async_proc, "static bool p_framefree(void) {");
-    String async_main = artifact_function(async_proc, "static bool rez3asm_main(void) {");
-    if (!expect(async_core.contains("g_async.count") && async_main.contains("g_async.count"),
-            "async programs retain drains in procedures and at top level")) return 1;
+    String async_core = artifact_function(async_proc,
+        "static bool p_framefree(RzaContext *ctx) {");
+    String async_main = artifact_function(async_proc,
+        "static bool rez3asm_main(RzaContext *ctx) {");
+    bool drains = async_core.contains("ctx->g_async.count") &&
+        async_main.contains("ctx->g_async.count");
+    if (!expect(drains, "async programs retain drains in procedures and at top level")) return 1;
     String single = emit_lib_artifact("bench/async_single.rza",
         temp_path("async-single-drain.c"))!;
-    String direct = artifact_function(single, "rez3asm_async_drain_single(void) {");
+    String direct = artifact_function(single,
+        "rez3asm_async_drain_single(RzaContext *ctx) {");
     if (!expect(direct.contains("status = ac_run_1(task.context);") &&
             !direct.contains("status = task.run(task.context);") &&
-            single.contains("RzaAwaitResult drained = rez3asm_async_drain_single();"),
+            single.contains("RzaAwaitResult drained = rez3asm_async_drain_single(ctx);"),
             "one async callback uses a direct specialized drain")) return 1;
     String queue = emit_lib_artifact("bench/async_queue.rza",
         temp_path("async-queue-drain.c"))!;
     if (!expect(!queue.contains("rez3asm_async_drain_single") &&
-            queue.contains("RzaAwaitResult drained = rez_async_drain(&g_async);"),
+            queue.contains("RzaAwaitResult drained = rez_async_drain(&ctx->g_async);"),
             "multiple async callbacks retain the generic drain")) return 1;
     return 0;
 }
@@ -327,22 +429,22 @@ fn int? check_fault_helper_artifact() {
         temp_path("checked-helper.c"))!;
     if (!expect(text_count(checked, "static void rez3asm_fault(") == 1 &&
             !checked.contains("[[noreturn]]") &&
-            checked.contains("rez3asm_fault(RZA_FAULT_ARITHMETIC_OVERFLOW, 2,") &&
+            checked.contains("rez3asm_fault(ctx, RZA_FAULT_ARITHMETIC_OVERFLOW, 2,") &&
             !checked.contains("fprintf(stderr, \"FAULT line 2: arithmetic overflow"),
             "checked overflow uses the cold helper")) return 1;
     String bounds = emit_artifact("tests/fixtures/core/bounds_dynamic.rza",
         temp_path("bounds-helper.c"))!;
-    if (!expect(bounds.contains("rez3asm_fault(RZA_FAULT_OUT_OF_BOUNDS, 6,") &&
+    if (!expect(bounds.contains("rez3asm_fault(ctx, RZA_FAULT_OUT_OF_BOUNDS, 6,") &&
             !bounds.contains("fprintf(stderr, \"FAULT line 6: out of bounds"),
             "dynamic bounds use the cold helper")) return 1;
     String asynchronous = emit_artifact("tests/fixtures/async/async_repeat.rza",
         temp_path("async-cold-helpers.c"))!;
-    if (!expect(asynchronous.contains("rez3asm_fault(RZA_FAULT_ARENA, 1, \"cell\", \"x\");") &&
-            asynchronous.contains("rez3asm_fault(RZA_FAULT_FRAME, 0,") &&
-            asynchronous.contains("rez3asm_fault(RZA_FAULT_ASYNC_PENDING, 6,") &&
-            asynchronous.contains("rez3asm_fault(RZA_FAULT_ARENA, 6, \"out\", \"out\");") &&
-            asynchronous.contains("rez3asm_fault(RZA_FAULT_ASYNC_QUEUE, 6,") &&
-            asynchronous.contains("rez3asm_abort(6, \"bump\", \"x_m\");") &&
+    if (!expect(asynchronous.contains("rez3asm_fault(ctx, RZA_FAULT_ARENA, 1, \"cell\", \"x\");") &&
+            asynchronous.contains("rez3asm_fault(ctx, RZA_FAULT_FRAME, 0,") &&
+            asynchronous.contains("rez3asm_fault(ctx, RZA_FAULT_ASYNC_PENDING, 6,") &&
+            asynchronous.contains("rez3asm_fault(ctx, RZA_FAULT_ARENA, 6, \"out\", \"out\");") &&
+            asynchronous.contains("rez3asm_fault(ctx, RZA_FAULT_ASYNC_QUEUE, 6,") &&
+            asynchronous.contains("rez3asm_abort(ctx, 6, \"bump\", \"x_m\");") &&
             !asynchronous.contains("fprintf(stderr, \"FAULT line 6:") &&
             !asynchronous.contains("fprintf(stderr, \"ABORT line 6:"),
             "async ownership and queue diagnostics use cold helpers")) return 1;
@@ -357,23 +459,23 @@ fn int? check_fault_helper_artifact() {
 fn int? check_frame_free_artifact() {
     String hello = emit_lib_artifact("tests/fixtures/library/lib_hello.rza",
         temp_path("frame-free-hello.c"))!;
-    if (!expect(hello.contains("static bool p_greet(void) {") &&
-            text_count(hello, "rez_frame_reset(&g_runtime, &f_P_greet") == 1 &&
-            text_count(hello, "rez_decay(&g_runtime, &f_P_greet);") == 2,
+    if (!expect(hello.contains("static bool p_greet(RzaContext *ctx) {") &&
+            text_count(hello, "rez_frame_reset(&ctx->g_runtime, &ctx->f_P_greet") == 1 &&
+            text_count(hello, "rez_decay(&ctx->g_runtime, &ctx->f_P_greet);") == 2,
             "frame-free host cleans its frame on success and fault")) return 1;
     if (!expect(hello.contains("{ return rez_deref_cell(mediator); }") &&
             !hello.contains("{ return rez_deref_cell_inline(mediator); }"),
             "public deref wrapper keeps the portable helper")) return 1;
     String ring = emit_lib_artifact("bench/ring.rza",
         temp_path("frame-free-ring.c"))!;
-    if (!expect(text_count(ring, "if (!p_push()) goto rza_fault;") == 1 &&
+    if (!expect(text_count(ring, "if (!p_push(ctx)) goto rza_fault;") == 1 &&
             !ring.contains("rza_push();"),
             "internal calls bypass empty proc lifecycle")) return 1;
     String raised = emit_lib_artifact("tests/fixtures/library/lib_raise.rza",
         temp_path("frame-owning-raise.c"))!;
-    if (!expect(raised.contains("static bool p_setup(void) {") &&
+    if (!expect(raised.contains("static bool p_setup(RzaContext *ctx) {") &&
             raised.contains("RzaResult rza_setup(void) {") &&
-            text_count(raised, "rez_frame_reset(&g_runtime, &f_P_setup") == 1,
+            text_count(raised, "rez_frame_reset(&ctx->g_runtime, &ctx->f_P_setup") == 1,
             "frame-owning procedure keeps core and host wrappers separate")) return 1;
     String[] sources = {
         "tests/fixtures/cascades/cascade.rza", "bench/table.rza", "bench/parser.rza"
@@ -399,17 +501,17 @@ fn int? check_value_library_artifact() {
         temp_path("value-library.c"))!;
     String add = artifact_function(library,
         "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result) {");
-    int decay = value_artifact_offset(add, "rez_decay(&g_runtime, &f_P_add);");
+    int decay = value_artifact_offset(add, "rez_decay(&ctx->g_runtime, &ctx->f_P_add);");
     int publish = value_artifact_offset(add, "*rza_result = rza_host_result;");
     int fault_label = value_artifact_offset(add, "rza_fault:\n");
     bool staged = add.contains("int64_t rza_host_result;") &&
-        add.contains("(void)p_add(v0, v1, &rza_host_result);");
+        add.contains("(void)p_add(ctx, v0, v1, &rza_host_result);");
     bool add_safe = decay >= 0 && decay < publish && fault_label >= 0 &&
         !add[(sz)fault_label..].contains("*rza_result =");
     if (!expect(staged && add_safe,
             "value host stages and publishes only after cleanup")) return 1;
     String fail = artifact_function(library,
-        "static bool p_fail(int64_t v3, int64_t *rza_result) {");
+        "static bool p_fail(RzaContext *ctx, int64_t v3, int64_t *rza_result) {");
     fault_label = value_artifact_offset(fail, "rza_fault:\n");
     bool fail_safe = fail.len > 0 && fault_label >= 0 &&
         !fail[(sz)fault_label..].contains("*rza_result =");
@@ -436,6 +538,7 @@ fn int? artifacts_run() {
     reset_temp_dir()!;
     if (check_repeat_and_change()! != 0) return 1;
     if (check_paths_and_indexed()! != 0) return 1;
+    if (check_context_artifacts()! != 0) return 1;
     if (check_cleanup_exhaustion_artifact()! != 0) return 1;
     if (check_crc_dispatch_artifact()! != 0) return 1;
     if (check_prefix_hoist_artifact()! != 0) return 1;
@@ -624,10 +727,10 @@ fn int? check_numeric64_fault_case(Numeric64FaultCase item) {
     driver.appendf("#define NUMERIC64_EXPECTED_CODE %s\n", item.code);
     driver.appendf("#define NUMERIC64_EXPECTED_LINE %d\n", item.line);
     if (item.cell.len > 0) {
-        driver.appendf("#define NUMERIC64_DATA_CELL %s\n", item.cell);
+        driver.appendf("#define NUMERIC64_DATA_CELL g_rza_default_context.%s\n", item.cell);
     }
     if (item.out_cell.len > 0) {
-        driver.appendf("#define NUMERIC64_OUT_CELL %s\n", item.out_cell);
+        driver.appendf("#define NUMERIC64_OUT_CELL g_rza_default_context.%s\n", item.out_cell);
     }
     if (item.guard_offset > 0) {
         driver.appendf("#define NUMERIC64_GUARD_OFFSET %d\n", item.guard_offset);
@@ -813,14 +916,16 @@ fn int? run_float_fault_driver(FloatFaultCase item, String library,
     driver.appendf("#define FLOAT_EXPECTED_CODE RZA_FAULT_ARITHMETIC_OVERFLOW\n");
     driver.appendf("#define FLOAT_EXPECTED_LINE %d\n", item.line);
     if (item.data_cell.len > 0) {
-        driver.appendf("#define FLOAT_DATA_CELL %s\n", item.data_cell);
+        driver.appendf("#define FLOAT_DATA_CELL g_rza_default_context.%s\n", item.data_cell);
         driver.appendf("#define FLOAT_DATA_SIZE %d\n", item.data_size);
         driver.appendf("#define FLOAT_DATA_EXPECTED UINT64_C(0x%016x)\n", item.data_expected);
     }
     if (item.callback_offset > 0) {
         driver.appendf("#define FLOAT_CALLBACK_OFFSET %d\n", item.callback_offset);
     }
-    if (item.out_cell.len > 0) driver.appendf("#define FLOAT_OUT_CELL %s\n", item.out_cell);
+    if (item.out_cell.len > 0) {
+        driver.appendf("#define FLOAT_OUT_CELL g_rza_default_context.%s\n", item.out_cell);
+    }
     if (item.out_mediator.len > 0) {
         driver.appendf("#define FLOAT_OUT_MEDIATOR %s\n", item.out_mediator);
     }

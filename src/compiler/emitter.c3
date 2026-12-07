@@ -90,9 +90,9 @@ fn String Output.str_view(Output* out) {
 
 fn String fexpr(int fi) {
     Frame* f = &frames[fi];
-    if (f.is_field) return "f_field";
-    if (f.is_procframe) return cat({"&", f.cname});
-    return f.cname;
+    if (f.is_field) return "ctx->f_field";
+    if (f.is_procframe) return cat({"&ctx->", f.cname});
+    return context_expr(f.cname);
 }
 
 fn String label_cname(int block, String name) {
@@ -174,8 +174,8 @@ fn void emit_hoisted_meds(Output* out, int ind, int cell) {
         if (meds[mi].scope != 0 || meds[mi].view_source >= 0) continue;
         pad(out, ind);
         out.appendf("%s = rez_issue_cell(%s, %s, %s, %d);\n",
-                    meds[mi].cname, fexpr(meds[mi].owner),
-                    fexpr(cells[cell].home), cells[cell].cname, cells[cell].size);
+                    med_expr(mi), fexpr(meds[mi].owner),
+                    fexpr(cells[cell].home), cell_expr(cell), cells[cell].size);
     }
 }
 
@@ -192,8 +192,8 @@ fn void emit_decay_subtree(Output* out, int ind, int f) {
         assert(frames[cur].decay_id == decay_id);
         if (!frames[cur].is_field && !frames[cur].is_procframe) {
             pad(out, ind);
-            out.appendf("if (%s) rez_decay(&g_runtime, %s);\n",
-                        frames[cur].cname, frames[cur].cname);
+            out.appendf("if (%s) rez_decay(&ctx->g_runtime, %s);\n",
+                        context_expr(frames[cur].cname), context_expr(frames[cur].cname));
         }
         cur = subtree_next(f, cur);
     }
@@ -262,7 +262,7 @@ fn void emit_coded_fault(Output* out, int ind, String code, int line,
         String reason, String name) {
     pad(out, ind);
     String subject = name.len == 0 ? "NULL" : cat({ "\"", name, "\"" });
-    out.appendf("rez3asm_fault(%s, %d, \"%s\", %s);\n", code, line, reason, subject);
+    out.appendf("rez3asm_fault(ctx, %s, %d, \"%s\", %s);\n", code, line, reason, subject);
     pad(out, ind);
     out.append_string("goto rza_fault;\n");
 }
@@ -272,20 +272,17 @@ fn void emit_fault(Output* out, int ind, int line, String reason, String name) {
 }
 
 fn void emit_diagnostic_support(Output* out) {
-    out.append_string("static RzaResult g_result;\n");
-    if (g_lib_mode) {
-        out.append_string("static RzaDiagnosticHandler g_diag;\n");
-        out.append_string("static void *g_diag_context;\n");
-    }
-    out.append_string("static void rez3asm_diagnostic(uint32_t fault, int line,\n");
+    out.append_string("static void rez3asm_diagnostic(RzaContext *ctx,\n");
+    out.append_string("    uint32_t fault, int line,\n");
     out.append_string("    const char *operation, const char *subject) {\n");
     out.append_string("    RzaDiagnostic diagnostic = {\n");
     out.append_string("        fault, (uint32_t)line, operation, subject\n");
     out.append_string("    };\n");
     if (g_lib_mode) {
-        out.append_string("    if (g_diag != NULL) g_diag(diagnostic, g_diag_context);\n");
+        out.append_string("    if (ctx->g_diag != NULL) {\n");
+        out.append_string("        ctx->g_diag(diagnostic, ctx->g_diag_context);\n    }\n");
     } else {
-        out.append_string("    (void)diagnostic;\n");
+        out.append_string("    (void)ctx;\n    (void)diagnostic;\n");
         out.append_string("    if (fault == RZA_ABORT) {\n");
         out.append_string("        fprintf(\n");
         out.append_string("            stderr, \"ABORT line %d: cascade %s: \"\n");
@@ -305,30 +302,30 @@ fn void emit_diagnostic_support(Output* out) {
         out.append_string("    }\n");
     }
     out.append_string("}\n\n");
-    out.append_string("static void rez3asm_fault(uint32_t fault, int line,\n");
-    out.append_string("    const char *operation, const char *subject) {\n");
-    out.append_string("    if (g_result.code != RZA_OK) return;\n");
-    out.append_string("    g_result = (RzaResult){ fault, (uint32_t)line };\n");
-    out.append_string("    rez3asm_diagnostic(fault, line, operation, subject);\n");
+    out.append_string("static void rez3asm_fault(RzaContext *ctx, uint32_t fault,\n");
+    out.append_string("    int line, const char *operation, const char *subject) {\n");
+    out.append_string("    if (ctx->g_result.code != RZA_OK) return;\n");
+    out.append_string("    ctx->g_result = (RzaResult){ fault, (uint32_t)line };\n");
+    out.append_string("    rez3asm_diagnostic(ctx, fault, line, operation, subject);\n");
     out.append_string("}\n\n");
-    out.append_string("[[maybe_unused]] static void rez3asm_abort(\n");
+    out.append_string("[[maybe_unused]] static void rez3asm_abort(RzaContext *ctx,\n");
     out.append_string("    int line, const char *cascade, const char *name) {\n");
-    out.append_string("    rez3asm_diagnostic(RZA_ABORT, line, cascade, name);\n");
+    out.append_string("    rez3asm_diagnostic(ctx, RZA_ABORT, line, cascade, name);\n");
     out.append_string("}\n\n");
 }
 
 fn void emit_host_support(Output* out) {
     if (!g_lib_mode) return;
-    out.append_string("static bool g_active;\nstatic bool g_boot_started;\n");
-    out.append_string("static RzaResult rez3asm_entry_result(void) {\n");
+    out.append_string("static RzaResult rez3asm_entry_result(RzaContext *ctx) {\n");
+    out.append_string("    (void)ctx;\n");
     out.append_string("    return (RzaResult){ RZA_FAULT_ENTRY_STATE, 0 };\n}\n\n");
-    out.append_string("static bool rez3asm_host_enter(void) {\n");
-    out.append_string("    if (g_active) return false;\n");
-    out.append_string("    g_active = true;\n");
-    out.append_string("    g_result = (RzaResult){0};\n");
+    out.append_string("static bool rez3asm_host_enter(RzaContext *ctx) {\n");
+    out.append_string("    if (ctx->g_active) return false;\n");
+    out.append_string("    ctx->g_active = true;\n");
+    out.append_string("    ctx->g_result = (RzaResult){0};\n");
     out.append_string("    return true;\n}\n\n");
-    out.append_string("static RzaResult rez3asm_host_leave(void) {\n");
-    out.append_string("    g_active = false;\n    return g_result;\n}\n\n");
+    out.append_string("static RzaResult rez3asm_host_leave(RzaContext *ctx) {\n");
+    out.append_string("    ctx->g_active = false;\n    return ctx->g_result;\n}\n\n");
 }
 
 fn void emit_fault_support(Output* out) {
@@ -342,7 +339,7 @@ fn String async_snapshot_name(int mi) {
 
 fn String bounds_med_name(Instr* ins) {
     if (is_async_block(ins.block) && med_is_formal(ins.x)) return async_snapshot_name(ins.x);
-    return meds[ins.x].cname;
+    return med_expr(ins.x);
 }
 
 fn void emit_dynamic_bounds_guard(Output* out, int ind, Instr* ins) {
@@ -408,7 +405,7 @@ fn String deref_helper(Instr* ins) {
 fn void emit_hoist_guard(Output* out, int ind, Instr* ins) {
     String name = meds[ins.x].name;
     pad(out, ind);
-    out.appendf("void *p_%s = %s(%s);\n", name, deref_helper(ins), meds[ins.x].cname);
+    out.appendf("void *p_%s = %s(%s);\n", name, deref_helper(ins), med_expr(ins.x));
     pad(out, ind);
     out.appendf("if (!p_%s) {\n", name);
     emit_fault(out, ind + 1, ins.line, "dead mediator", name);
@@ -438,7 +435,7 @@ fn void emit_load(Output* out, int ind, Instr* ins, bool in_casc) {
     }
     if (!in_casc && !hoisted) {
         pad(out, ind);
-        out.appendf("{ void *p = %s(%s);\n", deref_helper(ins), meds[ins.x].cname);
+        out.appendf("{ void *p = %s(%s);\n", deref_helper(ins), med_expr(ins.x));
         pad(out, ind);
         out.append_string("if (!p) {\n");
         emit_fault(out, ind + 1, ins.line, "dead mediator", meds[ins.x].name);
@@ -499,7 +496,7 @@ fn void emit_store(Output* out, int ind, Instr* ins, bool in_casc) {
     }
     if (!in_casc && !hoisted) {
         pad(out, ind);
-        out.appendf("{ void *p = %s(%s);\n", deref_helper(ins), meds[ins.x].cname);
+        out.appendf("{ void *p = %s(%s);\n", deref_helper(ins), med_expr(ins.x));
         pad(out, ind);
         out.append_string("if (!p) {\n");
         emit_fault(out, ind + 1, ins.line, "dead mediator", meds[ins.x].name);
@@ -878,7 +875,7 @@ fn void emit_alu3(Output* out, int ind, Instr* ins) {
         out.appendf("%s = %s %s %s;\n",
             value_cname(ins.a), value_cname(ins.b), name, rhs.str_view());
     } else if (ins.alu_op == AluOp.CRC32C && !emit_crc_direct) {
-        out.appendf("%s = %s(&g_runtime, %s, %s);\n",
+        out.appendf("%s = %s(&ctx->g_runtime, %s, %s);\n",
             value_cname(ins.a), name, value_cname(ins.b), rhs.str_view());
     } else {
         out.appendf("%s = %s(%s, %s);\n",
@@ -922,13 +919,13 @@ fn void emit_view_build(Output* out, int ind, int mi) {
 	pad(out, ind);
 	out.append_string("if (!rez_view_cell(\n");
 	pad(out, ind + 1);
-	out.appendf("%s,\n", meds[source].cname);
+	out.appendf("%s,\n", med_expr(source));
 	pad(out, ind + 1);
-	out.appendf("%s,\n", view_snapshot_name(mi, "next_off"));
+	out.appendf("%s,\n", view_expr(mi, "next_off"));
 	pad(out, ind + 1);
-	out.appendf("%s,\n", view_snapshot_name(mi, "next_len"));
+	out.appendf("%s,\n", view_expr(mi, "next_len"));
 	pad(out, ind + 1);
-	out.appendf("%d, &%s\n", stride, meds[mi].cname);
+	out.appendf("%d, &%s\n", stride, med_expr(mi));
 	pad(out, ind);
 	out.append_string(")) {\n");
 	emit_fault(out, ind + 1, meds[mi].line, "invalid view", meds[mi].name);
@@ -938,38 +935,37 @@ fn void emit_view_build(Output* out, int ind, int mi) {
 
 fn void emit_view(Output* out, int ind, int mi, bool in_casc) {
 	pad(out, ind);
-	out.appendf("%s = %s;\n", view_snapshot_name(mi, "next_off"),
+	out.appendf("%s = %s;\n", view_expr(mi, "next_off"),
 	            view_operand_expr(meds[mi].view_offset));
 	pad(out, ind);
-	out.appendf("%s = %s;\n", view_snapshot_name(mi, "next_len"),
+	out.appendf("%s = %s;\n", view_expr(mi, "next_len"),
 	            view_operand_expr(meds[mi].view_length));
 	emit_view_build(out, ind, mi);
 	pad(out, ind);
-	out.appendf("%s = %s;\n", view_snapshot_name(mi, "off"),
-	            view_snapshot_name(mi, "next_off"));
+	out.appendf("%s = %s;\n", view_expr(mi, "off"), view_expr(mi, "next_off"));
 	pad(out, ind);
-	out.appendf("%s = %s;\n", view_snapshot_name(mi, "len"),
-	            view_snapshot_name(mi, "next_len"));
+	out.appendf("%s = %s;\n", view_expr(mi, "len"), view_expr(mi, "next_len"));
 	pad(out, ind);
-	out.appendf("%s = true;\n", view_snapshot_name(mi, "init"));
+	out.appendf("%s = true;\n", view_expr(mi, "init"));
 	if (!in_casc) return;
 	pad(out, ind);
-	out.appendf("p_%s = %s.cell;\n", meds[mi].name, meds[mi].cname);
+	out.appendf("p_%s = %s.cell;\n", meds[mi].name, med_expr(mi));
 }
 
 fn void emit_own(Output* out, int ind, Instr* ins) {
     switch (ins.op) {
         case Op.CAV:
             pad(out, ind);
-            out.appendf("%s = rez_cav_enter(&g_runtime,\n", frames[ins.x].cname);
+            out.appendf("%s = rez_cav_enter(&ctx->g_runtime,\n",
+                        context_expr(frames[ins.x].cname));
             pad(out, ind + 1);
-            out.appendf("%s, %s, A_%s, %d\n",
-                        frames[ins.x].cname, fexpr(ins.y),
+            out.appendf("%s, %s, ctx->A_%s, %d\n",
+                        context_expr(frames[ins.x].cname), fexpr(ins.y),
                         frames[ins.x].cname, frames[ins.x].cap);
             pad(out, ind);
             out.append_string(");\n");
             pad(out, ind);
-            out.appendf("if (!%s) {\n", frames[ins.x].cname);
+            out.appendf("if (!%s) {\n", context_expr(frames[ins.x].cname));
             emit_coded_fault(out, ind + 1, "RZA_FAULT_FRAME", ins.line,
                              "frame allocation", frames[ins.x].name);
             pad(out, ind);
@@ -977,9 +973,9 @@ fn void emit_own(Output* out, int ind, Instr* ins) {
         case Op.RES:
             pad(out, ind);
             out.appendf("%s = rez_cell_z(%s, %d);\n",
-                        cells[ins.x].cname, fexpr(ins.y), ins.a);
+                        cell_expr(ins.x), fexpr(ins.y), ins.a);
             pad(out, ind);
-            out.appendf("if (!%s) {\n", cells[ins.x].cname);
+            out.appendf("if (!%s) {\n", cell_expr(ins.x));
             emit_coded_fault(out, ind + 1, "RZA_FAULT_ARENA", ins.line,
                              "cell", cells[ins.x].name);
             pad(out, ind);
@@ -990,11 +986,11 @@ fn void emit_own(Output* out, int ind, Instr* ins) {
             int ci = meds[ins.x].cell;
             if (cells[ci].async_out) break;
             pad(out, ind);
-            out.appendf("%s = rez_issue_cell(\n", meds[ins.x].cname);
+            out.appendf("%s = rez_issue_cell(\n", med_expr(ins.x));
             pad(out, ind + 1);
             out.appendf("%s, %s, %s, %d\n",
                         fexpr(meds[ins.x].owner), fexpr(cells[ci].home),
-                        cells[ci].cname, cells[ci].size);
+                        cell_expr(ci), cells[ci].size);
             pad(out, ind);
             out.append_string(");\n");
         case Op.VIEW:
@@ -1007,11 +1003,11 @@ fn void emit_own(Output* out, int ind, Instr* ins) {
         case Op.DECAY:
             emit_decay_subtree(out, ind, ins.x);
             pad(out, ind);
-            out.appendf("if (%s) rez_decay(&g_runtime, %s);\n", fexpr(ins.x), fexpr(ins.x));
+            out.appendf("if (%s) rez_decay(&ctx->g_runtime, %s);\n", fexpr(ins.x), fexpr(ins.x));
         case Op.PROBE:
             pad(out, ind);
             out.appendf("printf(\"%%s\\n\", rez_deref_cell(%s) ? "
-                        "\"ALIVE\" : \"DEAD\");\n", meds[ins.x].cname);
+                        "\"ALIVE\" : \"DEAD\");\n", med_expr(ins.x));
         default: break;
     }
 }
@@ -1020,14 +1016,14 @@ fn void emit_clear_meds(Output* out, int ind, int cell) {
     for (int i = 0; i < cells[cell].med_count; i++) {
         int mi = cells[cell].med_idxs[i];
         pad(out, ind);
-        out.appendf("rez_cell_med_clear(&%s);\n", meds[mi].cname);
+        out.appendf("rez_cell_med_clear(&%s);\n", med_expr(mi));
     }
 }
 
 fn void emit_acasc_enqueue(Output* out, int ind, Instr* ins) {
     Cascade* ca = &cascades[ins.a];
     pad(out, ind);
-    out.appendf("if (ac_pending_%d) {\n", ca.seq);
+    out.appendf("if (ctx->ac_pending_%d) {\n", ca.seq);
     emit_coded_fault(out, ind + 1, "RZA_FAULT_ASYNC_PENDING", ca.line,
                      "async task", ca.name);
     pad(out, ind);
@@ -1035,9 +1031,9 @@ fn void emit_acasc_enqueue(Output* out, int ind, Instr* ins) {
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         pad(out, ind);
-        out.appendf("if (!rez_deref_cell(%s)) {\n", meds[mi].cname);
+        out.appendf("if (!rez_deref_cell(%s)) {\n", med_expr(mi));
         pad(out, ind + 1);
-        out.appendf("rez3asm_abort(%d, \"%s\", \"%s\");\n",
+        out.appendf("rez3asm_abort(ctx, %d, \"%s\", \"%s\");\n",
                     ca.line, ca.name, meds[mi].name);
         pad(out, ind + 1);
         out.appendf("goto casc_end_%d;\n", ca.seq);
@@ -1045,39 +1041,39 @@ fn void emit_acasc_enqueue(Output* out, int ind, Instr* ins) {
         out.append_string("}\n");
     }
     pad(out, ind);
-    out.appendf("if (ac_out_gen_%d == UINT32_MAX) {\n", ca.seq);
+    out.appendf("if (ctx->ac_out_gen_%d == UINT32_MAX) {\n", ca.seq);
     emit_coded_fault(out, ind + 1, "RZA_FAULT_ASYNC_QUEUE", ca.line,
                      "async output generation exhausted", "");
     pad(out, ind);
     out.append_string("}\n");
     pad(out, ind);
-    out.appendf("ac_out_gen_%d++;\n", ca.seq);
+    out.appendf("ctx->ac_out_gen_%d++;\n", ca.seq);
     pad(out, ind);
-    out.appendf("if (%s == NULL) {\n", cells[ca.out_cell].cname);
+    out.appendf("if (%s == NULL) {\n", cell_expr(ca.out_cell));
     pad(out, ind + 1);
     out.appendf("%s = rez_cell_z(%s, 8);\n",
-                cells[ca.out_cell].cname, fexpr(ca.out_frame));
+                cell_expr(ca.out_cell), fexpr(ca.out_frame));
     pad(out, ind);
     out.append_string("}\n");
     pad(out, ind);
-    out.appendf("if (!%s) {\n", cells[ca.out_cell].cname);
+    out.appendf("if (!%s) {\n", cell_expr(ca.out_cell));
     emit_coded_fault(out, ind + 1, "RZA_FAULT_ARENA", ca.line,
                      "out", cells[ca.out_cell].name);
     pad(out, ind);
     out.append_string("}\n");
     pad(out, ind);
-    out.appendf("memset(%s, 0, 8);\n", cells[ca.out_cell].cname);
+    out.appendf("memset(%s, 0, 8);\n", cell_expr(ca.out_cell));
     emit_clear_meds(out, ind, ca.out_cell);
     emit_async_value_capture(out, ca);
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         pad(out, ind);
-        out.appendf("rez_cell_med_copy(&ac_state_%d.meds[%d], &%s);\n",
-                    ca.seq, i, meds[mi].cname);
+        out.appendf("rez_cell_med_copy(&ctx->ac_state_%d.meds[%d], &%s);\n",
+                    ca.seq, i, med_expr(mi));
     }
     pad(out, ind);
-    out.appendf("if (!rez_async_enqueue(&g_async, ac_run_%d, "
-                "&ac_state_%d, &ac_pending_%d)) {\n", ca.seq, ca.seq, ca.seq);
+    out.appendf("if (!rez_async_enqueue(&ctx->g_async, ac_run_%d, "
+                "ctx, &ctx->ac_pending_%d)) {\n", ca.seq, ca.seq);
     emit_fault(out, ind + 1, ca.line, "async queue full", "");
     pad(out, ind);
     out.append_string("}\n");
@@ -1116,14 +1112,14 @@ fn void emit_casc_start(Output* out, int ind, Instr* ins) {
         assert(med_is_formal(mi) || meds[mi].gen > 0);
         pad(out, ind);
         out.appendf("void *p_%s = rez_deref_cell(%s);\n",
-                    meds[mi].name, meds[mi].cname);
+                    meds[mi].name, med_expr(mi));
     }
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         pad(out, ind);
         out.appendf("if (!p_%s) {\n", meds[mi].name);
         pad(out, ind + 1);
-        out.appendf("rez3asm_abort(%d, \"%s\", \"%s\");\n",
+        out.appendf("rez3asm_abort(ctx, %d, \"%s\", \"%s\");\n",
                     ca.line, ca.name, meds[mi].name);
         pad(out, ind + 1);
         out.appendf("goto casc_end_%d;\n", ca.seq);
@@ -1259,21 +1255,21 @@ fn void emit_async_publish_view(Output* out, int ind, int cell, int mi) {
     int ci = meds[mi].cell;
     int stride = cells[ci].layout >= 0 ? layouts[cells[ci].layout].size_bytes : 1;
     String source_name = meds[source].view_source >= 0
-        ? view_snapshot_name(source, "pub") : meds[source].cname;
+        ? view_snapshot_name(source, "pub") : med_expr(source);
     pad(out, ind);
     out.appendf("RezCellMed %s;\n", view_snapshot_name(mi, "pub"));
     pad(out, ind);
     out.appendf("rez_cell_med_clear(&%s);\n", view_snapshot_name(mi, "pub"));
     pad(out, ind);
-    out.appendf("if (%s) {\n", view_snapshot_name(mi, "init"));
+    out.appendf("if (%s) {\n", view_expr(mi, "init"));
     pad(out, ind + 1);
     out.append_string("if (!rez_view_cell(\n");
     pad(out, ind + 2);
     out.appendf("%s,\n", source_name);
     pad(out, ind + 2);
-    out.appendf("%s,\n", view_snapshot_name(mi, "off"));
+    out.appendf("%s,\n", view_expr(mi, "off"));
     pad(out, ind + 2);
-    out.appendf("%s,\n", view_snapshot_name(mi, "len"));
+    out.appendf("%s,\n", view_expr(mi, "len"));
     pad(out, ind + 2);
     out.appendf("%d, &%s\n", stride, view_snapshot_name(mi, "pub"));
     pad(out, ind + 1);
@@ -1284,7 +1280,7 @@ fn void emit_async_publish_view(Output* out, int ind, int cell, int mi) {
     out.append_string("}\n");
     pad(out, ind + 1);
     out.appendf("rez_cell_med_copy(&%s, &%s);\n",
-                meds[mi].cname, view_snapshot_name(mi, "pub"));
+                med_expr(mi), view_snapshot_name(mi, "pub"));
     pad(out, ind);
     out.append_string("}\n");
 }
@@ -1294,11 +1290,11 @@ fn void emit_async_publish(Output* out, int ind, int cell, int seq) {
         int mi = cells[cell].med_idxs[i];
         if (meds[mi].view_source >= 0) continue;
         pad(out, ind);
-        out.appendf("%s = rez_issue_cell_versioned(\n", meds[mi].cname);
+        out.appendf("%s = rez_issue_cell_versioned(\n", med_expr(mi));
         pad(out, ind + 1);
-        out.appendf("%s, %s, %s, %d, &ac_out_gen_%d\n",
+        out.appendf("%s, %s, %s, %d, &ctx->ac_out_gen_%d\n",
                     fexpr(meds[mi].owner), fexpr(cells[cell].home),
-                    cells[cell].cname, cells[cell].size, seq);
+                    cell_expr(cell), cells[cell].size, seq);
         pad(out, ind);
         out.append_string(");\n");
     }
@@ -1310,41 +1306,41 @@ fn void emit_async_publish(Output* out, int ind, int cell, int seq) {
 
 fn void emit_async_callback(Output* out, int ci) {
     Cascade* ca = &cascades[ci];
-    emit_async_state_decl(out, ca);
-    out.appendf("static AcState_%d ac_state_%d;\n", ca.seq, ca.seq);
-    out.appendf("static bool ac_pending_%d;\n", ca.seq);
-    out.appendf("static uint32_t ac_out_gen_%d = 1;\n", ca.seq);
-    out.appendf("static RzaResult ac_run_%d(void *context) {\n", ca.seq);
-    out.append_string("    (void)context;\n");
+    scan_async_values(ca);
+    out.appendf("static RzaResult ac_body_%d(RzaContext *ctx) {\n", ca.seq);
     emit_async_callback_values(out, ca);
     for (int i = 0; i < ca.med_count; i++) {
         int mi = ca.med_idxs[i];
         if (med_is_formal(mi)) {
             String snapshot = async_snapshot_name(mi);
-            out.appendf("    RezCellMed %s = ac_state_%d.meds[%d];\n",
+            out.appendf("    RezCellMed %s = ctx->ac_state_%d.meds[%d];\n",
                         snapshot, ca.seq, i);
             out.appendf("    void *p_%s = rez_deref_cell(%s);\n",
                         meds[mi].name, snapshot);
         } else {
-            out.appendf("    void *p_%s = rez_deref_cell(ac_state_%d.meds[%d]);\n",
+            out.appendf("    void *p_%s = rez_deref_cell(ctx->ac_state_%d.meds[%d]);\n",
                         meds[mi].name, ca.seq, i);
         }
         out.appendf("    if (!p_%s) {\n", meds[mi].name);
-        out.appendf("        rez3asm_abort(%d, \"%s\", \"%s\");\n",
+        out.appendf("        rez3asm_abort(ctx, %d, \"%s\", \"%s\");\n",
                     ca.line, ca.name, meds[mi].name);
-        out.appendf("        ac_pending_%d = false;\n", ca.seq);
+        out.appendf("        ctx->ac_pending_%d = false;\n", ca.seq);
         out.appendf("        return (RzaResult){ RZA_ABORT, %d };\n", ca.line);
         out.append_string("    }\n");
     }
     emit_casc_instructions(out, 1, ca);
     emit_async_callback_writeonly(out);
-    out.appendf("    ac_pending_%d = false;\n", ca.seq);
+    out.appendf("    ctx->ac_pending_%d = false;\n", ca.seq);
     emit_async_publish(out, 1, ca.out_cell, ca.seq);
     emit_drain_result_check(out);
     out.append_string("    return (RzaResult){0};\n");
     out.append_string("rza_fault:\n");
-    out.appendf("    ac_pending_%d = false;\n", ca.seq);
-    out.append_string("    return g_result;\n");
+    out.appendf("    ctx->ac_pending_%d = false;\n", ca.seq);
+    out.append_string("    return ctx->g_result;\n");
+    out.append_string("}\n");
+    out.appendf("static RzaResult ac_run_%d(void *opaque) {\n", ca.seq);
+    out.append_string("    RzaContext *ctx = (RzaContext *)opaque;\n");
+    out.appendf("    return ac_body_%d(ctx);\n", ca.seq);
     out.append_string("}\n\n");
 }
 
@@ -1362,23 +1358,23 @@ fn bool program_single_async() {
 }
 
 fn String async_drain_expr() {
-    if (program_single_async()) return "rez3asm_async_drain_single()";
-    return "rez_async_drain(&g_async)";
+    if (program_single_async()) return "rez3asm_async_drain_single(ctx)";
+    return "rez_async_drain(&ctx->g_async)";
 }
 
 fn void emit_drain_result_check(Output* out) {
-    out.append_string("    if (g_result.code != RZA_OK) goto rza_fault;\n");
+    out.append_string("    if (ctx->g_result.code != RZA_OK) goto rza_fault;\n");
 }
 
 fn void emit_async_drain(Output* out) {
     if (!program_has_async()) return;
-    out.appendf("    if (g_async.count != 0) (void)%s;\n", async_drain_expr());
+    out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
     emit_drain_result_check(out);
 }
 
 fn void emit_proc_drain(Output* out, bool lifecycle) {
     if (!program_has_async() && (!g_lib_mode || !lifecycle)) return;
-    out.appendf("    if (g_async.count != 0) (void)%s;\n", async_drain_expr());
+    out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
     emit_drain_result_check(out);
 }
 
@@ -1389,11 +1385,11 @@ fn void emit_async_callbacks(Output* out) {
 }
 
 fn void emit_async_cancel_support(Output* out) {
-    out.append_string("[[maybe_unused]] static void rez3asm_cancel_async(void) {\n");
-    out.append_string("    rez_async_cancel(&g_async);\n");
+    out.append_string("[[maybe_unused]] static void rez3asm_cancel_async(RzaContext *ctx) {\n");
+    out.append_string("    rez_async_cancel(&ctx->g_async);\n");
     for (sz i = 0; i < cascades.len(); i++) {
         if (cascades[i].is_async) {
-            out.appendf("    ac_pending_%d = false;\n", cascades[i].seq);
+            out.appendf("    ctx->ac_pending_%d = false;\n", cascades[i].seq);
         }
     }
     out.append_string("}\n\n");
@@ -1407,25 +1403,25 @@ fn void emit_async_single_drain(Output* out) {
     }
     assert(seq > 0);
     out.append_string("[[maybe_unused]] static RzaAwaitResult\n");
-    out.append_string("rez3asm_async_drain_single(void) {\n");
+    out.append_string("rez3asm_async_drain_single(RzaContext *ctx) {\n");
     out.append_string("    RzaAwaitResult drained = {0};\n");
-    out.append_string("    assert(g_async.count <= REZ_ASYNC_MAX);\n");
-    out.append_string("    while (g_async.count > 0) {\n");
-    out.append_string("        RezAsyncTask task = g_async.tasks[g_async.head];\n");
+    out.append_string("    assert(ctx->g_async.count <= REZ_ASYNC_MAX);\n");
+    out.append_string("    while (ctx->g_async.count > 0) {\n");
+    out.append_string("        RezAsyncTask task = ctx->g_async.tasks[ctx->g_async.head];\n");
     out.append_string("        RzaResult status;\n");
     out.appendf("        assert(task.run == ac_run_%d);\n", seq);
     out.append_string("        assert(task.context != NULL);\n");
-    out.append_string("        g_async.tasks[g_async.head] = (RezAsyncTask){0};\n");
-    out.append_string("        g_async.head = (g_async.head + 1) % REZ_ASYNC_MAX;\n");
-    out.append_string("        g_async.count--;\n");
+    out.append_string("        ctx->g_async.tasks[ctx->g_async.head] = (RezAsyncTask){0};\n");
+    out.append_string("        ctx->g_async.head = (ctx->g_async.head + 1) % REZ_ASYNC_MAX;\n");
+    out.append_string("        ctx->g_async.count--;\n");
     out.appendf("        status = ac_run_%d(task.context);\n", seq);
     out.append_string("        if (status.code == RZA_OK) drained.completed++;\n");
     out.append_string("        if (status.code != RZA_OK && status.code != RZA_ABORT) {\n");
     out.append_string("            drained.result = status;\n");
-    out.append_string("            rez_async_cancel(&g_async);\n");
+    out.append_string("            rez_async_cancel(&ctx->g_async);\n");
     out.append_string("            return drained;\n        }\n");
     out.append_string("    }\n");
-    out.append_string("    g_async.head = 0;\n    return drained;\n}\n\n");
+    out.append_string("    ctx->g_async.head = 0;\n    return drained;\n}\n\n");
 }
 
 
@@ -1456,9 +1452,9 @@ fn void emit_casc_end(Output* out, int ind, Instr* ins) {
     out.appendf("if (casc_ok_%d) {\n", ca.seq);
     pad(out, ind + 1);
     out.appendf("%s = rez_cell_z(%s, 8);\n",
-                cells[ca.out_cell].cname, fexpr(ca.out_frame));
+                cell_expr(ca.out_cell), fexpr(ca.out_frame));
     pad(out, ind + 1);
-    out.appendf("if (!%s) {\n", cells[ca.out_cell].cname);
+    out.appendf("if (!%s) {\n", cell_expr(ca.out_cell));
     emit_coded_fault(out, ind + 2, "RZA_FAULT_ARENA", ca.line,
                      "out", cells[ca.out_cell].name);
     pad(out, ind + 1);
@@ -1491,8 +1487,24 @@ fn void emit_proc_signature(Output* out, Proc* p, String cname) {
     out.append_string(")");
 }
 
+fn void emit_internal_proc_signature(Output* out, Proc* p, String cname) {
+    out.appendf("%s(RzaContext *ctx", cname);
+    for (int i = 0; i < p.param_count; i++) {
+        ProcParam param = proc_params[(sz)(p.first_param + i)];
+        if (param.kind == ProcParamKind.VALUE) {
+            out.appendf(", int64_t %s", value_cname(param.value));
+        } else {
+            assert(param.kind == ProcParamKind.MEDIATOR);
+            out.appendf(", RezCellMed %s", meds[param.med].cname);
+        }
+    }
+    if (p.returns_value) out.append_string(", int64_t *rza_result");
+    out.append_string(")");
+}
+
 fn void emit_proc_forward_arguments(Output* out, Proc* p, String result) {
-    bool separator = false;
+    out.append_string("ctx");
+    bool separator = true;
     for (int i = 0; i < p.param_count; i++) {
         ProcParam param = proc_params[(sz)(p.first_param + i)];
         if (param.kind == ProcParamKind.VALUE) {
@@ -1509,15 +1521,15 @@ fn void emit_proc_forward_arguments(Output* out, Proc* p, String result) {
 fn void emit_call(Output* out, int ind, Instr* ins) {
     Proc* callee = &procs[ins.x];
     pad(out, ind);
-    out.appendf("if (!%s(", callee.cname);
-    bool separator = false;
+    out.appendf("if (!%s(ctx", callee.cname);
+    bool separator = true;
     for (int i = 0; i < ins.c; i++) {
         CallArg arg = call_args[ins.b + i];
         if (arg.kind == ProcParamKind.VALUE) {
             out.appendf("%s%s", separator ? ", " : "", value_cname(arg.value));
         } else {
             assert(arg.kind == ProcParamKind.MEDIATOR);
-            out.appendf("%s%s", separator ? ", " : "", meds[arg.med].cname);
+            out.appendf("%s%s", separator ? ", " : "", med_expr(arg.med));
         }
         separator = true;
     }
@@ -1686,12 +1698,13 @@ fn bool proc_frame_free(int pi) {
 
 fn void emit_proc_entry(Output* out, Proc* p) {
     out.append_string("[[maybe_unused]] static bool ");
-    emit_proc_signature(out, p, p.cname);
+    emit_internal_proc_signature(out, p, p.cname);
     out.append_string(" {\n");
 }
 
 fn void emit_proc_frame_reset(Output* out, Proc* p) {
-    out.appendf("    if (!rez_frame_reset(&g_runtime, &%s, f_field, A_%s, %d)) {\n",
+    out.appendf("    if (!rez_frame_reset(&ctx->g_runtime, &ctx->%s, "
+                "ctx->f_field, ctx->A_%s, %d)) {\n",
                 frames[p.frame].cname, frames[p.frame].cname, frames[p.frame].cap);
     emit_coded_fault(out, 2, "RZA_FAULT_FRAME", p.line, "frame allocation", p.name);
     out.append_string("    }\n");
@@ -1699,13 +1712,13 @@ fn void emit_proc_frame_reset(Output* out, Proc* p) {
 
 fn void emit_proc_frame_decay(Output* out, Proc* p) {
     emit_decay_subtree(out, 1, p.frame);
-    out.appendf("    rez_decay(&g_runtime, &%s);\n", frames[p.frame].cname);
+    out.appendf("    rez_decay(&ctx->g_runtime, &ctx->%s);\n", frames[p.frame].cname);
 }
 
 fn void emit_cancel_on_fault(Output* out, int ind) {
     if (!program_has_async()) return;
     pad(out, ind);
-    out.append_string("rez3asm_cancel_async();\n");
+    out.append_string("rez3asm_cancel_async(ctx);\n");
 }
 
 fn void emit_proc_result_publish(Output* out, Proc* p) {
@@ -1741,7 +1754,7 @@ fn void emit_proc_body(Output* out, int pi, bool lifecycle) {
 }
 
 fn void emit_host_enter(Output* out) {
-    out.append_string("    if (!rez3asm_host_enter()) return rez3asm_entry_result();\n");
+    out.append_string("    if (!rez3asm_host_enter(ctx)) return rez3asm_entry_result(ctx);\n");
 }
 
 fn void emit_proc_host_call(Output* out, Proc* p, String result) {
@@ -1754,9 +1767,10 @@ fn void emit_proc_wrapper(Output* out, Proc* p) {
     out.append_string("RzaResult ");
     emit_proc_signature(out, p, cat({ "rza_", p.name }));
     out.append_string(" {\n");
+    emit_default_context_binding(out);
     emit_host_enter(out);
     emit_proc_host_call(out, p, "rza_result");
-    out.append_string("    return rez3asm_host_leave();\n}\n\n");
+    out.append_string("    return rez3asm_host_leave(ctx);\n}\n\n");
 }
 
 fn void emit_proc_host(Output* out, int pi) {
@@ -1764,24 +1778,25 @@ fn void emit_proc_host(Output* out, int pi) {
     out.append_string("RzaResult ");
     emit_proc_signature(out, p, cat({ "rza_", p.name }));
     out.append_string(" {\n");
+    emit_default_context_binding(out);
     if (p.returns_value) out.append_string("    int64_t rza_host_result;\n");
     emit_host_enter(out);
     emit_proc_frame_reset(out, p);
     String result = p.returns_value ? "&rza_host_result" : "rza_result";
     emit_proc_host_call(out, p, result);
     if (!program_has_async()) {
-        out.appendf("    if (g_async.count != 0) (void)%s;\n", async_drain_expr());
+        out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
     }
     emit_drain_result_check(out);
     emit_proc_frame_decay(out, p);
     if (p.returns_value) {
         out.append_string("    if (rza_result != NULL) *rza_result = rza_host_result;\n");
     }
-    out.append_string("    return rez3asm_host_leave();\n");
+    out.append_string("    return rez3asm_host_leave(ctx);\n");
     out.append_string("rza_fault:\n");
     emit_cancel_on_fault(out, 1);
     emit_proc_frame_decay(out, p);
-    out.append_string("    return rez3asm_host_leave();\n}\n\n");
+    out.append_string("    return rez3asm_host_leave(ctx);\n}\n\n");
 }
 
 fn void emit_proc(Output* out, int pi) {
@@ -1808,14 +1823,14 @@ fn void emit_proc(Output* out, int pi) {
     String portable = crc_variant_name(base, "portable");
     String hardware = crc_variant_name(base, "sse42");
     out.append_string("static bool ");
-    emit_proc_signature(out, p, portable);
+    emit_internal_proc_signature(out, p, portable);
     out.append_string(" {\n");
     emit_crc_direct = false;
     emit_proc_body(out, pi, true);
     out.append_string("#if REZ_CRC32C_X86\n#if REZ_CRC32C_GNU\n");
     out.append_string("__attribute__((target(\"sse4.2\")))\n#endif\n");
     out.append_string("static bool ");
-    emit_proc_signature(out, p, hardware);
+    emit_internal_proc_signature(out, p, hardware);
     out.append_string(" {\n");
     emit_crc_direct = true;
     emit_proc_body(out, pi, true);
@@ -1823,7 +1838,7 @@ fn void emit_proc(Output* out, int pi) {
     out.append_string("#endif\n");
     emit_proc_entry(out, p);
     out.append_string("#if REZ_CRC32C_X86\n");
-    out.appendf("    if (rez_crc32c_hardware(&g_runtime)) return %s(", hardware);
+    out.appendf("    if (rez_crc32c_hardware(&ctx->g_runtime)) return %s(", hardware);
     emit_proc_forward_arguments(out, p, "rza_result");
     out.append_string(");\n#endif\n");
     out.appendf("    return %s(", portable);
@@ -1833,18 +1848,18 @@ fn void emit_proc(Output* out, int pi) {
 }
 
 fn void emit_top_core(Output* out, String name) {
-    out.appendf("static bool %s(void) {\n", name);
+    out.appendf("static bool %s(RzaContext *ctx) {\n", name);
     scan_live_values(0, &function_live_values);
     assert(frames[0].is_field);
     assert(frames[0].cap >= 64 && frames[0].cap <= ARENA_FRAME_MAX);
     emit_value_decls(out, 1, &function_live_values);
-    out.appendf("    if (!rez_frame_reset(&g_runtime, f_field, NULL, A_field, %d)) {\n",
-                frames[0].cap);
+    out.appendf("    if (!rez_frame_reset(&ctx->g_runtime, "
+                "ctx->f_field, NULL, ctx->A_field, %d)) {\n", frames[0].cap);
     emit_coded_fault(out, 2, "RZA_FAULT_FRAME", 0, "frame allocation", "field");
     out.append_string("    }\n");
     emit_body(out, 0);
     if (g_lib_mode) {
-        out.appendf("    if (g_async.count != 0) (void)%s;\n", async_drain_expr());
+        out.appendf("    if (ctx->g_async.count != 0) (void)%s;\n", async_drain_expr());
     } else {
         emit_async_drain(out);
     }
@@ -1859,18 +1874,21 @@ fn void emit_top_core(Output* out, String name) {
 fn void emit_main(Output* out) {
     emit_top_core(out, "rez3asm_main");
     out.append_string("int main(void) {\n");
-    out.append_string("    (void)rez3asm_main();\n");
-    out.append_string("    return g_result.code == RZA_OK ? 0 : 1;\n}\n");
+    emit_context_initializer(out, "ctx", 1);
+    out.append_string("    (void)rez3asm_main(&ctx);\n");
+    out.append_string("    return ctx.g_result.code == RZA_OK ? 0 : 1;\n}\n");
 }
 
 fn void emit_boot(Output* out) {
     emit_top_core(out, "rez3asm_boot");
     out.append_string("RzaResult rza_boot(void) {\n");
-    out.append_string("    if (g_active || g_boot_started) return rez3asm_entry_result();\n");
-    out.append_string("    g_boot_started = true;\n");
+    emit_default_context_binding(out);
+    out.append_string("    if (ctx->g_active || ctx->g_boot_started) {\n");
+    out.append_string("        return rez3asm_entry_result(ctx);\n    }\n");
+    out.append_string("    ctx->g_boot_started = true;\n");
     emit_host_enter(out);
-    out.append_string("    (void)rez3asm_boot();\n");
-    out.append_string("    return rez3asm_host_leave();\n}\n");
+    out.append_string("    (void)rez3asm_boot(ctx);\n");
+    out.append_string("    return rez3asm_host_leave(ctx);\n}\n");
 }
 
 fn void emit_host_api(Output* out) {
@@ -1882,8 +1900,9 @@ fn void emit_host_api(Output* out) {
         assert(frames[i].name.len > 0);
         assert(frames[i].cname.len > 0);
         assert(frames[i].scope >= 0);
-        out.appendf("RezCavity *rza_frame_%s(void) { return %s; }\n",
-                    frames[i].name, fexpr((int)i));
+        out.appendf("RezCavity *rza_frame_%s(void) {\n", frames[i].name);
+        emit_default_context_binding(out);
+        out.appendf("    return %s;\n}\n", fexpr((int)i));
     }
     for (sz i = 0; i < meds.len(); i++) {
         if (med_has_symbolic_extent((int)i)) continue;
@@ -1893,139 +1912,39 @@ fn void emit_host_api(Output* out) {
         assert(meds[i].name.len > 0);
         assert(meds[i].gen > 0);
         out.appendf("RezCellMed rza_med_%s(void) {\n", meds[i].name);
+        emit_default_context_binding(out);
         if (!cells[ci].async_out && meds[i].view_source < 0) {
-            out.appendf("    if (!%s.cell) {\n", meds[i].cname);
-            out.appendf("        %s = rez_issue_cell(\n", meds[i].cname);
+            out.appendf("    if (!%s.cell) {\n", med_expr((int)i));
+            out.appendf("        %s = rez_issue_cell(\n", med_expr((int)i));
             out.appendf("            %s, %s, %s, %d\n",
                         fexpr(cells[ci].owner), fexpr(cells[ci].home),
-                        cells[ci].cname, cells[ci].size);
+                        cell_expr(ci), cells[ci].size);
             out.appendf("        );\n");
             out.append_string("    }\n");
         }
-        out.appendf("    return %s;\n", meds[i].cname);
+        out.appendf("    return %s;\n", med_expr((int)i));
         out.append_string("}\n");
     }
     out.append_string("uint32_t rza_rez3ext_abi(void) { return REZ3EXT_ABI; }\n");
     out.append_string("void rza_set_diagnostic_handler(\n");
     out.append_string("    RzaDiagnosticHandler handler, void *context) {\n");
-    out.append_string("    g_diag = handler;\n    g_diag_context = context;\n}\n");
+    emit_default_context_binding(out);
+    out.append_string("    ctx->g_diag = handler;\n    ctx->g_diag_context = context;\n}\n");
     out.append_string("RzaAwaitResult rza_await(void) {\n");
-    out.append_string("    if (!rez3asm_host_enter()) {\n");
+    emit_default_context_binding(out);
+    out.append_string("    if (!rez3asm_host_enter(ctx)) {\n");
     out.append_string("        return (RzaAwaitResult){\n");
     out.append_string("            .result = { RZA_FAULT_ENTRY_STATE, 0 }\n");
     out.append_string("        };\n");
     out.append_string("    }\n");
     out.appendf("    RzaAwaitResult drained = %s;\n", async_drain_expr());
-    out.append_string("    if (drained.result.code != RZA_OK) rez3asm_cancel_async();\n");
-    out.append_string("    drained.result = rez3asm_host_leave();\n");
+    out.append_string("    if (drained.result.code != RZA_OK) rez3asm_cancel_async(ctx);\n");
+    out.append_string("    drained.result = rez3asm_host_leave(ctx);\n");
     out.append_string("    return drained;\n}\n");
     out.append_string("void *rza_arena_alloc(RezCavity *cavity, uint64_t size) "
                       "{ return rez_cell_z(cavity, size); }\n");
     out.append_string("void *rza_deref_cell(RezCellMed mediator) "
                       "{ return rez_deref_cell(mediator); }\n");
-}
-
-fn void emit_proc_frame_storage(Output* out, int pi) {
-    if (proc_frame_free(pi)) out.append_string("[[maybe_unused]] ");
-    out.appendf("static RezCavity %s;\n", frames[procs[pi].frame].cname);
-    if (proc_frame_free(pi)) out.append_string("[[maybe_unused]] ");
-    out.appendf("_Alignas(REZ_ALIGNMENT) static char A_%s[%d];\n",
-                frames[procs[pi].frame].cname, frames[procs[pi].frame].cap);
-}
-
-fn void emit_view_snapshot_storage(Output* out, int mi) {
-    out.appendf("[[maybe_unused]] static uint64_t %s;\n",
-                view_snapshot_name(mi, "off"));
-    out.appendf("[[maybe_unused]] static uint64_t %s;\n",
-                view_snapshot_name(mi, "len"));
-    out.appendf("[[maybe_unused]] static uint64_t %s;\n",
-                view_snapshot_name(mi, "next_off"));
-    out.appendf("[[maybe_unused]] static uint64_t %s;\n",
-                view_snapshot_name(mi, "next_len"));
-    out.appendf("[[maybe_unused]] static bool %s;\n",
-                view_snapshot_name(mi, "init"));
-}
-
-fn void emit_global_med_and_view_storage(Output* out) {
-    for (sz i = 0; i < meds.len(); i++) {
-        assert(meds[i].cname.len > 0);
-        if (med_is_formal_root((int)i)) continue;
-        if (!med_has_symbolic_extent((int)i)) {
-            assert(meds[i].cell >= 0);
-            assert(meds[i].cell < (int)cells.len());
-            assert(meds[i].gen > 0);
-            if (meds[i].scope == 0) {
-                out.appendf("[[maybe_unused]] static RezCellMed %s;\n", meds[i].cname);
-            }
-        }
-        if (meds[i].view_source >= 0) emit_view_snapshot_storage(out, (int)i);
-    }
-}
-
-fn void emit_static_storage(Output* out) {
-    out.append_string(
-        "static RezContext g_runtime = { .next_generation = 1, .crc32c_hw = -1 };\n");
-    out.append_string("static RezCavity S_field;\n");
-    out.append_string("static RezCavity *f_field = &S_field;\n");
-    out.appendf("_Alignas(REZ_ALIGNMENT) static char A_field[%d];\n", frames[0].cap);
-    for (sz i = 0; i < frames.len(); i++) {
-        assert(frames[i].cname.len > 0);
-        assert(frames[i].cap >= 64);
-        assert(frames[i].cap <= ARENA_FRAME_MAX);
-        assert(frames[i].scope >= 0);
-        if (frames[i].scope == 0 && !frames[i].is_field) {
-            out.appendf("static RezCavity S_%s;\n", frames[i].cname);
-            out.appendf("static RezCavity *%s = &S_%s;\n",
-                        frames[i].cname, frames[i].cname);
-            out.appendf("_Alignas(REZ_ALIGNMENT) static char A_%s[%d];\n",
-                        frames[i].cname, frames[i].cap);
-        }
-    }
-    for (sz i = 0; i < cells.len(); i++) {
-        assert(cells[i].owner >= 0);
-        assert(cells[i].owner < (int)frames.len());
-        assert(cells[i].home >= 0);
-        assert(cells[i].home < (int)frames.len());
-        if (cells[i].scope == 0) {
-            out.appendf("static void *%s;\n", cells[i].cname);
-        }
-    }
-    emit_global_med_and_view_storage(out);
-    for (sz i = 0; i < procs.len(); i++) {
-        assert(procs[i].frame >= 0);
-        assert(procs[i].frame < (int)frames.len());
-        assert(procs[i].block >= 0);
-        assert(procs[i].block < (int)blocks.len());
-        assert(procs[i].cname.len > 0);
-        emit_proc_frame_storage(out, (int)i);
-        int pscope = (int)i + 1;
-        for (sz j = 0; j < frames.len(); j++) {
-            if (frames[j].scope == pscope && !frames[j].is_procframe) {
-                out.appendf("static RezCavity S_%s;\n", frames[j].cname);
-                out.appendf("static RezCavity *%s = &S_%s;\n",
-                            frames[j].cname, frames[j].cname);
-                out.appendf("_Alignas(REZ_ALIGNMENT) static char A_%s[%d];\n",
-                            frames[j].cname, frames[j].cap);
-            }
-        }
-        for (sz j = 0; j < cells.len(); j++) {
-            if (cells[j].scope == pscope) {
-                out.appendf("static void *%s;\n", cells[j].cname);
-            }
-        }
-        for (sz j = 0; j < meds.len(); j++) {
-            if (med_is_formal_root((int)j)) continue;
-            if (!med_has_symbolic_extent((int)j)) {
-                assert(meds[j].cell >= 0);
-                assert(meds[j].cell < (int)cells.len());
-                assert(meds[j].gen > 0);
-            }
-            if (meds[j].scope == pscope) {
-                out.appendf("[[maybe_unused]] static RezCellMed %s;\n", meds[j].cname);
-            }
-        }
-    }
-    out.append_string("\n");
 }
 
 fn bool reject_mediator_formal_emission() {
@@ -2063,9 +1982,9 @@ fn String emit() {
     out.append_string("#if defined(_MSC_VER)\n");
     out.append_string("/* Generated labels may follow unconditional jumps. */\n");
     out.append_string("#pragma warning(disable: 4702)\n#endif\n\n");
+    emit_context_definition(&out);
+    if (g_lib_mode) emit_library_default_context(&out);
     emit_fault_support(&out);
-    emit_static_storage(&out);
-    out.append_string("RezAsyncQueue g_async;\n\n");
     emit_async_callbacks(&out);
     emit_async_cancel_support(&out);
     emit_async_single_drain(&out);
@@ -2073,7 +1992,7 @@ fn String emit() {
         Proc* p = &procs[i];
         if (g_lib_mode && proc_frame_free((int)i)) {
             out.append_string("static bool ");
-            emit_proc_signature(&out, p, p.cname);
+            emit_internal_proc_signature(&out, p, p.cname);
             out.append_string(";\n");
         }
         if (g_lib_mode) {
@@ -2082,7 +2001,7 @@ fn String emit() {
             out.append_string(";\n");
         } else {
             out.append_string("[[maybe_unused]] static bool ");
-            emit_proc_signature(&out, p, p.cname);
+            emit_internal_proc_signature(&out, p, p.cname);
             out.append_string(";\n");
         }
     }

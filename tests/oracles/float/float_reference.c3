@@ -1199,8 +1199,8 @@ fn String float_fma_helper(FloatWidth width) {
 fn void float_mutate_fma(String* text, FloatCase item) {
     bool single = item.width == FloatWidth.F32;
     String helper = float_fma_helper(item.width);
-    float_replace_required(text, "static bool rez3asm_main(void) {",
-        float_concat(helper, "static bool rez3asm_main(void) {"));
+    float_replace_required(text, "static bool rez3asm_main(RzaContext *ctx) {",
+        float_concat(helper, "static bool rez3asm_main(RzaContext *ctx) {"));
     String before_mul = single ? "v2 = rez_f32_mul(v0, v1);" : "v2 = rez_f64_mul(v0, v1);";
     String after_mul = single ? "v3 = rez_f32_fma_probe(v0, v1, rez_f32_from_bits(0xbf800000ULL));"
         : "v3 = rez_f64_fma_probe(v0, v1, rez_f64_from_bits(0xbff0000000000000ULL));";

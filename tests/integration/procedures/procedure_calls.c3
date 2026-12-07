@@ -43,10 +43,11 @@ const String CRC_VALUE_HOST = "\nstatic int exercise_crc_value(void) {\n"
     "    if (status.code != RZA_FAULT_ARITHMETIC_OVERFLOW || status.line != 8) return 5;\n"
     "    return 0;\n}\n\nint main(void) {\n"
     "    if (rza_boot().code != RZA_OK) return 10;\n"
-    "    bool hardware = rez_crc32c_hardware(&g_runtime);\n"
-    "#if REZ_CRC32C_X86\n    g_runtime.crc32c_hw = 0;\n#endif\n"
+    "    bool hardware = rez_crc32c_hardware(&g_rza_default_context.g_runtime);\n"
+    "#if REZ_CRC32C_X86\n    g_rza_default_context.g_runtime.crc32c_hw = 0;\n#endif\n"
     "    int status = exercise_crc_value();\n    if (status != 0) return 20 + status;\n"
-    "#if REZ_CRC32C_X86\n    if (hardware) {\n        g_runtime.crc32c_hw = 1;\n"
+    "#if REZ_CRC32C_X86\n    if (hardware) {\n"
+    "        g_rza_default_context.g_runtime.crc32c_hw = 1;\n"
     "        status = exercise_crc_value();\n"
     "        if (status != 0) return 40 + status;\n    }\n#endif\n"
     "    printf(\"CRC32C_VALUE_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
@@ -72,23 +73,26 @@ const String CRC_ABI_SOURCE =
     "    crc32c checksum, left, right\n    xor result, checksum, 0xffffffff\n"
     "    ret result\nret\n";
 const String CRC_ABI_HOST = "static_assert(sizeof(RezCellMed) == 56);\n"
-    "static int exercise_crc_abi(void) {\n"
+    "static int exercise_crc_abi(RzaContext *ctx) {\n"
     "    RezCellMed med = {0};\n"
     "    int64_t word = INT64_C(0x3837363534333231);\n"
     "    int64_t result = 0;\n"
-    "    if (!p_crc_shape(med, INT64_C(0xffffffff), med, word, med,\n"
+    "    if (!p_crc_shape(ctx, med, INT64_C(0xffffffff), med, word, med,\n"
     "            &result)) return 1;\n"
     "    if (result != INT64_C(1619493018)) return 2;\n"
-    "    if (!p_crc_shape(med, INT64_C(0xffffffff), med, word, med,\n"
+    "    if (!p_crc_shape(ctx, med, INT64_C(0xffffffff), med, word, med,\n"
     "            NULL)) return 3;\n"
     "    return 0;\n}\n\nint main(void) {\n"
-    "    if (!rez3asm_main()) return 10;\n"
-    "    bool hardware = rez_crc32c_hardware(&g_runtime);\n"
-    "#if REZ_CRC32C_X86\n    g_runtime.crc32c_hw = 0;\n#endif\n"
-    "    int status = exercise_crc_abi();\n"
+    "    static RzaContext ctx = {\n"
+    "        .g_runtime = { .next_generation = 1, .crc32c_hw = -1 },\n"
+    "        .f_field = &ctx.S_field,\n    };\n"
+    "    if (!rez3asm_main(&ctx)) return 10;\n"
+    "    bool hardware = rez_crc32c_hardware(&ctx.g_runtime);\n"
+    "#if REZ_CRC32C_X86\n    ctx.g_runtime.crc32c_hw = 0;\n#endif\n"
+    "    int status = exercise_crc_abi(&ctx);\n"
     "    if (status != 0) return 20 + status;\n"
-    "#if REZ_CRC32C_X86\n    if (hardware) {\n        g_runtime.crc32c_hw = 1;\n"
-    "        status = exercise_crc_abi();\n"
+    "#if REZ_CRC32C_X86\n    if (hardware) {\n        ctx.g_runtime.crc32c_hw = 1;\n"
+    "        status = exercise_crc_abi(&ctx);\n"
     "        if (status != 0) return 40 + status;\n    }\n#endif\n"
     "    printf(\"MEDIATOR_ABI_CRC_OK hardware=%d\\n\", hardware ? 1 : 0);\n"
     "    return 0;\n}\n";
@@ -553,15 +557,15 @@ fn int value_artifact_offset(String text, String needle) {
 fn int? check_frame_free_host_artifact(String library) {
     String header = "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result) {";
     String host = artifact_function(library, header);
-    String staged = "(void)p_add(v0, v1, &rza_host_result);";
-    String direct = "(void)p_add(v0, v1, rza_result);";
+    String staged = "(void)p_add(ctx, v0, v1, &rza_host_result);";
+    String direct = "(void)p_add(ctx, v0, v1, rza_result);";
     bool stages = host.contains("int64_t rza_host_result;") && host.contains(staged) &&
         !host.contains(direct);
     bool staged_ok = expect(stages, "frame-free host must stage the internal result");
     int call = value_artifact_offset(host, staged);
-    int drain = value_artifact_offset(host, "if (g_async.count != 0)");
-    int check = value_artifact_offset(host, "if (g_result.code != RZA_OK) goto rza_fault;");
-    int decay = value_artifact_offset(host, "rez_decay(&g_runtime, &f_P_add);");
+    int drain = value_artifact_offset(host, "if (ctx->g_async.count != 0)");
+    int check = value_artifact_offset(host, "if (ctx->g_result.code != RZA_OK) goto rza_fault;");
+    int decay = value_artifact_offset(host, "rez_decay(&ctx->g_runtime, &ctx->f_P_add);");
     int publish = value_artifact_offset(host, "*rza_result = rza_host_result;");
     bool ordered = call >= 0 && call < drain && drain < check && check < decay &&
         decay < publish;
@@ -574,8 +578,8 @@ fn int? check_frame_free_host_artifact(String library) {
 }
 
 fn int? check_shared_epilogue(String body, String name, bool value) {
-    int drain = value_artifact_offset(body, "if (g_async.count != 0)");
-    String decay_text = string::tformat("rez_decay(&g_runtime, &f_P_%s);", name);
+    int drain = value_artifact_offset(body, "if (ctx->g_async.count != 0)");
+    String decay_text = string::tformat("rez_decay(&ctx->g_runtime, &ctx->f_P_%s);", name);
     int decay = value_artifact_offset(body, decay_text);
     bool ordered = drain >= 0 && drain < decay;
     if (value) {
@@ -588,7 +592,7 @@ fn int? check_shared_epilogue(String body, String name, bool value) {
     }
     int fault_label = value_artifact_offset(body, "rza_fault:\n");
     bool fault_safe = fault_label >= 0 && !body[(sz)fault_label..].contains("*rza_result =") &&
-        body[(sz)fault_label..].contains("rez3asm_cancel_async();");
+        body[(sz)fault_label..].contains("rez3asm_cancel_async(ctx);");
     bool one_epilogue = text_count(body, "return true;") == 1 &&
         text_count(body, "rza_fault:\n") == 1 && !body.contains("RezAsyncQueue ");
     if (!expect(ordered && fault_safe && one_epilogue,
@@ -600,12 +604,12 @@ fn int? check_value_call_artifact() {
     String path = temp_path("value-epilogue.rza");
     write_file(path, VALUE_EPILOGUE_SOURCE)!;
     String core = dstring::temp(emit_artifact(path, temp_path("value-epilogue.c"))!).str_view();
-    String add_header = "static bool p_add(int64_t v0, int64_t v1, "
+    String add_header = "static bool p_add(RzaContext *ctx, int64_t v0, int64_t v1, "
         "int64_t *rza_result) {";
     String add = artifact_function(core, add_header);
-    String legacy = artifact_function(core, "static bool p_legacy(void) {");
-    bool calls = core.contains("if (!p_add(v3, v4, &v5)) goto rza_fault;") &&
-        core.contains("if (!p_add(v3, v4, NULL)) goto rza_fault;") &&
+    String legacy = artifact_function(core, "static bool p_legacy(RzaContext *ctx) {");
+    bool calls = core.contains("if (!p_add(ctx, v3, v4, &v5)) goto rza_fault;") &&
+        core.contains("if (!p_add(ctx, v3, v4, NULL)) goto rza_fault;") &&
         text_count(core, "RezAsyncQueue g_async;") == 1;
     if (!expect(calls, "bound and discarded calls share one program queue")) return 1;
     if (check_shared_epilogue(add, "add", true)! != 0) return 1;
@@ -617,12 +621,13 @@ fn int? check_value_artifacts() {
     write_file(path, VALUE_ARTIFACT_SOURCE)!;
     String core = dstring::temp(emit_artifact(path, temp_path("value-artifact.c"))!).str_view();
     if (!expect(core.contains(
-            "static bool p_add(int64_t v0, int64_t v1, int64_t *rza_result) {") &&
+            "static bool p_add(RzaContext *ctx, int64_t v0, int64_t v1, int64_t *rza_result) {") &&
             core.contains("    int64_t ret_P_add;\n    ret_P_add = v2;\n") &&
             core.contains("if (rza_result != NULL) *rza_result = ret_P_add;") &&
-            core.contains("if (!p_add(v3, v4, &v5)) goto rza_fault;") &&
-            core.contains("if (!p_add(v3, v4, NULL)) goto rza_fault;") &&
-            core.contains("static bool p_legacy(void) {"), "value call C artifact")) return 1;
+            core.contains("if (!p_add(ctx, v3, v4, &v5)) goto rza_fault;") &&
+            core.contains("if (!p_add(ctx, v3, v4, NULL)) goto rza_fault;") &&
+            core.contains("static bool p_legacy(RzaContext *ctx) {"),
+            "value call C artifact")) return 1;
     String library = emit_lib_artifact(path, temp_path("value-artifact-lib.c"))!;
     bool signatures = library.contains(
         "RzaResult rza_add(int64_t v0, int64_t v1, int64_t *rza_result)") &&
@@ -700,18 +705,19 @@ fn int? check_concrete_async_artifacts() {
         temp_path("concrete-async-lib.c"))!;
     String[] generated = { core, library };
     foreach (artifact : generated) {
-        String callback = artifact_function(artifact, "static RzaResult ac_run_1(void *context) {");
+        String callback = artifact_function(artifact,
+            "static RzaResult ac_body_1(RzaContext *ctx) {");
         bool direct = callback.contains(
-                "void *p_x_m = rez_deref_cell(ac_state_1.meds[0]);") &&
-            !callback.contains("[[maybe_unused]] RezCellMed m_x_m = ac_state_1.meds[0];") &&
+                "void *p_x_m = rez_deref_cell(ctx->ac_state_1.meds[0]);") &&
+            !callback.contains("[[maybe_unused]] RezCellMed m_x_m = ctx->ac_state_1.meds[0];") &&
             callback.contains("memcpy(&v0, (char*)p_x_m + 0, 8);") &&
             callback.contains("memcpy((char*)p_x_m + 0, &v1, 8);");
         if (!expect(direct, "concrete async callback retains base task-state access")) return 1;
     }
     String faults = emit_lib_artifact("tests/fixtures/library/lib_async_fault.rza",
         temp_path("concrete-async-fault-lib.c"))!;
-    bool all_direct = text_count(faults, "rez_deref_cell(ac_state_") == 4 &&
-        !faults.contains("[[maybe_unused]] RezCellMed m_x_m = ac_state_");
+    bool all_direct = text_count(faults, "rez_deref_cell(ctx->ac_state_") == 4 &&
+        !faults.contains("[[maybe_unused]] RezCellMed m_x_m = ctx->ac_state_");
     if (!expect(all_direct, "all concrete async fault callbacks retain direct access")) return 1;
     return 0;
 }
@@ -721,12 +727,12 @@ fn int? check_async_artifacts() {
     String path = temp_path("async-forward-artifact.rza");
     write_file(path, ASYNC_FORWARD_SOURCE)!;
     String core = dstring::temp(emit_artifact(path, temp_path("async-forward.c"))!).str_view();
-    String callback = artifact_function(core, "static RzaResult ac_run_1(void *context) {");
+    String callback = artifact_function(core, "static RzaResult ac_body_1(RzaContext *ctx) {");
     bool owned = core.contains("typedef struct { RezCellMed meds[2]; } AcState_1;") &&
-        core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_Pleaf_0);") &&
-        core.contains("rez_cell_med_copy(&ac_state_1.meds[1], &m_Pleaf_1);") &&
-        core.contains("    RezCellMed ac_med_m_Pleaf_0 = ac_state_1.meds[0];") &&
-        core.contains("    RezCellMed ac_med_m_Pleaf_1 = ac_state_1.meds[1];") &&
+        core.contains("rez_cell_med_copy(&ctx->ac_state_1.meds[0], &m_Pleaf_0);") &&
+        core.contains("rez_cell_med_copy(&ctx->ac_state_1.meds[1], &m_Pleaf_1);") &&
+        core.contains("    RezCellMed ac_med_m_Pleaf_0 = ctx->ac_state_1.meds[0];") &&
+        core.contains("    RezCellMed ac_med_m_Pleaf_1 = ctx->ac_state_1.meds[1];") &&
         callback.contains("rez_deref_cell(ac_med_m_Pleaf_0)") &&
         callback.contains("rez_deref_cell(ac_med_m_Pleaf_1)") &&
         callback.contains("rez_cell_bounds(ac_med_m_Pleaf_0") &&
@@ -737,14 +743,15 @@ fn int? check_async_artifacts() {
     path = temp_path("async-view-artifact.rza");
     write_file(path, ASYNC_VIEW_SOURCE)!;
     core = dstring::temp(emit_artifact(path, temp_path("async-view.c"))!).str_view();
-    callback = artifact_function(core, "static RzaResult ac_run_1(void *context) {");
+    callback = artifact_function(core, "static RzaResult ac_body_1(RzaContext *ctx) {");
     bool view_owned = core.contains("typedef struct { RezCellMed meds[1]; } AcState_1;") &&
-        core.contains("rez_cell_med_copy(&ac_state_1.meds[0], &m_P_captureXwindow_m);") &&
+        core.contains("rez_cell_med_copy(&ctx->ac_state_1.meds[0], "
+            "&ctx->m_P_captureXwindow_m);") &&
         core.contains(
-            "    RezCellMed ac_med_m_P_captureXwindow_m = ac_state_1.meds[0];") &&
+            "    RezCellMed ac_med_m_P_captureXwindow_m = ctx->ac_state_1.meds[0];") &&
         callback.contains("rez_deref_cell(ac_med_m_P_captureXwindow_m)") &&
         !callback.contains("RezCellMed m_P_captureXwindow_m =") &&
-        !core.contains("RezCellMed *meds") && !core.contains("ac_state_1.meds[0] = &");
+        !core.contains("RezCellMed *meds") && !core.contains("ctx->ac_state_1.meds[0] = &");
     if (!expect(view_owned,
             "async view capture copies its local view instead of storing a pointer")) {
         return 1;
@@ -831,8 +838,8 @@ fn int? check_library_boundary() {
 
 fn String abi_shape_header(String cname, String proc_name) {
     return string::tformat(
-        "static bool %s(RezCellMed m_P%s_0, int64_t v0, RezCellMed m_P%s_2, "
-        "int64_t v1, RezCellMed m_P%s_4, int64_t *rza_result) {",
+        "static bool %s(RzaContext *ctx, RezCellMed m_P%s_0, int64_t v0, "
+        "RezCellMed m_P%s_2, int64_t v1, RezCellMed m_P%s_4, int64_t *rza_result) {",
         cname, proc_name, proc_name, proc_name);
 }
 
@@ -844,14 +851,16 @@ fn int? check_ordered_abi_source(String name, String source, bool frame_free) {
     String signature = abi_shape_header(string::tformat("p_%s", name), name);
     String body = artifact_function(core, signature);
     String bound = string::tformat(
-        "if (!p_%s(m_raw_m, v3, m_raw_m, v4, m_raw_m, &v5)) goto rza_fault;", name);
+        "if (!p_%s(ctx, ctx->m_raw_m, v3, ctx->m_raw_m, v4, ctx->m_raw_m, &v5)) "
+        "goto rza_fault;", name);
     String discarded = string::tformat(
-        "if (!p_%s(m_raw_m, v3, m_raw_m, v4, m_raw_m, NULL)) goto rza_fault;", name);
+        "if (!p_%s(ctx, ctx->m_raw_m, v3, ctx->m_raw_m, v4, ctx->m_raw_m, NULL)) "
+        "goto rza_fault;", name);
     bool lifecycle = frame_free ? !body.contains("rez_frame_reset") :
-        body.contains(string::tformat("rez_frame_reset(&g_runtime, &f_P_%s", name));
+        body.contains(string::tformat("rez_frame_reset(&ctx->g_runtime, &ctx->f_P_%s", name));
     bool valid = body.len > 0 && lifecycle && core.contains(bound) &&
         core.contains(discarded) && !core.contains("RzaResult rza_") &&
-        !core.contains("&m_raw_m") && !core.contains("static RezCellMed m_P");
+        !core.contains("&ctx->m_raw_m") && !core.contains("static RezCellMed m_P");
     if (!expect(valid, "ordered normal/frame-free internal ABI artifact")) return 1;
     return 0;
 }
@@ -862,9 +871,10 @@ fn int? check_crc_abi_artifact(String core) {
     String hardware = artifact_function(core,
         abi_shape_header("p_crc_shape_crc0_sse42", "crc_shape"));
     String dispatch = artifact_function(core, abi_shape_header("p_crc_shape", "crc_shape"));
-    String args = "m_Pcrc_shape_0, v0, m_Pcrc_shape_2, v1, m_Pcrc_shape_4, rza_result";
+    String args = "ctx, m_Pcrc_shape_0, v0, m_Pcrc_shape_2, v1, "
+        "m_Pcrc_shape_4, rza_result";
     bool variants = portable.len > 0 && hardware.len > 0 && dispatch.len > 0 &&
-        portable.contains("rez_crc32c_u64(&g_runtime, v0, v1)") &&
+        portable.contains("rez_crc32c_u64(&ctx->g_runtime, v0, v1)") &&
         !portable.contains("rez_crc32c_u64_x86") &&
         hardware.contains("rez_crc32c_u64_x86(v0, v1)");
     bool hardware_forward = dispatch.contains(
@@ -922,20 +932,20 @@ fn int? check_direct_artifacts() {
     String path = temp_path("direct-artifact.rza");
     write_file(path, DIRECT_ARTIFACT_SOURCE)!;
     String core = dstring::temp(emit_artifact(path, temp_path("direct-artifact.c"))!).str_view();
-    String signature = "static bool p_mixed(RezCellMed m_Pmixed_0, int64_t v0, "
-        "RezCellMed m_Pmixed_2, int64_t v1, RezCellMed m_Pmixed_4, "
+    String signature = "static bool p_mixed(RzaContext *ctx, RezCellMed m_Pmixed_0, "
+        "int64_t v0, RezCellMed m_Pmixed_2, int64_t v1, RezCellMed m_Pmixed_4, "
         "int64_t *rza_result) {";
-    String bound = "if (!p_mixed(m_raw_m, v3, m_raw_m, v4, m_raw_m, &v5)) "
+    String bound = "if (!p_mixed(ctx, ctx->m_raw_m, v3, ctx->m_raw_m, v4, ctx->m_raw_m, &v5)) "
         "goto rza_fault;";
-    String discarded = "if (!p_mixed(m_raw_m, v3, m_raw_m, v4, m_raw_m, NULL)) "
+    String discarded = "if (!p_mixed(ctx, ctx->m_raw_m, v3, ctx->m_raw_m, v4, ctx->m_raw_m, NULL)) "
         "goto rza_fault;";
-    String hardware = "return p_mixed_crc0_sse42(m_Pmixed_0, v0, m_Pmixed_2, v1, "
-        "m_Pmixed_4, rza_result);";
-    String portable = "return p_mixed_crc0_portable(m_Pmixed_0, v0, m_Pmixed_2, v1, "
-        "m_Pmixed_4, rza_result);";
+    String hardware = "return p_mixed_crc0_sse42(ctx, m_Pmixed_0, v0, "
+        "m_Pmixed_2, v1, m_Pmixed_4, rza_result);";
+    String portable = "return p_mixed_crc0_portable(ctx, m_Pmixed_0, v0, "
+        "m_Pmixed_2, v1, m_Pmixed_4, rza_result);";
     bool ordered = core.contains(signature) && core.contains(bound) &&
         core.contains(discarded) && core.contains(hardware) && core.contains(portable) &&
-        !core.contains("&m_raw_m") && !core.contains("static RezCellMed m_Pmixed");
+        !core.contains("&ctx->m_raw_m") && !core.contains("static RezCellMed m_Pmixed");
     if (!expect(ordered, "ordered by-value mediator signatures forwarding and calls")) return 1;
     String mixed = artifact_function(core, signature);
     if (!expect(mixed.len > 0 && !mixed.contains("rez_deref_cell"),
@@ -944,8 +954,10 @@ fn int? check_direct_artifacts() {
     write_file(path, DEAD_FORMAL_SOURCE)!;
     core = dstring::temp(emit_artifact(path, temp_path("direct-dead-artifact.c"))!).str_view();
     String unused = artifact_function(core,
-        "static bool p_unused(RezCellMed m_Punused_0, int64_t *rza_result) {");
-    String inspect = artifact_function(core, "static bool p_inspect(RezCellMed m_Pinspect_0) {");
+        "static bool p_unused(RzaContext *ctx, RezCellMed m_Punused_0, "
+        "int64_t *rza_result) {");
+    String inspect = artifact_function(core,
+        "static bool p_inspect(RzaContext *ctx, RezCellMed m_Pinspect_0) {");
     bool no_entry = unused.len > 0 && !unused.contains("rez_deref_cell") &&
         inspect.len > 0 && inspect.contains("rez_deref_cell(m_Pinspect_0)") &&
         !inspect.contains("void *p_input_m");

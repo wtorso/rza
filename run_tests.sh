@@ -451,7 +451,7 @@ run_async_mutants() {
     local base="$BUILD/async-mutants"
     mkdir --parents "$base"
     if ! $TR tests/fixtures/library/lib_async_fault.rza --emit-lib -o "$base/cancel.c" ||
-            ! sed 's/rez_async_cancel(&g_async);/(void)\&g_async;/' \
+            ! sed 's/rez_async_cancel(&ctx->g_async);/(void)\&ctx->g_async;/' \
                 "$base/cancel.c" >"$base/no_cancel.c" ||
             ! rza_cc -DGENERATED_RZA=\"$base/no_cancel.c\" \
                 tests/fixtures/library/lib_async_fault.harness.c -o "$base/no_cancel.exe"; then
@@ -465,8 +465,8 @@ run_async_mutants() {
     ok async_cancel_mutation
 
     if ! $TR tests/fixtures/async/view_async_out_widen.rza --emit-c -o "$base/view.c" ||
-            ! sed -e 's/voff_m_tail_m,/0,/' -e 's/vlen_m_tail_m,/8,/' \
-                -e 's/vnext_off_m_tail_m,/0,/' -e 's/vnext_len_m_tail_m,/8,/' \
+            ! sed -e 's/ctx->voff_m_tail_m,/0,/' -e 's/ctx->vlen_m_tail_m,/8,/' \
+                -e 's/ctx->vnext_off_m_tail_m,/0,/' -e 's/ctx->vnext_len_m_tail_m,/8,/' \
                 "$base/view.c" >"$base/widened.c" ||
             ! rza_cc "$base/widened.c" -o "$base/widened.exe"; then
         bad async_view_mutation "build failed"
@@ -479,7 +479,7 @@ run_async_mutants() {
     ok async_view_mutation
 
     if ! $TR tests/fixtures/async/async_out_reuse.rza --emit-c -o "$base/gen.c" ||
-            ! sed 's/ac_out_gen_1 = 1;/ac_out_gen_1 = 4294967295;/' \
+            ! sed 's/\.ac_out_gen_1 = 1,/.ac_out_gen_1 = 4294967295,/' \
                 "$base/gen.c" >"$base/exhausted.c" ||
             ! rza_cc "$base/exhausted.c" -o "$base/exhausted.exe"; then
         bad async_generation_exhaustion "build failed"
@@ -622,7 +622,8 @@ run_c3_unit() {
             src/compiler/layout.c3 src/compiler/comptime.c3 \
             src/compiler/checker.c3 src/compiler/value_emit.c3 \
             src/compiler/verify.c3 \
-            src/compiler/float_emit.c3 src/compiler/emitter.c3 src/lsp/server.c3 \
+            src/compiler/float_emit.c3 src/compiler/context_emit.c3 \
+            src/compiler/emitter.c3 src/lsp/server.c3 \
             src/lsp/navigation.c3 src/lsp/completion.c3 src/lsp/references.c3 \
             src/memory_guard.c3 src/scratch_memory.c3 tests/unit/output_writer_test.c3 \
             tests/unit/memory_guard_test.c3 tests/unit/checker_budget_test.c3 \

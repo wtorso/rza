@@ -32,8 +32,9 @@ static int write_word(uint64_t offset, int64_t value) {
 }
 
 static bool queue_clear(void) {
-    return g_async.count == 0 && g_async.head == 0 &&
-        !ac_pending_1 && !ac_pending_2 && !ac_pending_3;
+    RzaContext *ctx = &g_rza_default_context;
+    return ctx->g_async.count == 0 && ctx->g_async.head == 0 &&
+        !ctx->ac_pending_1 && !ctx->ac_pending_2 && !ctx->ac_pending_3;
 }
 
 static void on_diagnostic(RzaDiagnostic diagnostic, void *context) {

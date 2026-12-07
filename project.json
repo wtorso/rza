@@ -22,6 +22,7 @@
         "src/compiler/checker.c3",
         "src/compiler/verify.c3",
         "src/compiler/float_emit.c3",
+        "src/compiler/context_emit.c3",
         "src/compiler/emitter.c3",
         "src/lsp/server.c3",
         "src/lsp/navigation.c3",

@@ -290,7 +290,7 @@ fn void c_emission_opens_only_direct_mediator_formals() @test {
 	g_lib_mode = false;
 	String code = emit();
 	assert(code.len > 0 && violations == 0);
-	assert(code.contains("static bool p_p(RezCellMed m_Pp_0)"));
+	assert(code.contains("static bool p_p(RzaContext *ctx, RezCellMed m_Pp_0)"));
 	free_checker();
 	prepare_checker("proc p(med input_m:ro):\nret\nret\n");
 	g_lib_mode = true;
@@ -319,7 +319,7 @@ fn void formal_sync_cascade_uses_runtime_liveness() @test {
 	String code = emit();
 	assert(code.len > 0 && violations == 0);
 	assert(code.contains("void *p_input_m = rez_deref_cell(m_Pgeneric_0);"));
-	assert(code.contains("rez3asm_abort(7, \"work\", \"input_m\");"));
+	assert(code.contains("rez3asm_abort(ctx, 7, \"work\", \"input_m\");"));
 	free_checker();
 }
 

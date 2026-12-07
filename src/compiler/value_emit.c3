@@ -258,7 +258,7 @@ fn void emit_async_value_capture(Output* out, Cascade* cascade) {
 	scan_async_values(cascade);
 	foreach (i, id : async_capture_values) {
 		pad(out, 2);
-		out.appendf("ac_state_%d.values[%d] = %s;\n",
+		out.appendf("ctx->ac_state_%d.values[%d] = %s;\n",
 			cascade.seq, i, value_cname(id));
 	}
 }
@@ -275,7 +275,7 @@ fn void emit_async_state_decl(Output* out, Cascade* cascade) {
 fn void emit_async_callback_values(Output* out, Cascade* cascade) {
 	foreach (id : async_live_values) emit_value_decl(out, 1, id);
 	foreach (i, id : async_capture_values) {
-		out.appendf("    %s = ac_state_%d.values[%d];\n",
+		out.appendf("    %s = ctx->ac_state_%d.values[%d];\n",
 			value_cname(id), cascade.seq, i);
 	}
 }

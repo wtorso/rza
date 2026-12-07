@@ -106,7 +106,8 @@ fn void async_capture_is_bounded_to_outer_runtime_reads() @test {
         "mov discarded, ONE\nload fresh, [first_out_m + 0]\n"
         "store [first_out_m + 0], fresh\nendc\nawait finished\nret\n");
     String code = emit();
-    sz caller_start = code.index_of("static bool rez3asm_main(void) {") ?? unreachable();
+    sz caller_start = code.index_of("static bool rez3asm_main(RzaContext *ctx) {") ??
+        unreachable();
     String caller_with_end = code[caller_start..];
     sz caller_end = caller_with_end.index_of("\nint main(void) {") ?? unreachable();
     String caller = caller_with_end[..caller_end];
@@ -119,8 +120,8 @@ fn void async_capture_is_bounded_to_outer_runtime_reads() @test {
     assert(code.contains(
         "typedef struct { RezCellMed meds[1]; int64_t values[1]; } AcState_1;"));
     assert(code.contains("typedef struct { RezCellMed meds[1]; } AcState_2;"));
-    assert(code.contains("ac_state_1.values[0] = v1;"));
-    assert(code.contains("v1 = ac_state_1.values[0];"));
+    assert(code.contains("ctx->ac_state_1.values[0] = v1;"));
+    assert(code.contains("v1 = ctx->ac_state_1.values[0];"));
     assert(!code.contains("ac_state_1.values[1]"));
     assert(!code.contains("int64_t v0 = 0;"));
     assert(code.contains("int64_t v2 = 0;"));
