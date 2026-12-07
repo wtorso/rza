@@ -794,3 +794,969 @@ fn int mediator_model_known_answers() {
     bool async_ok = mediator_model_async_known_answers();
     return regions_ok && calls_ok && direct_ok && sync_ok && async_ok ? 0 : 1;
 }
+
+const int MED_FUZZ_CELL_COUNT = 2;
+const int MED_FUZZ_CELL_BYTES = 32;
+const int MED_FUZZ_PROC_COUNT = 3;
+const int MED_FUZZ_OPERATION_COUNT = 5;
+
+enum MedFuzzScenario : char {
+    REPEATED_ACTUALS,
+    SAME_FORMAL_FORWARDING,
+    DIFFERENT_EXTENTS,
+    EMPTY_VIEW,
+    SHORT_VIEW,
+    DISJOINT_RW_ALIAS,
+    OVERLAPPING_RW_ALIAS,
+    UNUSED_DEAD_FORMAL,
+    SYNC_ABORT,
+    ASYNC_FORWARDING,
+    ASYNC_SNAPSHOT_STALENESS,
+    PARTIAL_WRITE,
+    EXACT_FIRST_FAULT,
+    ASYNC_FIFO,
+    ASYNC_CANCELLATION,
+    SYNC_ALIAS,
+}
+
+enum MedFuzzMutation : char {
+    NONE,
+    VALUE_FOR_MEDIATOR,
+    MEDIATOR_FOR_VALUE,
+    LAYOUT_MISMATCH,
+    CAPABILITY_MISMATCH,
+    NONDOMINATING_VALUE,
+    ARITY_FEW,
+    ARITY_MANY,
+    ASYNC_ROOT,
+}
+
+struct MedFuzzView {
+    int cell;
+    int offset;
+    int length;
+}
+
+struct MedFuzzWorld {
+    ulong seed;
+    MedFuzzScenario scenario;
+    MedFuzzMutation mutation;
+    MedFuzzView[2] views;
+    int[2] extents;
+    bool[2] field_roots;
+    bool[2] alive;
+    long amount;
+    long other;
+    bool[3] calls;
+    bool[2] view_enabled;
+    bool[MED_FUZZ_OPERATION_COUNT] operations;
+    int[MED_FUZZ_PROC_COUNT] params;
+    int emit_line;
+    int diagnostic_line;
+    int definition_line;
+    int fault_line;
+    int abort_line;
+}
+
+struct MedFuzzCell {
+    char[MED_FUZZ_CELL_BYTES] bytes;
+}
+
+struct MedFuzzExpectation {
+    bool valid;
+    MedFuzzMutation mutation;
+    int status;
+    String output;
+    String error;
+    MedFuzzCell[MED_FUZZ_CELL_COUNT] cells;
+    int completed_writes;
+}
+
+struct MedFuzzCoverage {
+    ulong valid_mask;
+    ulong invalid_mask;
+    int valid;
+    int invalid;
+}
+
+const ulong MED_FUZZ_VALID_MASK_ALL = ((ulong)1 << 16) - 1;
+const ulong MED_FUZZ_INVALID_MASK_ALL = ((ulong)1 << 9) - 2;
+
+MedFuzzCoverage mediator_fuzz_coverage;
+
+fn MedFuzzWorld mediator_fuzz_empty_world(ulong seed) {
+    MedFuzzWorld world = {
+        .seed = seed, .amount = 5 + (long)(seed % 7),
+        .other = 20 + (long)(seed % 11), .extents = { 3, 2 },
+        .field_roots = { true, true }, .alive = { true, true },
+        .calls = { true, true, true }, .view_enabled = { true, true },
+        .params = { 4, 3, 3 },
+    };
+    world.views[0] = { .cell = 0, .offset = 0, .length = 1 };
+    world.views[1] = { .cell = 1, .offset = 0, .length = 1 };
+    return world;
+}
+
+fn MedFuzzWorld mediator_fuzz_valid_world(ulong seed) {
+    MedFuzzWorld world = mediator_fuzz_empty_world(seed);
+    world.scenario = (MedFuzzScenario)(seed % 16);
+    mediator_fuzz_configure(&world);
+    return world;
+}
+
+fn MedFuzzWorld mediator_fuzz_invalid_world(ulong seed) {
+    MedFuzzWorld world = mediator_fuzz_empty_world(seed);
+    world.mutation = (MedFuzzMutation)(seed % 8 + 1);
+    world.scenario = world.mutation == MedFuzzMutation.ASYNC_ROOT ?
+        MedFuzzScenario.ASYNC_FORWARDING : MedFuzzScenario.SAME_FORMAL_FORWARDING;
+    mediator_fuzz_configure(&world);
+    if (world.mutation == MedFuzzMutation.ASYNC_ROOT) world.field_roots[1] = false;
+    return world;
+}
+
+fn String mediator_fuzz_source(MedFuzzWorld* world) {
+    DString source = dstring::temp();
+    world.emit_line = 0;
+    world.diagnostic_line = 0;
+    world.definition_line = 0;
+    world.fault_line = 0;
+    world.abort_line = 0;
+    mediator_fuzz_emit_declarations(world, &source);
+    for (int proc = 0; proc < MED_FUZZ_PROC_COUNT; proc++) {
+        mediator_fuzz_emit_procedure(world, &source, proc);
+    }
+    mediator_fuzz_emit_top(world, &source);
+    return source.str_view();
+}
+
+fn MedFuzzExpectation mediator_fuzz_expectation(MedFuzzWorld* world) {
+    assert(world.emit_line > 0);
+    if (world.mutation != MedFuzzMutation.NONE) return mediator_fuzz_invalid_expect(world);
+    return mediator_fuzz_execute(world);
+}
+
+fn void mediator_fuzz_configure(MedFuzzWorld* world) {
+    switch (world.scenario) {
+        case MedFuzzScenario.REPEATED_ACTUALS:
+            world.views[1] = world.views[0];
+            world.operations[0] = true;
+            world.operations[1] = true;
+        case MedFuzzScenario.SAME_FORMAL_FORWARDING:
+            world.operations[0] = true;
+            world.operations[1] = true;
+        case MedFuzzScenario.DIFFERENT_EXTENTS:
+            world.extents = { 4, 1 };
+            world.views[0].length = 2;
+            world.operations[0] = true;
+            world.operations[1] = true;
+        case MedFuzzScenario.EMPTY_VIEW:
+            world.views[1].length = 0;
+            world.operations[1] = true;
+        case MedFuzzScenario.SHORT_VIEW:
+            world.operations[0] = true;
+            world.operations[1] = true;
+            world.operations[2] = true;
+        case MedFuzzScenario.DISJOINT_RW_ALIAS:
+            world.views[0] = { .cell = 0, .offset = 0, .length = 1 };
+            world.views[1] = { .cell = 0, .offset = 1, .length = 1 };
+            world.operations[0] = true;
+            world.operations[1] = true;
+        case MedFuzzScenario.OVERLAPPING_RW_ALIAS:
+            world.views[0] = { .cell = 0, .offset = 0, .length = 2 };
+            world.views[1] = { .cell = 0, .offset = 0, .length = 1 };
+            world.operations[0] = true;
+            world.operations[1] = true;
+        case MedFuzzScenario.UNUSED_DEAD_FORMAL:
+            world.alive[1] = false;
+            world.operations[0] = true;
+        case MedFuzzScenario.SYNC_ABORT:
+            world.alive[1] = false;
+            world.operations[0] = true;
+            world.operations[3] = true;
+        case MedFuzzScenario.ASYNC_FORWARDING:
+        case MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS:
+        case MedFuzzScenario.ASYNC_FIFO:
+        case MedFuzzScenario.ASYNC_CANCELLATION:
+            world.operations[4] = true;
+        case MedFuzzScenario.PARTIAL_WRITE:
+            world.views[1].length = 0;
+            world.operations[0] = true;
+            world.operations[1] = true;
+        case MedFuzzScenario.EXACT_FIRST_FAULT:
+            world.views[1].length = 0;
+            world.alive[1] = false;
+            world.operations[0] = true;
+            world.operations[1] = true;
+        case MedFuzzScenario.SYNC_ALIAS:
+            world.views[1] = world.views[0];
+            world.operations[3] = true;
+    }
+}
+
+fn void mediator_fuzz_line(MedFuzzWorld* world, DString* source, String text) {
+    world.emit_line++;
+    source.append(text);
+    source.append("\n");
+}
+
+fn void mediator_fuzz_marked_line(MedFuzzWorld* world, DString* source,
+        String text, int* marked) {
+    *marked = world.emit_line + 1;
+    mediator_fuzz_line(world, source, text);
+}
+
+fn String mediator_fuzz_actual_name(MedFuzzWorld* world, int index) {
+    if (world.view_enabled[index]) return string::tformat("actual%d_m", index);
+    return string::tformat("root%d_m", world.views[index].cell);
+}
+
+fn void mediator_fuzz_emit_declarations(MedFuzzWorld* world, DString* source) {
+    mediator_fuzz_line(world, source, "layout Entry: value:i64");
+    if (world.mutation == MedFuzzMutation.LAYOUT_MISMATCH) {
+        mediator_fuzz_line(world, source, "layout Other: value:i64");
+    }
+    bool temporary = !world.alive[1] || !world.field_roots[1];
+    if (temporary) mediator_fuzz_line(world, source, "cav auxiliary, field");
+    mediator_fuzz_line(world, source,
+        string::tformat("res cell0, field, Entry[%d]", world.extents[0]));
+    mediator_fuzz_line(world, source, "med root0_m, cell0, field");
+    String layout = world.mutation == MedFuzzMutation.LAYOUT_MISMATCH ? "Other" : "Entry";
+    String home = temporary ? "auxiliary" : "field";
+    mediator_fuzz_line(world, source,
+        string::tformat("res cell1, %s, %s[%d]", home, layout, world.extents[1]));
+    mediator_fuzz_line(world, source,
+        string::tformat("med root1_m, cell1, %s", home));
+    for (int i = 0; i < 2; i++) {
+        if (!world.view_enabled[i]) continue;
+        MedFuzzView view = world.views[i];
+        mediator_fuzz_line(world, source, string::tformat(
+            "view actual%d_m, root%d_m, %d, %d", i, view.cell, view.offset, view.length));
+    }
+}
+
+fn String mediator_fuzz_formal(MedFuzzWorld* world, int proc, int index) {
+    if (proc == 0) {
+        String[4] names = {
+            "med left_m:rw:Entry", "amount", "med right_m:rw:Entry", "other",
+        };
+        return names[index];
+    }
+    if (proc == 1) {
+        String[3] names = { "med input_m:rw:Entry", "value", "med extra_m:rw:Entry" };
+        return names[index];
+    }
+    if (index == 0) {
+        if (world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+            return "med outer_m:ro";
+        }
+        return world.mutation == MedFuzzMutation.CAPABILITY_MISMATCH ?
+            "med outer_m:ro:Entry" : "med outer_m:rw:Entry";
+    }
+    String[2] names = { "value", "med second_m:rw:Entry" };
+    return names[index - 1];
+}
+
+fn void mediator_fuzz_emit_signature(MedFuzzWorld* world, DString* source, int proc) {
+    DString line = dstring::temp(string::tformat("proc p%d(", proc));
+    for (int i = 0; i < world.params[proc]; i++) {
+        if (i > 0) line.append(", ");
+        line.append(mediator_fuzz_formal(world, proc, i));
+    }
+    line.append("):");
+    mediator_fuzz_line(world, source, line.str_view());
+}
+
+fn String mediator_fuzz_call_text(MedFuzzWorld* world, int target, String[] args,
+        bool top, int count) {
+    DString line = dstring::temp(string::tformat("%scall p%d(", top ? "" : "    ", target));
+    for (int i = 0; i < count; i++) {
+        if (i > 0) line.append(", ");
+        line.append(args[i]);
+    }
+    line.append(")");
+    return line.str_view();
+}
+
+fn bool mediator_fuzz_forward_same(MedFuzzWorld* world) {
+    return world.scenario == MedFuzzScenario.SAME_FORMAL_FORWARDING;
+}
+
+fn void mediator_fuzz_emit_sync(MedFuzzWorld* world, DString* source) {
+    mediator_fuzz_marked_line(world, source,
+        "    casc sync_case: left_m,right_m -> sync_out[field]", &world.abort_line);
+    if (world.scenario == MedFuzzScenario.SYNC_ALIAS) {
+        mediator_fuzz_line(world, source, "        mov one, 1");
+        mediator_fuzz_line(world, source, "        store [left_m + 0].value, one");
+        mediator_fuzz_line(world, source, "        mov two, 2");
+        mediator_fuzz_line(world, source, "        store [right_m + 0].value, two");
+        mediator_fuzz_line(world, source, "        load first, [left_m + 0].value");
+        mediator_fuzz_line(world, source, "        mov three, 3");
+        mediator_fuzz_line(world, source, "        store [left_m + 0].value, three");
+        mediator_fuzz_line(world, source, "        load second, [right_m + 0].value");
+        mediator_fuzz_line(world, source, "        add total, first, second");
+        mediator_fuzz_line(world, source, "        print total");
+    } else {
+        mediator_fuzz_line(world, source, "        mov hidden, 7");
+        mediator_fuzz_line(world, source, "        store [left_m + 0].value, hidden");
+        mediator_fuzz_line(world, source, "        print hidden");
+    }
+    mediator_fuzz_line(world, source, "    endc");
+}
+
+fn void mediator_fuzz_emit_async_forward(MedFuzzWorld* world, DString* source) {
+    mediator_fuzz_line(world, source, "    acasc capture: left_m,right_m -> capture_out");
+    mediator_fuzz_line(world, source, "        load left, [left_m + 0].value");
+    mediator_fuzz_line(world, source, "        load right, [right_m + 0].value");
+    mediator_fuzz_line(world, source, "        add total, left, right");
+    mediator_fuzz_line(world, source, "        print total");
+    mediator_fuzz_line(world, source, "    endc");
+}
+
+fn void mediator_fuzz_emit_async_fifo(MedFuzzWorld* world, DString* source) {
+    mediator_fuzz_line(world, source, "    acasc fifo_a: left_m -> fifo_a_out");
+    mediator_fuzz_line(world, source, "        load value_a, [left_m + 0].value");
+    mediator_fuzz_line(world, source, "        print value_a");
+    mediator_fuzz_line(world, source, "    endc");
+    mediator_fuzz_line(world, source, "    acasc fifo_b: right_m -> fifo_b_out");
+    mediator_fuzz_line(world, source, "        load value_b, [right_m + 0].value");
+    mediator_fuzz_line(world, source, "        print value_b");
+    mediator_fuzz_line(world, source, "    endc");
+}
+
+fn void mediator_fuzz_emit_async_cancel(MedFuzzWorld* world, DString* source) {
+    mediator_fuzz_line(world, source, "    acasc cancel_a: left_m -> cancel_a_out");
+    mediator_fuzz_line(world, source, "        load value_a, [left_m + 0].value");
+    mediator_fuzz_line(world, source, "        print value_a");
+    mediator_fuzz_line(world, source, "    endc");
+    mediator_fuzz_line(world, source, "    acasc cancel_b: right_m -> cancel_b_out");
+    mediator_fuzz_line(world, source, "        mov maximum, 9223372036854775807");
+    mediator_fuzz_marked_line(world, source, "        cadd overflow, maximum, 1",
+        &world.fault_line);
+    mediator_fuzz_line(world, source, "    endc");
+    mediator_fuzz_line(world, source, "    acasc cancel_c: right_m -> cancel_c_out");
+    mediator_fuzz_line(world, source, "        load value_c, [right_m + 0].value");
+    mediator_fuzz_line(world, source, "        print value_c");
+    mediator_fuzz_line(world, source, "    endc");
+}
+
+fn void mediator_fuzz_emit_async(MedFuzzWorld* world, DString* source) {
+    switch (world.scenario) {
+        case MedFuzzScenario.ASYNC_FORWARDING:
+            mediator_fuzz_emit_async_forward(world, source);
+        case MedFuzzScenario.ASYNC_FIFO:
+            mediator_fuzz_emit_async_fifo(world, source);
+        case MedFuzzScenario.ASYNC_CANCELLATION:
+            mediator_fuzz_emit_async_cancel(world, source);
+        case MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS:
+            mediator_fuzz_line(world, source, "    acasc produce: left_m -> produced");
+            mediator_fuzz_line(world, source, "        load value, [left_m + 0].value");
+            mediator_fuzz_line(world, source, "    endc");
+        default:
+            return;
+    }
+}
+
+fn void mediator_fuzz_emit_p0(MedFuzzWorld* world, DString* source) {
+    if (world.operations[0]) {
+        mediator_fuzz_line(world, source, "    mov written, amount");
+        mediator_fuzz_line(world, source, "    store [left_m + 0].value, written");
+        mediator_fuzz_line(world, source, "    load shown, [left_m + 0].value");
+        mediator_fuzz_line(world, source, "    print shown");
+    }
+    if (world.operations[2]) {
+        mediator_fuzz_marked_line(world, source, "    view local_m, right_m, 0, 2",
+            &world.fault_line);
+    }
+    if (world.operations[1]) {
+        String target = world.operations[2] ? "local_m" : "right_m";
+        mediator_fuzz_line(world, source, "    mov other_value, other");
+        String store = string::tformat("    store [%s + 0].value, other_value", target);
+        if (world.operations[2]) {
+            mediator_fuzz_line(world, source, store);
+        } else {
+            mediator_fuzz_marked_line(world, source, store, &world.fault_line);
+        }
+        mediator_fuzz_line(world, source, "    load after, [left_m + 0].value");
+        mediator_fuzz_line(world, source, "    print after");
+    }
+    if (world.operations[3]) mediator_fuzz_emit_sync(world, source);
+    if (world.operations[4]) mediator_fuzz_emit_async(world, source);
+    mediator_fuzz_line(world, source, "    ret");
+}
+
+fn void mediator_fuzz_emit_p1(MedFuzzWorld* world, DString* source) {
+    if (world.calls[0]) {
+        mediator_fuzz_line(world, source, string::tformat("    mov other, %d", world.other));
+        String right = mediator_fuzz_forward_same(world) ? "input_m" : "extra_m";
+        String[4] args = { "input_m", "value", right, "other" };
+        mediator_fuzz_line(world, source, mediator_fuzz_call_text(world, 0, args[..],
+            false, world.params[0]));
+    }
+    mediator_fuzz_line(world, source, "    ret");
+}
+
+fn void mediator_fuzz_emit_p2(MedFuzzWorld* world, DString* source) {
+    if (world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+        mediator_fuzz_line(world, source, "    view saved_view_m, outer_m, 0, 1");
+    }
+    if (world.calls[1]) {
+        String left = world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS ?
+            "second_m" : "outer_m";
+        String[3] args = { left, "value", "second_m" };
+        String call = mediator_fuzz_call_text(world, 1, args[..], false, world.params[1]);
+        if (world.mutation == MedFuzzMutation.CAPABILITY_MISMATCH) {
+            mediator_fuzz_marked_line(world, source, call, &world.diagnostic_line);
+        } else {
+            mediator_fuzz_line(world, source, call);
+        }
+    }
+    if (world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+        mediator_fuzz_line(world, source, "    probe outer_m");
+        mediator_fuzz_line(world, source, "    probe saved_view_m");
+    }
+    mediator_fuzz_line(world, source, "    ret");
+}
+
+fn void mediator_fuzz_emit_procedure(MedFuzzWorld* world, DString* source, int proc) {
+    mediator_fuzz_emit_signature(world, source, proc);
+    switch (proc) {
+        case 0: mediator_fuzz_emit_p0(world, source);
+        case 1: mediator_fuzz_emit_p1(world, source);
+        default: mediator_fuzz_emit_p2(world, source);
+    }
+}
+
+fn void mediator_fuzz_emit_scope(MedFuzzWorld* world, DString* source) {
+    mediator_fuzz_line(world, source, "mov flag, 0");
+    mediator_fuzz_line(world, source, "brnz flag, actual_defined");
+    mediator_fuzz_line(world, source, "jmp actual_join");
+    mediator_fuzz_line(world, source, "actual_defined:");
+    mediator_fuzz_marked_line(world, source, "mov hidden, 42", &world.definition_line);
+    mediator_fuzz_line(world, source, "actual_join:");
+}
+
+fn void mediator_fuzz_emit_top_call(MedFuzzWorld* world, DString* source,
+        String first, String second) {
+    String mediator0 = world.mutation == MedFuzzMutation.VALUE_FOR_MEDIATOR ? "number" : first;
+    String value = world.mutation == MedFuzzMutation.MEDIATOR_FOR_VALUE ? first : "number";
+    if (world.mutation == MedFuzzMutation.NONDOMINATING_VALUE) value = "hidden";
+    String[4] args = { mediator0, value, second, "number" };
+    int count = world.params[2];
+    if (world.mutation == MedFuzzMutation.ARITY_FEW) count--;
+    if (world.mutation == MedFuzzMutation.ARITY_MANY) count++;
+    String call = mediator_fuzz_call_text(world, 2, args[..], true, count);
+    if (world.mutation != MedFuzzMutation.NONE &&
+            world.mutation != MedFuzzMutation.CAPABILITY_MISMATCH) {
+        mediator_fuzz_marked_line(world, source, call, &world.diagnostic_line);
+    } else {
+        mediator_fuzz_line(world, source, call);
+    }
+}
+
+fn void mediator_fuzz_emit_post(MedFuzzWorld* world, DString* source) {
+    if (world.operations[3]) {
+        mediator_fuzz_line(world, source, "med sync_out_m, sync_out, field");
+        mediator_fuzz_line(world, source, "probe sync_out_m");
+        mediator_fuzz_line(world, source,
+            string::tformat("load preserved, [%s + 0].value", mediator_fuzz_actual_name(world, 0)));
+        mediator_fuzz_line(world, source, "print preserved");
+    }
+    if (world.scenario == MedFuzzScenario.ASYNC_FORWARDING && world.operations[4]) {
+        mediator_fuzz_line(world, source, "med capture_out_m, capture_out, field");
+        mediator_fuzz_line(world, source, "probe capture_out_m");
+    }
+    if ((world.scenario == MedFuzzScenario.ASYNC_FORWARDING ||
+            world.scenario == MedFuzzScenario.ASYNC_FIFO) && world.operations[4]) {
+        mediator_fuzz_line(world, source, "await pending");
+        mediator_fuzz_line(world, source, "print pending");
+    }
+}
+
+fn void mediator_fuzz_emit_top(MedFuzzWorld* world, DString* source) {
+    mediator_fuzz_line(world, source, string::tformat("mov number, %d", world.amount));
+    mediator_fuzz_line(world, source, string::tformat("mov initial_other, %d", world.other));
+    mediator_fuzz_line(world, source, "store [root0_m + 0].value, number");
+    mediator_fuzz_line(world, source, "store [root1_m + 0].value, initial_other");
+    if (world.mutation == MedFuzzMutation.NONDOMINATING_VALUE) {
+        mediator_fuzz_emit_scope(world, source);
+    }
+    if (!world.alive[1]) mediator_fuzz_line(world, source, "decay auxiliary");
+    String first = mediator_fuzz_actual_name(world, 0);
+    String second = mediator_fuzz_actual_name(world, 1);
+    if (world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+        String[3] produce_args = { first, "number", first };
+        mediator_fuzz_line(world, source, mediator_fuzz_call_text(world, 1, produce_args[..],
+            true, world.params[1]));
+        mediator_fuzz_line(world, source, "med produced_m, produced, field");
+        if (world.calls[2]) mediator_fuzz_emit_top_call(world, source, "produced_m", first);
+        mediator_fuzz_line(world, source, "probe produced_m");
+    } else if (world.calls[2]) {
+        mediator_fuzz_emit_top_call(world, source, first, second);
+    }
+    mediator_fuzz_emit_post(world, source);
+    mediator_fuzz_line(world, source, "ret");
+}
+
+struct MedFuzzRef {
+    int cell;
+    int offset;
+    int length;
+    bool alive;
+    bool field_root;
+    bool out_snapshot;
+    uint generation;
+    String name;
+}
+
+enum MedFuzzTaskKind : char { SUM, LEFT, RIGHT, FAULT, PUBLISH }
+
+struct MedFuzzTask {
+    MedFuzzTaskKind kind;
+    MedFuzzRef left;
+    MedFuzzRef right;
+    int line;
+}
+
+struct MedFuzzRuntime {
+    MedFuzzWorld* world;
+    MedFuzzExpectation expected;
+    DString output;
+    MedFuzzTask[4] tasks;
+    int head;
+    int count;
+    uint publication_generation;
+    int completed_async;
+    bool sync_published;
+    bool async_published;
+    bool cancelled;
+}
+
+fn void mediator_fuzz_print_text(MedFuzzRuntime* runtime, String text) {
+    if (runtime.output.len() > 0) runtime.output.append("\n");
+    runtime.output.append(text);
+}
+
+fn void mediator_fuzz_print_long(MedFuzzRuntime* runtime, long value) {
+    mediator_fuzz_print_text(runtime, string::tformat("%d", value));
+}
+
+fn bool mediator_fuzz_ref_alive(MedFuzzRuntime* runtime, MedFuzzRef ref) {
+    if (!ref.alive) return false;
+    return !ref.out_snapshot || ref.generation == runtime.publication_generation;
+}
+
+fn void mediator_fuzz_encode(MedFuzzCell* cell, int offset, long value) {
+    ulong bits = (ulong)value;
+    for (int i = 0; i < 8; i++) {
+        cell.bytes[offset + i] = (char)(bits & 0xff);
+        bits >>= 8;
+    }
+}
+
+fn long mediator_fuzz_decode(MedFuzzCell* cell, int offset) {
+    ulong bits;
+    for (int i = 0; i < 8; i++) {
+        bits |= ((ulong)cell.bytes[offset + i] & 0xff) << (i * 8);
+    }
+    return (long)bits;
+}
+
+fn bool mediator_fuzz_access(MedFuzzRuntime* runtime, MedFuzzRef ref) {
+    if (!mediator_fuzz_ref_alive(runtime, ref)) {
+        runtime.expected.status = 1;
+        runtime.expected.error = string::tformat("FAULT line %d: dead mediator %s",
+            runtime.world.fault_line, ref.name);
+        return false;
+    }
+    if (ref.offset < 0 || ref.length < 8 || ref.offset > MED_FUZZ_CELL_BYTES - 8) {
+        runtime.expected.status = 1;
+        runtime.expected.error = string::tformat("FAULT line %d: out of bounds %s",
+            runtime.world.fault_line, ref.name);
+        return false;
+    }
+    return true;
+}
+
+fn bool mediator_fuzz_load(MedFuzzRuntime* runtime, MedFuzzRef ref, long* value) {
+    if (!mediator_fuzz_access(runtime, ref)) return false;
+    *value = mediator_fuzz_decode(&runtime.expected.cells[ref.cell], ref.offset);
+    return true;
+}
+
+fn bool mediator_fuzz_store(MedFuzzRuntime* runtime, MedFuzzRef ref, long value) {
+    if (!mediator_fuzz_access(runtime, ref)) return false;
+    mediator_fuzz_encode(&runtime.expected.cells[ref.cell], ref.offset, value);
+    runtime.expected.completed_writes++;
+    return true;
+}
+
+fn MedFuzzRef mediator_fuzz_actual(MedFuzzWorld* world, int index) {
+    MedFuzzView view = world.views[index];
+    int length = world.extents[view.cell] * 8;
+    int offset;
+    if (world.view_enabled[index]) {
+        length = view.length * 8;
+        offset = view.offset * 8;
+    }
+    return {
+        .cell = view.cell, .offset = offset, .length = length,
+        .alive = world.alive[view.cell], .field_root = world.field_roots[view.cell],
+        .name = string::tformat("actual%d_m", index),
+    };
+}
+
+fn bool mediator_fuzz_local_view(MedFuzzRuntime* runtime, MedFuzzRef parent,
+        MedFuzzRef* result) {
+    *result = parent;
+    result.length = 16;
+    result.offset = parent.offset;
+    result.name = "local_m";
+    if (parent.length >= 16 && parent.offset <= MED_FUZZ_CELL_BYTES - 16) return true;
+    runtime.expected.status = 1;
+    runtime.expected.error = string::tformat("FAULT line %d: invalid view local_m",
+        runtime.world.fault_line);
+    return false;
+}
+
+fn void mediator_fuzz_enqueue(MedFuzzRuntime* runtime, MedFuzzTask task) {
+    assert(runtime.count >= 0 && runtime.count < 4);
+    int index = (runtime.head + runtime.count) % 4;
+    runtime.tasks[index] = task;
+    runtime.count++;
+}
+
+fn void mediator_fuzz_async_success(MedFuzzRuntime* runtime) {
+    runtime.completed_async++;
+    runtime.async_published = true;
+}
+
+fn void mediator_fuzz_execute_task(MedFuzzRuntime* runtime, MedFuzzTask task) {
+    long left, right;
+    switch (task.kind) {
+        case MedFuzzTaskKind.SUM:
+            if (!mediator_fuzz_load(runtime, task.left, &left) ||
+                    !mediator_fuzz_load(runtime, task.right, &right)) return;
+            mediator_fuzz_print_long(runtime, left + right);
+            mediator_fuzz_async_success(runtime);
+        case MedFuzzTaskKind.LEFT:
+            if (!mediator_fuzz_load(runtime, task.left, &left)) return;
+            mediator_fuzz_print_long(runtime, left);
+            mediator_fuzz_async_success(runtime);
+        case MedFuzzTaskKind.RIGHT:
+            if (!mediator_fuzz_load(runtime, task.right, &right)) return;
+            mediator_fuzz_print_long(runtime, right);
+            mediator_fuzz_async_success(runtime);
+        case MedFuzzTaskKind.FAULT:
+            runtime.expected.status = 1;
+            runtime.expected.error = string::tformat("FAULT line %d: arithmetic overflow",
+                task.line);
+            runtime.cancelled = true;
+        case MedFuzzTaskKind.PUBLISH:
+            if (!mediator_fuzz_load(runtime, task.left, &left)) return;
+            runtime.publication_generation++;
+            mediator_fuzz_async_success(runtime);
+    }
+}
+
+fn void mediator_fuzz_drain(MedFuzzRuntime* runtime) {
+    while (runtime.count > 0 && runtime.expected.status == 0) {
+        MedFuzzTask task = runtime.tasks[runtime.head];
+        runtime.tasks[runtime.head] = {};
+        runtime.head = (runtime.head + 1) % 4;
+        runtime.count--;
+        mediator_fuzz_execute_task(runtime, task);
+    }
+    if (runtime.expected.status != 0) {
+        runtime.head = 0;
+        runtime.count = 0;
+        runtime.cancelled = true;
+    }
+}
+
+fn void mediator_fuzz_sync_body(MedFuzzRuntime* runtime, MedFuzzRef left,
+        MedFuzzRef right) {
+    if (runtime.world.scenario == MedFuzzScenario.SYNC_ALIAS) {
+        long first, second;
+        if (!mediator_fuzz_store(runtime, left, 1) ||
+                !mediator_fuzz_store(runtime, right, 2) ||
+                !mediator_fuzz_load(runtime, left, &first) ||
+                !mediator_fuzz_store(runtime, left, 3) ||
+                !mediator_fuzz_load(runtime, right, &second)) return;
+        mediator_fuzz_print_long(runtime, first + second);
+    } else {
+        if (!mediator_fuzz_store(runtime, left, 7)) return;
+        mediator_fuzz_print_long(runtime, 7);
+    }
+    runtime.sync_published = true;
+}
+
+fn void mediator_fuzz_sync(MedFuzzRuntime* runtime, MedFuzzRef left, MedFuzzRef right) {
+    MedFuzzRef[2] inputs = { left, right };
+    for (int i = 0; i < 2; i++) {
+        if (mediator_fuzz_ref_alive(runtime, inputs[i])) continue;
+        runtime.expected.error = string::tformat(
+            "ABORT line %d: cascade sync_case: dead mediator %s",
+            runtime.world.abort_line, inputs[i].name);
+        return;
+    }
+    mediator_fuzz_sync_body(runtime, left, right);
+}
+
+fn void mediator_fuzz_async(MedFuzzRuntime* runtime, MedFuzzRef left, MedFuzzRef right) {
+    switch (runtime.world.scenario) {
+        case MedFuzzScenario.ASYNC_FORWARDING:
+            mediator_fuzz_enqueue(runtime, { .kind = MedFuzzTaskKind.SUM,
+                .left = left, .right = right });
+        case MedFuzzScenario.ASYNC_FIFO:
+            mediator_fuzz_enqueue(runtime, { .kind = MedFuzzTaskKind.LEFT, .left = left });
+            mediator_fuzz_enqueue(runtime, { .kind = MedFuzzTaskKind.RIGHT, .right = right });
+        case MedFuzzScenario.ASYNC_CANCELLATION:
+            mediator_fuzz_enqueue(runtime, { .kind = MedFuzzTaskKind.LEFT, .left = left });
+            mediator_fuzz_enqueue(runtime, { .kind = MedFuzzTaskKind.FAULT,
+                .line = runtime.world.fault_line });
+            mediator_fuzz_enqueue(runtime, { .kind = MedFuzzTaskKind.RIGHT, .right = right });
+        case MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS:
+            mediator_fuzz_enqueue(runtime, { .kind = MedFuzzTaskKind.PUBLISH, .left = left });
+        default:
+            return;
+    }
+}
+
+fn void mediator_fuzz_p0(MedFuzzRuntime* runtime, MedFuzzRef left, MedFuzzRef right,
+        long amount, long other) {
+    long value;
+    if (runtime.world.operations[0]) {
+        if (!mediator_fuzz_store(runtime, left, amount) ||
+                !mediator_fuzz_load(runtime, left, &value)) return;
+        mediator_fuzz_print_long(runtime, value);
+    }
+    MedFuzzRef target = right;
+    if (runtime.world.operations[2] &&
+            !mediator_fuzz_local_view(runtime, right, &target)) return;
+    if (runtime.world.operations[1]) {
+        if (!mediator_fuzz_store(runtime, target, other) ||
+                !mediator_fuzz_load(runtime, left, &value)) return;
+        mediator_fuzz_print_long(runtime, value);
+    }
+    if (runtime.world.operations[3]) mediator_fuzz_sync(runtime, left, right);
+    if (runtime.world.operations[4]) mediator_fuzz_async(runtime, left, right);
+}
+
+fn void mediator_fuzz_probe(MedFuzzRuntime* runtime, MedFuzzRef ref) {
+    mediator_fuzz_print_text(runtime, mediator_fuzz_ref_alive(runtime, ref) ? "ALIVE" : "DEAD");
+}
+
+fn void mediator_fuzz_execute_proc(MedFuzzRuntime* runtime, int proc,
+        MedFuzzRef[2] actuals, long[2] values) {
+    actuals[0].name = proc == 0 ? "left_m" : (proc == 1 ? "input_m" : "outer_m");
+    actuals[1].name = proc == 0 ? "right_m" : (proc == 1 ? "extra_m" : "second_m");
+    if (proc == 0) {
+        mediator_fuzz_p0(runtime, actuals[0], actuals[1], values[0], values[1]);
+    } else if (proc == 1 && runtime.world.calls[0]) {
+        MedFuzzRef[2] nested = { actuals[0], actuals[1] };
+        if (mediator_fuzz_forward_same(runtime.world)) nested[1] = actuals[0];
+        long[2] nested_values = { values[0], runtime.world.other };
+        mediator_fuzz_execute_proc(runtime, 0, nested, nested_values);
+    } else if (proc == 2 && runtime.world.calls[1]) {
+        MedFuzzRef[2] nested = { actuals[0], actuals[1] };
+        if (runtime.world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+            nested[0] = actuals[1];
+        }
+        long[2] nested_values = { values[0], 0 };
+        mediator_fuzz_execute_proc(runtime, 1, nested, nested_values);
+    }
+    if (proc == 2 && runtime.world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+        mediator_fuzz_probe(runtime, actuals[0]);
+        MedFuzzRef saved_view = actuals[0];
+        mediator_fuzz_probe(runtime, saved_view);
+    }
+    if (runtime.expected.status == 0) {
+        mediator_fuzz_drain(runtime);
+    } else {
+        runtime.head = 0;
+        runtime.count = 0;
+        runtime.cancelled = true;
+    }
+}
+
+fn void mediator_fuzz_runtime_init(MedFuzzRuntime* runtime, MedFuzzWorld* world) {
+    *runtime = { .world = world, .output = dstring::temp(),
+        .expected = { .valid = true } };
+    mediator_fuzz_encode(&runtime.expected.cells[0], 0, world.amount);
+    mediator_fuzz_encode(&runtime.expected.cells[1], 0, world.other);
+}
+
+fn void mediator_fuzz_execute_stale(MedFuzzRuntime* runtime) {
+    MedFuzzRef[2] root = { mediator_fuzz_actual(runtime.world, 0),
+        mediator_fuzz_actual(runtime.world, 0) };
+    long[2] values = { runtime.world.amount, 0 };
+    mediator_fuzz_execute_proc(runtime, 1, root, values);
+    MedFuzzRef saved = root[0];
+    saved.alive = runtime.publication_generation > 0;
+    saved.out_snapshot = true;
+    saved.generation = runtime.publication_generation;
+    if (runtime.world.calls[2]) {
+        MedFuzzRef[2] observe = { saved, root[0] };
+        mediator_fuzz_execute_proc(runtime, 2, observe, values);
+    }
+    mediator_fuzz_print_text(runtime, runtime.publication_generation > 0 ? "ALIVE" : "DEAD");
+}
+
+fn void mediator_fuzz_execute_post(MedFuzzRuntime* runtime, MedFuzzRef first) {
+    if (runtime.expected.status != 0) return;
+    if (runtime.world.operations[3]) {
+        mediator_fuzz_print_text(runtime, runtime.sync_published ? "ALIVE" : "DEAD");
+        long preserved;
+        if (mediator_fuzz_load(runtime, first, &preserved)) {
+            mediator_fuzz_print_long(runtime, preserved);
+        }
+    }
+    if (runtime.world.scenario == MedFuzzScenario.ASYNC_FORWARDING &&
+            runtime.world.operations[4]) {
+        mediator_fuzz_print_text(runtime, runtime.async_published ? "ALIVE" : "DEAD");
+        mediator_fuzz_print_long(runtime, 0);
+    }
+    if (runtime.world.scenario == MedFuzzScenario.ASYNC_FIFO && runtime.world.operations[4]) {
+        mediator_fuzz_print_long(runtime, 0);
+    }
+}
+
+fn MedFuzzExpectation mediator_fuzz_execute(MedFuzzWorld* world) {
+    MedFuzzRuntime runtime;
+    mediator_fuzz_runtime_init(&runtime, world);
+    MedFuzzRef[2] actuals = { mediator_fuzz_actual(world, 0), mediator_fuzz_actual(world, 1) };
+    long[2] values = { world.amount, 0 };
+    if (world.scenario == MedFuzzScenario.ASYNC_SNAPSHOT_STALENESS) {
+        mediator_fuzz_execute_stale(&runtime);
+    } else if (world.calls[2]) {
+        mediator_fuzz_execute_proc(&runtime, 2, actuals, values);
+    }
+    mediator_fuzz_execute_post(&runtime, actuals[0]);
+    runtime.expected.output = runtime.output.str_view();
+    return runtime.expected;
+}
+
+fn MedFuzzExpectation mediator_fuzz_invalid_expect(MedFuzzWorld* world) {
+    MedFuzzExpectation expected = { .valid = false, .mutation = world.mutation, .status = 1 };
+    String rule = "STRUCT";
+    String message;
+    String first = mediator_fuzz_actual_name(world, 0);
+    String second = mediator_fuzz_actual_name(world, 1);
+    switch (world.mutation) {
+        case MedFuzzMutation.VALUE_FOR_MEDIATOR:
+            message = "call p2: value number is not a mediator actual";
+        case MedFuzzMutation.MEDIATOR_FOR_VALUE:
+            message = string::tformat("call p2: mediator %s is not a value actual", first);
+        case MedFuzzMutation.LAYOUT_MISMATCH:
+            message = string::tformat("call p2: mediator layout mismatch for %s", second);
+        case MedFuzzMutation.CAPABILITY_MISMATCH:
+            message = "proc p2: call requires rw access to outer_m (callee p1)";
+        case MedFuzzMutation.NONDOMINATING_VALUE:
+            rule = "SCOPE";
+            message = string::tformat(
+                "value hidden is not defined on every path (definition at line %d)",
+                world.definition_line);
+        case MedFuzzMutation.ARITY_FEW:
+            message = "call p2: got 2 arguments, want 3";
+        case MedFuzzMutation.ARITY_MANY:
+            message = "call p2: got 4 arguments, want 3";
+        case MedFuzzMutation.ASYNC_ROOT:
+            rule = "I3";
+            message = string::tformat(
+                "call p2: async mediator %s requires field-owned owner and home", second);
+        default:
+            unreachable();
+    }
+    expected.error = string::tformat("VIOLATION line %d [%s]: %s",
+        world.diagnostic_line, rule, message);
+    return expected;
+}
+
+fn void mediator_fuzz_coverage_reset() {
+    mediator_fuzz_coverage = {};
+}
+
+fn void mediator_fuzz_coverage_record(MedFuzzWorld* world) {
+    if (world.mutation == MedFuzzMutation.NONE) {
+        mediator_fuzz_coverage.valid++;
+        mediator_fuzz_coverage.valid_mask |= (ulong)1 << (int)world.scenario;
+        return;
+    }
+    mediator_fuzz_coverage.invalid++;
+    mediator_fuzz_coverage.invalid_mask |= (ulong)1 << (int)world.mutation;
+}
+
+fn bool mediator_fuzz_coverage_ok() {
+    bool counts = expect(mediator_fuzz_coverage.valid == 64 &&
+        mediator_fuzz_coverage.invalid == 64,
+        "mediator fuzz needs exactly 64 valid and 64 invalid programs");
+    bool valid = expect(mediator_fuzz_coverage.valid_mask == MED_FUZZ_VALID_MASK_ALL,
+        "mediator valid coverage mask is not closed");
+    bool invalid = expect(mediator_fuzz_coverage.invalid_mask == MED_FUZZ_INVALID_MASK_ALL,
+        "mediator invalid coverage mask is not closed");
+    if (!valid || !invalid) {
+        io::eprintfn("mediator masks valid=%x/%x invalid=%x/%x",
+            mediator_fuzz_coverage.valid_mask, MED_FUZZ_VALID_MASK_ALL,
+            mediator_fuzz_coverage.invalid_mask, MED_FUZZ_INVALID_MASK_ALL);
+    }
+    return counts && valid && invalid;
+}
+
+fn void mediator_fuzz_coverage_print() {
+    io::printfn("MEDIATOR_COVERAGE valid=%d invalid=%d valid_mask=%x invalid_mask=%x",
+        mediator_fuzz_coverage.valid, mediator_fuzz_coverage.invalid,
+        mediator_fuzz_coverage.valid_mask, mediator_fuzz_coverage.invalid_mask);
+}
+
+fn bool mediator_fuzz_check_answer(ulong seed, String output, int status, String error) {
+    MedFuzzWorld world = mediator_fuzz_valid_world(seed);
+    String source = mediator_fuzz_source(&world);
+    MedFuzzExpectation expected = mediator_fuzz_expectation(&world);
+    bool procedures = source.contains("proc p0(") && source.contains("proc p1(") &&
+        source.contains("proc p2(") && source.contains("res cell0") &&
+        source.contains("res cell1");
+    bool errors = error.len == 0 ? expected.error.len == 0 : expected.error.contains(error);
+    return expect(procedures && expected.valid && expected.status == status &&
+        expected.output == output && errors,
+        string::tformat("mediator model known answer seed=%d scenario=%d", seed,
+            (int)world.scenario));
+}
+
+fn int mediator_fuzz_model_selftest() {
+    bool ok = mediator_fuzz_check_answer(0, "5\n20", 0, "");
+    ok = mediator_fuzz_check_answer(1, "6\n21", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(2, "7\n7", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(3, "", 1, "out of bounds right_m") && ok;
+    ok = mediator_fuzz_check_answer(4, "9", 1, "invalid view local_m") && ok;
+    ok = mediator_fuzz_check_answer(5, "10\n10", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(6, "11\n26", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(7, "5", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(8, "6\nDEAD\n6", 0, "ABORT line") && ok;
+    ok = mediator_fuzz_check_answer(9, "36\nALIVE\n0", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(10, "DEAD\nDEAD\nALIVE", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(11, "9", 1, "out of bounds right_m") && ok;
+    ok = mediator_fuzz_check_answer(12, "10", 1, "dead mediator right_m") && ok;
+    ok = mediator_fuzz_check_answer(13, "11\n22\n0", 0, "") && ok;
+    ok = mediator_fuzz_check_answer(14, "5", 1, "arithmetic overflow") && ok;
+    ok = mediator_fuzz_check_answer(15, "5\nALIVE\n3", 0, "") && ok;
+    MedFuzzWorld repeated = mediator_fuzz_valid_world(0);
+    (void)mediator_fuzz_source(&repeated);
+    MedFuzzExpectation expected = mediator_fuzz_expectation(&repeated);
+    ok = expect(mediator_fuzz_decode(&expected.cells[0], 0) == 20 &&
+        expected.completed_writes == 2, "repeated actual updates the same owned bytes") && ok;
+    MedFuzzWorld disjoint = mediator_fuzz_valid_world(5);
+    (void)mediator_fuzz_source(&disjoint);
+    expected = mediator_fuzz_expectation(&disjoint);
+    ok = expect(mediator_fuzz_decode(&expected.cells[0], 0) == 10 &&
+        mediator_fuzz_decode(&expected.cells[0], 8) == 25,
+        "disjoint rw views preserve independent bytes") && ok;
+    for (ulong seed = 0; seed < 8; seed++) {
+        MedFuzzWorld invalid = mediator_fuzz_invalid_world(seed);
+        (void)mediator_fuzz_source(&invalid);
+        expected = mediator_fuzz_expectation(&invalid);
+        ok = expect(!expected.valid && expected.status == 1 && expected.output.len == 0 &&
+            expected.error.contains("VIOLATION line ") && invalid.diagnostic_line > 0,
+            "mediator invalid known answer") && ok;
+    }
+    return ok ? 0 : 1;
+}

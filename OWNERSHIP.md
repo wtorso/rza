@@ -244,6 +244,13 @@ whether that formal or procedure is used or called. It reports
 an absent output remains absent and an existing output remains byte-identical. No public `rza_`
 wrapper is generated for mediator formals. `--emit-c` retains the direct internal ABI.
 
+The independent host-only `mediator-fuzz` model tests these rules without becoming a runtime
+contract. It owns cell bytes, value environments, view regions, lifetime and generation state,
+outcomes, and an async FIFO. Source `print` operations expose expected completed writes; neither
+production semantic helpers nor post-exit process memory are oracles. Its corpus of 64 valid and
+64 invalid programs and its seed-preserving shrinking do not change ABI 5, `RezCellMed`, or target
+evidence.
+
 A successful value return reads the result snapshot, drains the existing program-wide async FIFO,
 checks the drain result, closes the procedure frame and subtree, and only then publishes the
 snapshot to a requested caller or host destination. The queue is not per invocation, so draining

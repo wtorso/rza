@@ -16,8 +16,8 @@ runs the eight execution, ownership, and numeric oracles. The `execution`, `inte
 `floats` groups select two, four, and two of those oracles respectively. Individual
 `numeric8`/`numeric16`/`numeric32`/`numeric64` and `float32`/`float64` groups select one.
 The default `all` runs everything and is required for target evidence. `RZA_EXPECTED_PASS`
-optionally enforces the expected count. Core-group CI totals are 344 on Windows Zig and 345 on
-POSIX and Windows MSVC; full native `all` totals are 352 on Windows Zig and 353 on POSIX and
+optionally enforces the expected count. Core-group CI totals are 345 on Windows Zig and 346 on
+POSIX and Windows MSVC; full native `all` totals are 353 on Windows Zig and 354 on POSIX and
 Windows MSVC.
 
 ## Directory guide
@@ -74,6 +74,21 @@ parameters, and operations only while the original mismatch class and seed remai
 shrink executions are diagnostics, never additional semantic tests. The generated smoke suite also
 compiles and executes a 96-procedure value-accumulation chain with an independently calculated
 result and unchanged budgets.
+
+The separate `mediator-fuzz` command contributes exactly one host-only PASS row and no target
+semantic row. Its independent model owns two typed-cell byte arrays, value environments, view
+regions, lifetime/generation state, outcomes, and an async FIFO. It calls no production semantic
+helper and inspects no process memory after exit. Three mixed-parameter procedures generate 64
+valid and 64 invalid programs with closed `0xffff` and `0x1fe` masks. Coverage includes repeated
+and forwarded actuals, extents, empty/short views, aliases, dead formals, sync ABORT, async
+forwarding/staleness/FIFO/cancellation, partial writes, first faults, and all static call-error
+classes. Malformed in-memory provenance remains covered by the verifier matrix.
+
+Known answers and flipped stdout/diagnostic self-tests check the mediator harness itself. Accepted
+programs compare silent emission, zero-warning C compilation, exact status/stdout/stderr, and the
+completed-write trace exposed by source `print` operations. Rejected programs also require absent
+C and executable artifacts. Seed/mismatch-preserving shrinking covers calls, parameters, views,
+and operations; shrink attempts are diagnostics, never additional semantic tests.
 
 `tests/support/corpus_compare.sh` checks both emit modes against a clean baseline. Accepted-side C
 output is validated even when the other side rejects the source, so a mixed accept-without-C/reject
