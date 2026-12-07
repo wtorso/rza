@@ -693,7 +693,31 @@ fn int? check_async_runtime() {
         MedModelDirectCase.ASYNC_CANCEL, 14, "");
 }
 
+fn int? check_concrete_async_artifacts() {
+    String core = emit_artifact("tests/fixtures/library/lib_async.rza",
+        temp_path("concrete-async.c"))!;
+    String library = emit_lib_artifact("tests/fixtures/library/lib_async.rza",
+        temp_path("concrete-async-lib.c"))!;
+    String[] generated = { core, library };
+    foreach (artifact : generated) {
+        String callback = artifact_function(artifact, "static RzaResult ac_run_1(void *context) {");
+        bool direct = callback.contains(
+                "void *p_x_m = rez_deref_cell(ac_state_1.meds[0]);") &&
+            !callback.contains("[[maybe_unused]] RezCellMed m_x_m = ac_state_1.meds[0];") &&
+            callback.contains("memcpy(&v0, (char*)p_x_m + 0, 8);") &&
+            callback.contains("memcpy((char*)p_x_m + 0, &v1, 8);");
+        if (!expect(direct, "concrete async callback retains base task-state access")) return 1;
+    }
+    String faults = emit_lib_artifact("tests/fixtures/library/lib_async_fault.rza",
+        temp_path("concrete-async-fault-lib.c"))!;
+    bool all_direct = text_count(faults, "rez_deref_cell(ac_state_") == 4 &&
+        !faults.contains("[[maybe_unused]] RezCellMed m_x_m = ac_state_");
+    if (!expect(all_direct, "all concrete async fault callbacks retain direct access")) return 1;
+    return 0;
+}
+
 fn int? check_async_artifacts() {
+    if (check_concrete_async_artifacts()! != 0) return 1;
     String path = temp_path("async-forward-artifact.rza");
     write_file(path, ASYNC_FORWARD_SOURCE)!;
     String core = dstring::temp(emit_artifact(path, temp_path("async-forward.c"))!).str_view();
