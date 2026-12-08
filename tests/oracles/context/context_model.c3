@@ -83,6 +83,7 @@ struct ContextModelDescriptor {
 }
 
 struct ContextModelTask {
+    int operation;
     long value;
     uint fault_code;
     uint line;
@@ -131,6 +132,7 @@ struct ContextModel {
 }
 
 struct ContextModelOperation {
+    int operation;
     ContextModelOperationKind kind;
     int context;
     int source;
@@ -281,6 +283,7 @@ fn uint context_model_enqueue_task(ContextModelContext* context,
 
 fn ContextModelTask context_model_task(ContextModelOperation op) {
     return {
+        .operation = op.operation,
         .value = op.value,
         .fault_code = op.task_fault,
         .line = op.line,

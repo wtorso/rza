@@ -486,6 +486,40 @@ fn int context_fuzz_capture_mutation_selftest() {
         "altered real pending capture is observed as a QUEUE mismatch") ? 0 : 1;
 }
 
+fn ContextFuzzWorld context_fuzz_callback_swap_world() {
+    ContextFuzzWorld world = {
+        .seed = 0xC2C2,
+        .valid = false,
+        .mutation = ContextFuzzInvalid.BOOT_TWICE,
+        .expected_code = CONTEXT_MODEL_ENTRY_STATE,
+    };
+    context_fuzz_add_boot(&world, 0);
+    world.operations[0].enqueue = true;
+    world.operations[0].value = 77;
+    context_fuzz_add_enqueue(&world, 0, 77);
+    context_fuzz_add_boot(&world, 0);
+    return world;
+}
+
+fn int context_fuzz_callback_swap_selftest() {
+    ContextFuzzWorld world = context_fuzz_callback_swap_world();
+    ContextModelObservation expected = context_fuzz_expectation(world);
+    ContextModelObservation baseline = context_fuzz_observe(world);
+    if (!expect(context_fuzz_compare(expected, baseline) == ContextFuzzMismatch.NONE,
+            "callback swap selftest needs a matching baseline")) return 1;
+    ContextModelObservation flipped = baseline;
+    flipped.contexts[0].queue.tasks[0].operation++;
+    bool flipped_detected = context_fuzz_compare(expected, flipped) == ContextFuzzMismatch.QUEUE;
+    context_adapter_swap_mutation = true;
+    ContextModelObservation swapped = context_fuzz_observe(world);
+    context_adapter_swap_mutation = false;
+    bool swap_detected = context_fuzz_compare(expected, swapped) == ContextFuzzMismatch.QUEUE;
+    if (flipped_detected && swap_detected) return 0;
+    io::eprintfn("callback identity detection flipped=%d swap=%d",
+        flipped_detected ? 1 : 0, swap_detected ? 1 : 0);
+    return expect(false, "flipped operation and real callback swap are QUEUE mismatches") ? 0 : 1;
+}
+
 fn int context_fuzz_public_observation_selftest() {
     ContextFuzzWorld world = context_fuzz_valid_world(13);
     ContextModelObservation expected = context_fuzz_expectation(world);
@@ -515,6 +549,7 @@ fn int context_fuzz_main() {
     if (context_fuzz_coverage_selftest() != 0) return 1;
     if (context_fuzz_sequential_drains_selftest() != 0) return 1;
     if (context_fuzz_capture_mutation_selftest() != 0) return 1;
+    if (context_fuzz_callback_swap_selftest() != 0) return 1;
     if (context_fuzz_public_observation_selftest() != 0) return 1;
     return context_fuzz_corpus();
 }
@@ -529,7 +564,8 @@ fn bool context_fuzz_descriptor_equal(ContextModelDescriptor left,
 }
 
 fn bool context_fuzz_task_equal(ContextModelTask left, ContextModelTask right) {
-    return left.value == right.value && left.capture_valid == right.capture_valid;
+    return left.operation == right.operation && left.value == right.value &&
+        left.capture_valid == right.capture_valid;
 }
 
 fn ContextFuzzMismatch context_fuzz_compare_steps(ContextModelObservation expected,
@@ -614,6 +650,7 @@ fn void context_fuzz_remove(ContextFuzzWorld* world, int index) {
     }
     world.count--;
     world.operations[world.count] = {};
+    for (int i = 0; i < world.count; i++) world.operations[i].operation = i;
 }
 
 fn ContextFuzzWorld context_fuzz_shrink(ContextFuzzWorld world, ContextFuzzPredicate fails) {
@@ -650,6 +687,7 @@ fn bool context_fuzz_synthetic_failure(ContextFuzzWorld world) {
 
 fn void context_fuzz_add(ContextFuzzWorld* world, ContextModelOperation op) {
     assert(world.count < CONTEXT_FUZZ_OPERATIONS_MAX);
+    op.operation = world.count;
     world.operations[world.count] = op;
     world.count++;
 }
@@ -1261,6 +1299,7 @@ fn void context_fuzz_prepend(ContextFuzzWorld* world, ContextModelOperation op) 
     for (int i = world.count; i > 0; i--) world.operations[i] = world.operations[i - 1];
     world.operations[0] = op;
     world.count++;
+    for (int i = 0; i < world.count; i++) world.operations[i].operation = i;
 }
 
 fn void context_fuzz_vary_invalid_early(ContextFuzzWorld* world) {
@@ -1346,6 +1385,7 @@ struct ContextAdapter {
     int line;
     int cascade_count;
     bool mutate_capture;
+    bool swap_callbacks;
     ContextAdapterCascade[CONTEXT_ADAPTER_CASCADES_MAX] cascades;
 }
 
@@ -1665,6 +1705,16 @@ fn void context_adapter_hook_capture_mutation(ContextAdapter* adapter, DString* 
         "    ctx->ac_state_%d.meds[0].gen++;\n}\n", sequence);
 }
 
+fn void context_adapter_hook_swap(ContextAdapter* adapter, DString* code) {
+    if (!adapter.swap_callbacks || adapter.cascade_count < 2) return;
+    code.append_string("void rza_test_swap_callbacks(RzaContext *ctx) {\n"
+        "    uint32_t first = ctx->g_async.head;\n"
+        "    uint32_t second = (first + 1) % REZ_ASYNC_MAX;\n"
+        "    RezAsyncRun run = ctx->g_async.tasks[first].run;\n"
+        "    ctx->g_async.tasks[first].run = ctx->g_async.tasks[second].run;\n"
+        "    ctx->g_async.tasks[second].run = run;\n}\n");
+}
+
 fn void? context_adapter_append_hook(ContextAdapter* adapter, String generated) {
     DString code = dstring::temp();
     context_adapter_hook_counters(adapter, &code);
@@ -1673,6 +1723,7 @@ fn void? context_adapter_append_hook(ContextAdapter* adapter, String generated) 
     context_adapter_hook_await(adapter, &code);
     context_adapter_hook_abort(adapter, &code);
     context_adapter_hook_capture_mutation(adapter, &code);
+    context_adapter_hook_swap(adapter, &code);
     DString library = dstring::temp();
     char[] data = read_file(generated, context_adapter_read_buf[..])!;
     library.append_string((String)data);
@@ -1706,6 +1757,9 @@ fn void context_host_hook_declarations(ContextAdapter* adapter, DString* host) {
     }
     if (adapter.mutate_capture) {
         host.append_string("void rza_test_mutate_capture(RzaContext *ctx);\n");
+    }
+    if (adapter.swap_callbacks) {
+        host.append_string("void rza_test_swap_callbacks(RzaContext *ctx);\n");
     }
 }
 
@@ -1906,7 +1960,7 @@ fn void context_host_print_queue(DString* host) {
         "            capture.allocation == current.allocation &&\n"
         "            capture.allocation_gen == current.allocation_gen;\n"
         "        uint32_t slot_index = (head + i) % REZ_ASYNC_MAX;\n"
-        "        printf(\"Q %d %u %lld %d\\n\", index, slot_index,\n"
+        "        printf(\"Q %d %u %d %lld %d\\n\", index, slot_index, operation,\n"
         "            (long long)value, valid ? 1 : 0);\n"
         "    }\n");
 }
@@ -2150,6 +2204,9 @@ fn String context_adapter_host(ContextAdapter* adapter, String header) {
     if (adapter.mutate_capture) {
         host.append_string("    rza_test_mutate_capture(&contexts[0]);\n");
     }
+    if (adapter.swap_callbacks) {
+        host.append_string("    rza_test_swap_callbacks(&contexts[0]);\n");
+    }
     host.append_string("    if (print_context(0) != 0 || print_context(1) != 0) {\n"
         "        return 90;\n    }\n"
         "    printf(\"E\\n\");\n    return 0;\n}\n");
@@ -2264,11 +2321,12 @@ fn bool context_adapter_parse_queue(String line, ContextModelObservation* observ
     bool ok = true;
     int context = (int)context_adapter_field(fields, 1, &ok);
     int slot = (int)context_adapter_field(fields, 2, &ok);
-    if (!ok || fields.len != 5 || !context_model_index_ok(context) ||
+    if (!ok || fields.len != 6 || !context_model_index_ok(context) ||
             slot < 0 || slot >= CONTEXT_MODEL_QUEUE_MAX) return false;
     ContextModelTask* task = &observed.contexts[context].queue.tasks[slot];
-    task.value = context_adapter_field(fields, 3, &ok);
-    task.capture_valid = context_adapter_field(fields, 4, &ok) != 0;
+    task.operation = (int)context_adapter_field(fields, 3, &ok);
+    task.value = context_adapter_field(fields, 4, &ok);
+    task.capture_valid = context_adapter_field(fields, 5, &ok) != 0;
     return ok;
 }
 
@@ -2323,6 +2381,7 @@ fn ContextModelObservation context_adapter_io_failure(String stage) {
 
 ulong context_adapter_serial;
 bool context_adapter_capture_mutation;
+bool context_adapter_swap_mutation;
 
 fn ContextModelObservation? context_adapter_execute(ContextAdapter* adapter,
         String source_path, String generated, String host_path, String executable) {
@@ -2365,6 +2424,7 @@ fn ContextModelObservation context_adapter_single(ContextFuzzWorld world) {
     ContextAdapter adapter = {
         .world = world,
         .mutate_capture = context_adapter_capture_mutation,
+        .swap_callbacks = context_adapter_swap_mutation,
     };
     return context_adapter_run(&adapter);
 }
