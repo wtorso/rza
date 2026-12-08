@@ -402,7 +402,42 @@ fn int? check_context_library_artifact() {
     return 0;
 }
 
+fn bool msvc_context_pragma_scoped(String generated) {
+    String prefix = "#if defined(_MSC_VER)\n#pragma warning(push)\n"
+        "#pragma warning(disable: 4324)\n#endif\n"
+        "/* Aligned arena storage intentionally pads RzaContext. */\n";
+    String type = "typedef struct RzaContext {";
+    String suffix = "} RzaContext;\n#if defined(_MSC_VER)\n#pragma warning(pop)\n#endif\n\n";
+    sz? start = generated.index_of(prefix);
+    if (catch start) return false;
+    sz? type_start = generated.index_of(type);
+    if (catch type_start) return false;
+    sz? end = generated.index_of(suffix);
+    if (catch end) return false;
+    if (start + prefix.len != type_start || end <= type_start) return false;
+    String before = generated[:start];
+    String after = generated[end + suffix.len..];
+    return text_count(generated, "#pragma warning(push)") == 1 &&
+        text_count(generated, "#pragma warning(pop)") == 1 &&
+        text_count(generated, "#pragma warning(disable: 4324)") == 1 &&
+        !before.contains("#pragma warning(disable: 4324)") &&
+        !after.contains("#pragma warning(disable: 4324)");
+}
+
+fn int? check_msvc_context_padding_pragma() {
+    String standalone = emit_artifact("tests/fixtures/async/async_fifo.rza",
+        temp_path("msvc-context-standalone.c"))!;
+    String library_path = temp_path("msvc-context-library.c");
+    emit_lib_artifact("tests/fixtures/library/lib_async.rza", library_path)!;
+    String header = read_library_header(library_path)!;
+    if (!expect(msvc_context_pragma_scoped(standalone) &&
+            msvc_context_pragma_scoped(header),
+            "MSVC C4324 suppression is scoped exactly around RzaContext")) return 1;
+    return 0;
+}
+
 fn int? check_context_artifacts() {
+    if (check_msvc_context_padding_pragma()! != 0) return 1;
     if (check_context_storage_artifact()! != 0) return 1;
     if (check_context_async_artifact()! != 0) return 1;
     return check_context_library_artifact();

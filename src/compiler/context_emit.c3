@@ -85,6 +85,9 @@ fn void emit_context_definition(Output* out) {
     out.append_string("#define RZA_CONTEXT_EXECUTING 1u\n#define RZA_CONTEXT_DRAINING 2u\n");
     out.append_string("#define RZA_CONTEXT_RESETTING 3u\n");
     out.append_string("/* Initialize once; an initialized context must stay at its address. */\n");
+    out.append_string("#if defined(_MSC_VER)\n#pragma warning(push)\n");
+    out.append_string("#pragma warning(disable: 4324)\n#endif\n");
+    out.append_string("/* Aligned arena storage intentionally pads RzaContext. */\n");
     out.append_string("typedef struct RzaContext {\n");
     out.append_string("    RezContext g_runtime;\n    RzaResult g_result;\n");
     out.append_string("    RzaDiagnosticHandler g_diag;\n    void *g_diag_context;\n");
@@ -94,7 +97,8 @@ fn void emit_context_definition(Output* out) {
     emit_context_cell_storage(out);
     emit_context_med_storage(out);
     emit_context_async_storage(out);
-    out.append_string("    RezAsyncQueue g_async;\n} RzaContext;\n\n");
+    out.append_string("    RezAsyncQueue g_async;\n} RzaContext;\n");
+    out.append_string("#if defined(_MSC_VER)\n#pragma warning(pop)\n#endif\n\n");
 }
 
 fn void emit_library_public_declarations(Output* out) {
