@@ -5,7 +5,6 @@
         "${workspaceFolder}/bench/crc32c_core.rs",
         "${workspaceFolder}/bench/crc32c_intrinsic.rs",
         "${workspaceFolder}/bench/crc32c_table.rs",
-        "${workspaceFolder}/bench/fib_work.rs",
         "${workspaceFolder}/bench/parser.rs",
         "${workspaceFolder}/bench/ring.rs",
         "${workspaceFolder}/bench/table.rs",

@@ -119,6 +119,6 @@ output is validated even when the other side rejects the source, so a mixed acce
 row increments both `tool_errors` and `status_mismatches` and still fails closed. Empty corpora,
 tool errors, status changes, and generated-C byte changes are failures.
 
-Target execution logs include mutation and shrink attempts, so execution counts are not semantic
-test counts. QEMU results do not imply real-hardware, big-endian, other-libc/ABI, or performance
-claims.
+Target suites assert exactly 1560 executions per architecture. Execution logs include mutation and
+shrink attempts, so execution counts are not semantic test counts. QEMU results do not imply
+real-hardware, big-endian, other-libc/ABI, or performance claims.

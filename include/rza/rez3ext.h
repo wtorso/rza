@@ -62,30 +62,6 @@ typedef struct {
     uint32_t count;
 } RezAsyncQueue;
 
-[[maybe_unused]] static inline
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((always_inline))
-#endif
-void rez_async_regs_clear(int64_t *regs) {
-    assert(regs != NULL);
-    regs[0] = 0;
-    regs[1] = 0;
-    regs[2] = 0;
-    regs[3] = 0;
-    regs[4] = 0;
-    regs[5] = 0;
-    regs[6] = 0;
-    regs[7] = 0;
-    regs[8] = 0;
-    regs[9] = 0;
-    regs[10] = 0;
-    regs[11] = 0;
-    regs[12] = 0;
-    regs[13] = 0;
-    regs[14] = 0;
-    regs[15] = 0;
-}
-
 [[maybe_unused]] static bool rez_async_enqueue(
     RezAsyncQueue *queue,
     RezAsyncRun run,

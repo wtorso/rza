@@ -258,6 +258,7 @@ jobs:
           bash run_tests.sh 2>&1 | tee build/target-suite.log
           executions=$(wc -l < "$RZA_TARGET_LOG")
           printf 'TARGET %s PASS=228 EXECUTIONS=%s\n' "$RZA_TARGET_ARCH" "$executions"
+          test "$executions" -eq 1560
       - name: Upload failed target diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

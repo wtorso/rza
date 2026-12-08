@@ -665,11 +665,12 @@ run_cleanup_oracle_mutants() {
     fi
     rza_run "$base/stale_pending.exe" >"$base/stale_pending.out" 2>&1
     status=$?
-    if [ "$status" -ne 54 ]; then
-        bad async_cancel_mutation "stale recovery pending was not rejected at line 54: $status"
+    # GCC reports the continued CHECK's first line (53); Clang reports 54.
+    if [ "$status" -ne 53 ] && [ "$status" -ne 54 ]; then
+        bad async_cancel_mutation "unexpected stale recovery predicate line $status (want 53 or 54)"
         return 1
     fi
-    echo "RED async_stale_pending (predicate line 54)"
+    echo "RED async_stale_pending (predicate line $status)"
     if ! $TR tests/fixtures/library/lib_value.rza --emit-lib -o "$base/lib_value.lib.c" ||
             ! append_value_test_hook "$base/lib_value.lib.c"; then
         bad async_cancel_mutation "value cleanup mutation setup failed"
