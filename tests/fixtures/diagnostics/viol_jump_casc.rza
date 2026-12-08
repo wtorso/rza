@@ -3,13 +3,13 @@ cav  main, field
 res  acc, main, 16
 med  acc_m, acc, main
 
-mov _mr0, 7
+mov _v0, 7
 casc step: acc_m -> out[main]
-    store [acc_m + 0], _mr0
-    jmp done(_mr0)            ; forbidden exit from cascade
+    store [acc_m + 0], _v0
+    jmp done(_v0)            ; forbidden exit from cascade
 endc
-jmp done(_mr0)
-done(_mr0_1):
-print _mr0_1
+jmp done(_v0)
+done(_v0_1):
+print _v0_1
 decay main
 ret

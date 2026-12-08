@@ -844,7 +844,7 @@ fn void emit_numeric8_alu3(Output* out, int ind, Instr* ins) {
         return;
     }
     bool self_slt = ins.alu_op == AluOp.SLT &&
-        ins.operand_kind == OperandKind.REGISTER && ins.b == ins.c;
+        ins.operand_kind == OperandKind.VALUE && ins.b == ins.c;
     if (self_slt) {
         pad(out, ind);
         out.appendf("%s = 0;\n", value_cname(ins.a));
@@ -982,7 +982,7 @@ fn String view_operand_expr(ViewOperand operand) {
 	if (immediate) {
 		out.appendf("(uint64_t)%d", value);
 	} else {
-		out.appendf("(uint64_t)%s", value_cname(operand.reg));
+		out.appendf("(uint64_t)%s", value_cname(operand.value));
 	}
 	return out.copy_str(workmem);
 }

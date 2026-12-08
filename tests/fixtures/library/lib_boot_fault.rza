@@ -1,5 +1,5 @@
 res state, field, 8
 med state_m, state, field
-mov _mr0, 9223372036854775807
-cadd _mr0_1, _mr0, 1
+mov _v0, 9223372036854775807
+cadd _v0_1, _v0, 1
 ret

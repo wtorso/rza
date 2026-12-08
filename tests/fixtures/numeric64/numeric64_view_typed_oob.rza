@@ -2,6 +2,6 @@ layout Pair: tag:u8, word:i64, guard:u16, tail:u64
 res pairs, field, Pair[2]
 med pairs_m, pairs, field
 view pairs_v_m, pairs_m, 0, 1
-mov _mr0, 1
-load.i64 _mr1, [pairs_v_m + _mr0].word
+mov _v0, 1
+load.i64 _v1, [pairs_v_m + _v0].word
 ret

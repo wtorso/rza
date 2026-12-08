@@ -1,28 +1,28 @@
 res data, field, 16
 med data_m, data, field
 proc write(data_m: rw):
-    mov _mr0, -1
-    mov.f32 _mr1, _mr0
-    store.f32 [data_m + 0], _mr1
-    mov.f64 _mr2, 0x3ff0000000000000
-    store.f64 [data_m + 8], _mr2
+    mov _v0, -1
+    mov.f32 _v1, _v0
+    store.f32 [data_m + 0], _v1
+    mov.f64 _v2, 0x3ff0000000000000
+    store.f64 [data_m + 8], _v2
     ret
 call write
 casc sync: data_m -> sync_out[field]
-    load.f32 _mr0, [data_m + 0]
-    mov.f32 _mr1, _mr0
-    store.f32 [data_m + 4], _mr1
+    load.f32 _v0, [data_m + 0]
+    mov.f32 _v1, _v0
+    store.f32 [data_m + 4], _v1
 endc
 acasc async: data_m -> async_out
-    load.f64 _mr0_1, [data_m + 8]
-    mov.f64 _mr1_1, _mr0_1
-    print _mr1_1
-    store.f64 [data_m + 8], _mr1_1
+    load.f64 _v0_1, [data_m + 8]
+    mov.f64 _v1_1, _v0_1
+    print _v1_1
+    store.f64 [data_m + 8], _v1_1
 endc
-await _mr0_2
-print _mr0_2
-load.u32 _mr2, [data_m + 4]
-print _mr2
-load.f64 _mr3, [data_m + 8]
-print _mr3
+await _v0_2
+print _v0_2
+load.u32 _v2, [data_m + 4]
+print _v2
+load.f64 _v3, [data_m + 8]
+print _v3
 ret

@@ -2,46 +2,46 @@ res amount, field, 8
 med amount_m, amount, field
 
 proc checked_proc:
-    mov _mr0, 41
-    cinc _mr0_1, _mr0
-    print _mr0_1
-    cdec _mr0_2, _mr0_1
-    print _mr0_2
+    mov _v0, 41
+    cinc _v0_1, _v0
+    print _v0_1
+    cdec _v0_2, _v0_1
+    print _v0_2
     ret
 
-mov _mr0, 9223372036854775807
-cadd _mr1, _mr0, 0
-print _mr1
-mov _mr0_1, -9223372036854775808
-csub _mr1_1, _mr0_1, 0
-print _mr1_1
-cmul _mr1_2, _mr0_1, 1
-print _mr1_2
-mov _mr0_2, 9223372036854775807
-cmul _mr1_3, _mr0_2, 1
-print _mr1_3
-mov _mr0_3, -1
-cmul _mr1_4, _mr0_3, -1
-print _mr1_4
-mov _mr0_4, 0
-cinc _mr0_5, _mr0_4
-print _mr0_5
-mov _mr0_6, 0
-cdec _mr0_7, _mr0_6
-print _mr0_7
-mov _mr0_8, 9223372036854775807
-add _mr0_9, _mr0_8, 1
-print _mr0_9
-mov _mr0_10, 40
-store [amount_m + 0], _mr0_10
+mov _v0, 9223372036854775807
+cadd _v1, _v0, 0
+print _v1
+mov _v0_1, -9223372036854775808
+csub _v1_1, _v0_1, 0
+print _v1_1
+cmul _v1_2, _v0_1, 1
+print _v1_2
+mov _v0_2, 9223372036854775807
+cmul _v1_3, _v0_2, 1
+print _v1_3
+mov _v0_3, -1
+cmul _v1_4, _v0_3, -1
+print _v1_4
+mov _v0_4, 0
+cinc _v0_5, _v0_4
+print _v0_5
+mov _v0_6, 0
+cdec _v0_7, _v0_6
+print _v0_7
+mov _v0_8, 9223372036854775807
+add _v0_9, _v0_8, 1
+print _v0_9
+mov _v0_10, 40
+store [amount_m + 0], _v0_10
 casc checked: amount_m -> checked_out[field]
-    load _mr0_11, [amount_m + 0]
-    cadd _mr0_12, _mr0_11, 1
-    csub _mr0_13, _mr0_12, 1
-    cmul _mr0_14, _mr0_13, 2
-    store [amount_m + 0], _mr0_14
+    load _v0_11, [amount_m + 0]
+    cadd _v0_12, _v0_11, 1
+    csub _v0_13, _v0_12, 1
+    cmul _v0_14, _v0_13, 2
+    store [amount_m + 0], _v0_14
 endc
-load _mr0_15, [amount_m + 0]
-print _mr0_15
+load _v0_15, [amount_m + 0]
+print _v0_15
 call checked_proc
 ret

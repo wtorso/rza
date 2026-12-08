@@ -1,9 +1,9 @@
 res data, field, 2
 med data_m, data, field
 proc checked(data_m: rw):
-    mov.u16 _mr0, 65535
-    cadd.u16 _mr0_1, _mr0, 1
-    store.u16 [data_m + 0], _mr0_1
+    mov.u16 _v0, 65535
+    cadd.u16 _v0_1, _v0, 1
+    store.u16 [data_m + 0], _v0_1
     ret
 call checked
 ret

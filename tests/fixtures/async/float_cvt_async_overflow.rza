@@ -1,17 +1,17 @@
 res data, field, 8
 med data_m, data, field
-mov.f32 _mr0, 0x7f800000
-store.f32 [data_m + 0], _mr0
+mov.f32 _v0, 0x7f800000
+store.f32 [data_m + 0], _v0
 acasc convert: data_m -> out
-    load.f32 _mr0_1, [data_m + 0]
-    cvt.u64.f32 _mr1, _mr0_1
-    store.u64 [data_m + 0], _mr1
+    load.f32 _v0_1, [data_m + 0]
+    cvt.u64.f32 _v1, _v0_1
+    store.u64 [data_m + 0], _v1
 endc
 med out_m, out, field
-await _mr0_2
-print _mr0_2
-load.u64 _mr0_3, [out_m + 0]
-print _mr0_3
-load.u64 _mr0_4, [data_m + 0]
-print _mr0_4
+await _v0_2
+print _v0_2
+load.u64 _v0_3, [out_m + 0]
+print _v0_3
+load.u64 _v0_4, [data_m + 0]
+print _v0_4
 ret

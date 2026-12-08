@@ -1,7 +1,7 @@
-mov _mr0, -2147483648
-print _mr0 ; -2147483648 = INT32_MIN; to_int preserves the sign without overflow
-mov _mr0_1, 2147483647
-print _mr0_1 ; 2147483647 = INT32_MAX
-mov _mr0_2, -0x80000000
-print _mr0_2 ; the same INT32_MIN in hex
+mov _v0, -2147483648
+print _v0 ; -2147483648 = INT32_MIN; to_int preserves the sign without overflow
+mov _v0_1, 2147483647
+print _v0_1 ; 2147483647 = INT32_MAX
+mov _v0_2, -0x80000000
+print _v0_2 ; the same INT32_MIN in hex
 ret

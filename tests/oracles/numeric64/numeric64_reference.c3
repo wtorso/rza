@@ -9,7 +9,7 @@ enum Numeric64Type : char {
 
 enum Numeric64Op : char {
     MOV_IMM,
-    MOV_REG,
+    MOV_VALUE,
     LOAD,
     STORE,
     ADD,
@@ -32,7 +32,7 @@ enum Numeric64Op : char {
     SHL,
     SHR,
     USHR,
-    LEGACY_MOV,
+    INIT,
     SETUP_STORE,
     PRINT,
     DECAY,

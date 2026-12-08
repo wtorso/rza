@@ -4,10 +4,10 @@ res  hello, field, 16
 med  hello_m, hello, field
 
 proc greet:
-    mov _mr0, 42
-    store [hello_m + 0], _mr0
-    load _mr1, [hello_m + 0]
-    print _mr1; 42
+    mov _v0, 42
+    store [hello_m + 0], _v0
+    load _v1, [hello_m + 0]
+    print _v1; 42
     ret
 
 ret

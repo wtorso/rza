@@ -1,18 +1,18 @@
 res x, field, 8
 med x_m, x, field
-mov _mr0, 0
-store [x_m + 0], _mr0
+mov _v0, 0
+store [x_m + 0], _v0
 proc worker:
     acasc bump: x_m -> out
-        load _mr0, [x_m + 0]
-        inc _mr0_1, _mr0
-        store [x_m + 0], _mr0_1
+        load _v0, [x_m + 0]
+        inc _v0_1, _v0
+        store [x_m + 0], _v0_1
     endc
     med out_m, out, field
     ret
 call worker
-load _mr0_1, [x_m + 0]
-print _mr0_1; 0: procedure ret leaves the queue pending
-await _mr1
-print _mr1; 1: explicit await drains the queue
+load _v0_1, [x_m + 0]
+print _v0_1; 0: procedure ret leaves the queue pending
+await _v1
+print _v1; 1: explicit await drains the queue
 ret

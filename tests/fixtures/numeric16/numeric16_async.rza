@@ -3,50 +3,50 @@ res result, field, 2
 med input_m, input, field
 med result_m, result, field
 proc checked(input_m: ro, result_m: rw):
-    load.u16 _mr1, [input_m + 0]
-    cadd.u16 _mr2, _mr1, 1
-    store.u16 [result_m + 0], _mr2
+    load.u16 _v1, [input_m + 0]
+    cadd.u16 _v2, _v1, 1
+    store.u16 [result_m + 0], _v2
     ret
-mov.u16 _mr0, 41
-store.u16 [input_m + 0], _mr0
+mov.u16 _v0, 41
+store.u16 [input_m + 0], _v0
 casc sync: input_m, result_m -> sync_out[field]
-    load.i16 _mr0_1, [input_m + 0]
-    cadd.i16 _mr1, _mr0_1, 1
-    store.i16 [result_m + 0], _mr1
+    load.i16 _v0_1, [input_m + 0]
+    cadd.i16 _v1, _v0_1, 1
+    store.i16 [result_m + 0], _v1
 endc
-mov _mr0_2, 0x10029
+mov _v0_2, 0x10029
 acasc async: input_m, result_m -> async_out
-    cinc.u16 _mr0_3, _mr0_2
-    print _mr0_3
-    store.u16 [result_m + 0], _mr0_3
+    cinc.u16 _v0_3, _v0_2
+    print _v0_3
+    store.u16 [result_m + 0], _v0_3
 endc
-await _mr0_4
-print _mr0_4
-load.u16 _mr0_5, [result_m + 0]
-print _mr0_5
+await _v0_4
+print _v0_4
+load.u16 _v0_5, [result_m + 0]
+print _v0_5
 call checked
-load.u16 _mr0_6, [result_m + 0]
-print _mr0_6
-mov.i16 _mr0_7, 32767
-cadd.i16 _mr1_1, _mr0_7, 0
-print _mr1_1
-mov.i16 _mr0_8, -32768
-csub.i16 _mr1_2, _mr0_8, 0
-print _mr1_2
-cmul.i16 _mr1_3, _mr0_8, 1
-print _mr1_3
-mov.u16 _mr0_9, 65535
-cadd.u16 _mr1_4, _mr0_9, 0
-print _mr1_4
-mov.u16 _mr0_10, 0
-csub.u16 _mr1_5, _mr0_10, 0
-print _mr1_5
-mov.u16 _mr0_11, 65535
-cmul.u16 _mr1_6, _mr0_11, 1
-print _mr1_6
-mov _mr2, 0x1ffff
-cadd.i16 _mr3, _mr2, 0
-print _mr3
-cadd.u16 _mr4, _mr2, 0
-print _mr4
+load.u16 _v0_6, [result_m + 0]
+print _v0_6
+mov.i16 _v0_7, 32767
+cadd.i16 _v1_1, _v0_7, 0
+print _v1_1
+mov.i16 _v0_8, -32768
+csub.i16 _v1_2, _v0_8, 0
+print _v1_2
+cmul.i16 _v1_3, _v0_8, 1
+print _v1_3
+mov.u16 _v0_9, 65535
+cadd.u16 _v1_4, _v0_9, 0
+print _v1_4
+mov.u16 _v0_10, 0
+csub.u16 _v1_5, _v0_10, 0
+print _v1_5
+mov.u16 _v0_11, 65535
+cmul.u16 _v1_6, _v0_11, 1
+print _v1_6
+mov _v2, 0x1ffff
+cadd.i16 _v3, _v2, 0
+print _v3
+cadd.u16 _v4, _v2, 0
+print _v4
 ret

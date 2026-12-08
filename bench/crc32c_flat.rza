@@ -5,30 +5,30 @@ med input_m, input, field
 med crc_m, crc, field
 
 proc checksum:
-    mov _mr0, 0xffffffff
-    mov _mr1, 0
-    mov _mr2, 4096
-jmp crc_byte(_mr0, _mr1, _mr2)
-crc_byte(_mr0_1, _mr1_1, _mr2_1):
-    brz _mr2_1, crc_done(_mr0_1)
-    loadb _mr3, [input_m + _mr1_1]
-    xor _mr0_2, _mr0_1, _mr3
-    mov _mr4, 8
-jmp crc_bit(_mr0_2, _mr1_1, _mr2_1, _mr4)
-crc_bit(_mr0_3, _mr1_2, _mr2_2, _mr4_1):
-    and _mr5, _mr0_3, 1
-    ushr _mr0_4, _mr0_3, 1
-    brz _mr5, crc_next(_mr0_4, _mr1_2, _mr2_2, _mr4_1)
-    xor _mr0_5, _mr0_4, 0x82f63b78
-jmp crc_next(_mr0_5, _mr1_2, _mr2_2, _mr4_1)
-crc_next(_mr0_6, _mr1_3, _mr2_3, _mr4_2):
-    dec _mr4_3, _mr4_2
-    brnz _mr4_3, crc_bit(_mr0_6, _mr1_3, _mr2_3, _mr4_3)
-    inc _mr1_4, _mr1_3
-    dec _mr2_4, _mr2_3
-    jmp crc_byte(_mr0_6, _mr1_4, _mr2_4)
-crc_done(_mr0_7):
-    xor _mr0_8, _mr0_7, 0xffffffff
-    store [crc_m + 0], _mr0_8
+    mov _v0, 0xffffffff
+    mov _v1, 0
+    mov _v2, 4096
+jmp crc_byte(_v0, _v1, _v2)
+crc_byte(_v0_1, _v1_1, _v2_1):
+    brz _v2_1, crc_done(_v0_1)
+    loadb _v3, [input_m + _v1_1]
+    xor _v0_2, _v0_1, _v3
+    mov _v4, 8
+jmp crc_bit(_v0_2, _v1_1, _v2_1, _v4)
+crc_bit(_v0_3, _v1_2, _v2_2, _v4_1):
+    and _v5, _v0_3, 1
+    ushr _v0_4, _v0_3, 1
+    brz _v5, crc_next(_v0_4, _v1_2, _v2_2, _v4_1)
+    xor _v0_5, _v0_4, 0x82f63b78
+jmp crc_next(_v0_5, _v1_2, _v2_2, _v4_1)
+crc_next(_v0_6, _v1_3, _v2_3, _v4_2):
+    dec _v4_3, _v4_2
+    brnz _v4_3, crc_bit(_v0_6, _v1_3, _v2_3, _v4_3)
+    inc _v1_4, _v1_3
+    dec _v2_4, _v2_3
+    jmp crc_byte(_v0_6, _v1_4, _v2_4)
+crc_done(_v0_7):
+    xor _v0_8, _v0_7, 0xffffffff
+    store [crc_m + 0], _v0_8
     ret
 ret

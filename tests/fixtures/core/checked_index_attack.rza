@@ -1,8 +1,8 @@
 ; The byte offset must overflow before any memory access is attempted.
 res data, field, 64
 med data_m, data, field
-mov _mr0, 9223372036854775807
-mov _mr1, 8
-cmul _mr2, _mr0, _mr1
-store [data_m + _mr2], _mr0
+mov _v0, 9223372036854775807
+mov _v1, 8
+cmul _v2, _v0, _v1
+store [data_m + _v2], _v0
 ret

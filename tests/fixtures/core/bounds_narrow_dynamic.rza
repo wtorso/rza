@@ -1,5 +1,5 @@
 res x, field, 1
 med x_m, x, field
-mov _mr0, 0
-load _mr1, [x_m + _mr0]
+mov _v0, 0
+load _v1, [x_m + _v0]
 ret

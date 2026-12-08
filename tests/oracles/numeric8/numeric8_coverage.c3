@@ -9,12 +9,12 @@ struct Numeric8Coverage {
     ulong[NUMERIC8_OP_COUNT] fault_u8;
     ulong[NUMERIC8_OP_COUNT] immediate_i8;
     ulong[NUMERIC8_OP_COUNT] immediate_u8;
-    ulong[NUMERIC8_OP_COUNT] register_i8;
-    ulong[NUMERIC8_OP_COUNT] register_u8;
+    ulong[NUMERIC8_OP_COUNT] value_i8;
+    ulong[NUMERIC8_OP_COUNT] value_u8;
     ulong[NUMERIC8_OP_COUNT] dirty_immediate_i8;
     ulong[NUMERIC8_OP_COUNT] dirty_immediate_u8;
-    ulong[NUMERIC8_OP_COUNT] dirty_register_i8;
-    ulong[NUMERIC8_OP_COUNT] dirty_register_u8;
+    ulong[NUMERIC8_OP_COUNT] dirty_value_i8;
+    ulong[NUMERIC8_OP_COUNT] dirty_value_u8;
     ulong valid;
     ulong faults;
     ulong checked;
@@ -45,19 +45,19 @@ fn ulong numeric8_fault_get(Numeric8Op op, Numeric8Type type) {
 fn ulong numeric8_form_get(Numeric8Op op, Numeric8Type type, bool immediate) {
     if (type == Numeric8Type.I8) {
         return immediate ? numeric8_coverage.immediate_i8[(int)op]
-            : numeric8_coverage.register_i8[(int)op];
+            : numeric8_coverage.value_i8[(int)op];
     }
     return immediate ? numeric8_coverage.immediate_u8[(int)op]
-        : numeric8_coverage.register_u8[(int)op];
+        : numeric8_coverage.value_u8[(int)op];
 }
 
 fn ulong numeric8_dirty_get(Numeric8Op op, Numeric8Type type, bool immediate) {
     if (type == Numeric8Type.I8) {
         return immediate ? numeric8_coverage.dirty_immediate_i8[(int)op]
-            : numeric8_coverage.dirty_register_i8[(int)op];
+            : numeric8_coverage.dirty_value_i8[(int)op];
     }
     return immediate ? numeric8_coverage.dirty_immediate_u8[(int)op]
-        : numeric8_coverage.dirty_register_u8[(int)op];
+        : numeric8_coverage.dirty_value_u8[(int)op];
 }
 
 fn void numeric8_cover_success(Numeric8Op op, Numeric8Type type,
@@ -68,8 +68,8 @@ fn void numeric8_cover_success(Numeric8Op op, Numeric8Type type,
             numeric8_coverage.immediate_i8[(int)op]++;
             if (dirty) numeric8_coverage.dirty_immediate_i8[(int)op]++;
         } else {
-            numeric8_coverage.register_i8[(int)op]++;
-            if (dirty) numeric8_coverage.dirty_register_i8[(int)op]++;
+            numeric8_coverage.value_i8[(int)op]++;
+            if (dirty) numeric8_coverage.dirty_value_i8[(int)op]++;
         }
         return;
     }
@@ -78,8 +78,8 @@ fn void numeric8_cover_success(Numeric8Op op, Numeric8Type type,
         numeric8_coverage.immediate_u8[(int)op]++;
         if (dirty) numeric8_coverage.dirty_immediate_u8[(int)op]++;
     } else {
-        numeric8_coverage.register_u8[(int)op]++;
-        if (dirty) numeric8_coverage.dirty_register_u8[(int)op]++;
+        numeric8_coverage.value_u8[(int)op]++;
+        if (dirty) numeric8_coverage.dirty_value_u8[(int)op]++;
     }
 }
 
@@ -126,7 +126,7 @@ fn bool numeric8_form_coverage_ok(Numeric8Op op, Numeric8Type type) {
     if (op == Numeric8Op.MOV_IMM) {
         return numeric8_form_get(op, type, true) > 0;
     }
-    if (op == Numeric8Op.MOV_REG || op == Numeric8Op.INC ||
+    if (op == Numeric8Op.MOV_VALUE || op == Numeric8Op.INC ||
             op == Numeric8Op.DEC || op == Numeric8Op.CINC ||
             op == Numeric8Op.CDEC) {
         return numeric8_dirty_get(op, type, false) > 0;

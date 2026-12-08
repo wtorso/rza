@@ -15,7 +15,7 @@ enum ProcFaultMode : char {
 
 enum ProcOpcode : char {
     MOV_IMM,
-    MOV_REG,
+    MOV_VALUE,
     ADD,
     SUB,
     MUL,
@@ -102,7 +102,7 @@ fn ProcOp proc_random_op(OracleRng* rng, int home) {
     op.literal_rhs = rng.below(2) == 1;
     switch (choice) {
         case 0: op.code = ProcOpcode.MOV_IMM;
-        case 1: op.code = ProcOpcode.MOV_REG;
+        case 1: op.code = ProcOpcode.MOV_VALUE;
         case 2: op.code = ProcOpcode.ADD;
         case 3: op.code = ProcOpcode.SUB;
         case 4: op.code = ProcOpcode.MUL;
@@ -138,9 +138,9 @@ fn void proc_add_global_update(ProcProcedure* proc, int pi) {
     });
 }
 
-fn ProcOp proc_register_probe(int reg, bool entry) {
+fn ProcOp proc_value_probe(int value_index, bool entry) {
     return {
-        .code = ProcOpcode.PRINT, .left = reg, .home = -1,
+        .code = ProcOpcode.PRINT, .left = value_index, .home = -1,
         .entry_probe = entry, .restore_probe = !entry,
     };
 }
@@ -160,13 +160,15 @@ fn void proc_add_nested_calls(ProcProcedure* proc, OracleWorld world) {
     proc_push(proc, {
         .code = ProcOpcode.BRNZ, .left = 15, .target = label, .home = -1,
     });
-    for (int reg = 0; reg < 16; reg++) proc_push(proc, proc_register_probe(reg, false));
+    for (int value_index = 0; value_index < 16; value_index++) {
+        proc_push(proc, proc_value_probe(value_index, false));
+    }
 }
 
 fn ProcProcedure proc_generate_proc(OracleWorld world, int pi, OracleRng* rng) {
     ProcProcedure proc = {};
-    for (int reg = 0; reg < 16; reg++) {
-        proc_push(&proc, proc_register_probe(reg, true));
+    for (int value_index = 0; value_index < 16; value_index++) {
+        proc_push(&proc, proc_value_probe(value_index, true));
     }
     if (pi == 0 && world.proc_fault == ProcFaultMode.ARENA_EXHAUSTION) {
         proc_push(&proc, {
@@ -200,18 +202,18 @@ fn ProcProcedure proc_generate_proc(OracleWorld world, int pi, OracleRng* rng) {
 }
 
 fn void proc_generate_top(ProcProgram* program, OracleWorld world) {
-    for (int reg = 0; reg < 16; reg++) {
+    for (int value_index = 0; value_index < 16; value_index++) {
         proc_push_top(program, {
-            .code = ProcOpcode.MOV_IMM, .dst = reg, .home = -1,
-            .literal = (long)(1000 + reg),
+            .code = ProcOpcode.MOV_IMM, .dst = value_index, .home = -1,
+            .literal = (long)(1000 + value_index),
         });
     }
     for (int i = 0; i < world.proc_calls && world.proc_count > 0; i++) {
         proc_push_top(program, {
             .code = ProcOpcode.CALL, .target = world.proc_count - 1, .home = -1,
         });
-        for (int reg = 0; reg < 16; reg++) {
-            proc_push_top(program, proc_register_probe(reg, false));
+        for (int value_index = 0; value_index < 16; value_index++) {
+            proc_push_top(program, proc_value_probe(value_index, false));
         }
         proc_push_top(program, {
             .code = ProcOpcode.LOAD, .dst = 6, .home = -1, .literal_rhs = true,
@@ -261,7 +263,7 @@ fn void proc_emit_op(DString* source, ProcOp* op, int* line, bool in_proc,
     switch (op.code) {
         case ProcOpcode.MOV_IMM:
             source.appendf("mov %s, %d\n", value_write(names, op.dst), op.literal);
-        case ProcOpcode.MOV_REG:
+        case ProcOpcode.MOV_VALUE:
             String previous = value_read(names, op.left);
             source.appendf("mov %s, %s\n", value_write(names, op.dst), previous);
         case ProcOpcode.ADD: case ProcOpcode.SUB: case ProcOpcode.MUL:

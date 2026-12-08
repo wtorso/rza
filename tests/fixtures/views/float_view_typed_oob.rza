@@ -2,6 +2,6 @@ layout Pair: tag:u8, single:f32, guard:u16, word:f64, tail:f32
 res pairs, field, Pair[2]
 med pairs_m, pairs, field
 view pairs_v_m, pairs_m, 0, 1
-mov _mr0, 1
-load.f32 _mr1, [pairs_v_m + _mr0].single
+mov _v0, 1
+load.f32 _v1, [pairs_v_m + _v0].single
 ret

@@ -236,7 +236,7 @@ fn bool check_typed_access(
 	String field_name,
 	OpDesc* desc,
 	int index,
-	int index_reg,
+	int index_value,
 	int line,
 	int* field_index
 ) {
@@ -261,7 +261,7 @@ fn bool check_typed_access(
 	int extent = meds[mediator_index].extent;
 	bool outside_cell = index < 0 || ci >= 0 && index >= cells[ci].element_count;
 	bool outside_extent = extent >= 0 && index >= extent;
-	if (index_reg < 0 && (outside_cell || outside_extent)) {
+	if (index_value < 0 && (outside_cell || outside_extent)) {
 		viol(line, "STRUCT", cat({ opname, " element index out of bounds" }));
 		return false;
 	}

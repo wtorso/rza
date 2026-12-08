@@ -1,13 +1,13 @@
 res result, field, 8
 med result_m, result, field
 acasc async: result_m -> async_out
-    mov.u64 _mr0, 0xffffffffffffffff
-    cinc.u64 _mr0_1, _mr0
-    print _mr0_1
-    store.u64 [result_m + 0], _mr0_1
+    mov.u64 _v0, 0xffffffffffffffff
+    cinc.u64 _v0_1, _v0
+    print _v0_1
+    store.u64 [result_m + 0], _v0_1
 endc
-await _mr0_2
-print _mr0_2
-load.u64 _mr0_3, [result_m + 0]
-print _mr0_3
+await _v0_2
+print _v0_2
+load.u64 _v0_3, [result_m + 0]
+print _v0_3
 ret

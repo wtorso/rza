@@ -38,17 +38,17 @@ fn void numeric16_push(Numeric16Program* program, Numeric16Instruction ins) {
     program.len++;
 }
 
-fn void numeric16_push_legacy(Numeric16Program* program, int dst, long value) {
+fn void numeric16_push_init(Numeric16Program* program, int dst, long value) {
     numeric16_push(program, {
-        .op = Numeric16Op.LEGACY_MOV, .dst = dst, .value = value,
+        .op = Numeric16Op.INIT, .dst = dst, .value = value,
     });
 }
 
 fn Numeric16Program numeric16_make_program(Numeric16Op op, Numeric16Type type,
         long left, long right, bool immediate, int fault_mode) {
     Numeric16Program program = {};
-    numeric16_push_legacy(&program, 0, left);
-    numeric16_push_legacy(&program, 1, right);
+    numeric16_push_init(&program, 0, left);
+    numeric16_push_init(&program, 1, right);
     if (op == Numeric16Op.LOAD) {
         numeric16_push(&program, {
             .op = Numeric16Op.SETUP_STORE, .type = type, .left = 0,
@@ -101,7 +101,7 @@ fn bool numeric16_memory_fault(Numeric16Instruction ins, long offset,
 
 fn bool numeric16_immediate_form(Numeric16Instruction ins) {
     if (ins.op == Numeric16Op.MOV_IMM) return true;
-    if (ins.op == Numeric16Op.MOV_REG || ins.op == Numeric16Op.INC ||
+    if (ins.op == Numeric16Op.MOV_VALUE || ins.op == Numeric16Op.INC ||
             ins.op == Numeric16Op.DEC || ins.op == Numeric16Op.CINC ||
             ins.op == Numeric16Op.CDEC) return false;
     if (ins.op == Numeric16Op.LOAD || ins.op == Numeric16Op.STORE) {
@@ -117,7 +117,7 @@ fn bool numeric16_dirty_input(Numeric16Instruction ins, long left, long right) {
         ins.op == Numeric16Op.USHR;
     bool unary = ins.op == Numeric16Op.INC || ins.op == Numeric16Op.DEC ||
         ins.op == Numeric16Op.CINC || ins.op == Numeric16Op.CDEC;
-    if (ins.op == Numeric16Op.MOV_REG || ins.op == Numeric16Op.LOAD ||
+    if (ins.op == Numeric16Op.MOV_VALUE || ins.op == Numeric16Op.LOAD ||
             ins.op == Numeric16Op.STORE || shift || unary || ins.immediate_rhs) {
         return false;
     }
@@ -173,7 +173,7 @@ fn Numeric16Expected numeric16_reference(Numeric16Program* program) {
             output.appendf("%d\n", values[ins.left]);
             continue;
         }
-        if (ins.op == Numeric16Op.LEGACY_MOV) {
+        if (ins.op == Numeric16Op.INIT) {
             values[ins.dst] = ins.value;
             continue;
         }
@@ -194,7 +194,7 @@ fn Numeric16Expected numeric16_reference(Numeric16Program* program) {
         }
         if (ins.op == Numeric16Op.MOV_IMM) {
             values[ins.dst] = numeric16_normalize(ins.type, (ulong)ins.value);
-        } else if (ins.op == Numeric16Op.MOV_REG) {
+        } else if (ins.op == Numeric16Op.MOV_VALUE) {
             values[ins.dst] = numeric16_normalize(ins.type, (ulong)left);
         } else {
             Numeric16Fault failure;
@@ -219,7 +219,7 @@ fn String numeric16_type_name(Numeric16Type type) {
 
 fn String numeric16_op_name(Numeric16Op op) {
     switch (op) {
-        case Numeric16Op.MOV_IMM: case Numeric16Op.MOV_REG: return "mov";
+        case Numeric16Op.MOV_IMM: case Numeric16Op.MOV_VALUE: return "mov";
         case Numeric16Op.LOAD: return "load";
         case Numeric16Op.STORE: return "store";
         case Numeric16Op.ADD: return "add";
@@ -255,7 +255,7 @@ fn void numeric16_emit_typed(DString* source, Numeric16Instruction ins,
             (uint)ins.value & 0xffff);
         return;
     }
-    if (ins.op == Numeric16Op.MOV_REG) {
+    if (ins.op == Numeric16Op.MOV_VALUE) {
         String previous = value_read(names, ins.left);
         source.appendf("mov.%s %s, %s\n", type, value_write(names, ins.dst), previous);
         return;
@@ -302,7 +302,7 @@ fn String numeric16_source(Numeric16Program* program) {
     for (int index = 0; index < program.len; index++) {
         Numeric16Instruction ins = program.ops[index];
         switch (ins.op) {
-            case Numeric16Op.LEGACY_MOV:
+            case Numeric16Op.INIT:
                 source.appendf("mov %s, %d\n", value_write(&names, ins.dst), ins.value);
             case Numeric16Op.SETUP_STORE:
                 source.appendf("store.%s [raw_m + 0], %s\n",
@@ -321,7 +321,7 @@ fn String numeric16_source(Numeric16Program* program) {
 }
 
 fn int numeric16_valid_forms(Numeric16Op op) {
-    if (op == Numeric16Op.MOV_IMM || op == Numeric16Op.MOV_REG ||
+    if (op == Numeric16Op.MOV_IMM || op == Numeric16Op.MOV_VALUE ||
             op == Numeric16Op.INC || op == Numeric16Op.DEC ||
             op == Numeric16Op.CINC || op == Numeric16Op.CDEC) return 1;
     return 2;
@@ -346,7 +346,7 @@ fn Numeric16Instruction numeric16_valid_operation(int slot) {
                         : op == Numeric16Op.MOV_IMM;
                     selected.dynamic_offset = (op == Numeric16Op.LOAD ||
                         op == Numeric16Op.STORE) && form == 1;
-                    if (op == Numeric16Op.MOV_REG) selected.dst = 0;
+                    if (op == Numeric16Op.MOV_VALUE) selected.dst = 0;
                     found = true;
                 }
                 cell++;
@@ -395,8 +395,8 @@ fn void numeric16_valid_slot(Numeric16Program* program, int slot) {
     long left;
     long right;
     numeric16_valid_values(&target, slot, &left, &right);
-    numeric16_push_legacy(program, 0, left);
-    numeric16_push_legacy(program, 1, right);
+    numeric16_push_init(program, 0, left);
+    numeric16_push_init(program, 1, right);
     if (target.op == Numeric16Op.LOAD) {
         numeric16_push(program, {
             .op = Numeric16Op.SETUP_STORE, .type = target.type, .left = 0,
@@ -519,7 +519,7 @@ fn void numeric16_randomize_fault(Numeric16Program* program, ulong seed) {
     program.ops[0].value = (long)(left | upper_left);
     for (int index = 0; index < program.len; index++) {
         Numeric16Instruction* target = &program.ops[index];
-        if (target.op >= Numeric16Op.LEGACY_MOV) continue;
+        if (target.op >= Numeric16Op.INIT) continue;
         bool shift = target.op == Numeric16Op.SHL || target.op == Numeric16Op.SHR ||
             target.op == Numeric16Op.USHR;
         if (!shift && !target.dynamic_offset) {
@@ -697,11 +697,11 @@ fn int numeric16_mutation_selftest() {
 
 fn int numeric16_shrink_selftest() {
     Numeric16Program program = {};
-    numeric16_push_legacy(&program, 0, 32768);
+    numeric16_push_init(&program, 0, 32768);
     numeric16_push(&program, {
         .op = Numeric16Op.SETUP_STORE, .type = Numeric16Type.I16, .left = 0,
     });
-    numeric16_push_legacy(&program, 1, 1);
+    numeric16_push_init(&program, 1, 1);
     numeric16_push(&program, {
         .op = Numeric16Op.ADD, .type = Numeric16Type.I16, .dst = 1,
         .left = 1, .right = 1, .value = 1, .immediate_rhs = true,
@@ -728,8 +728,8 @@ fn int numeric16_shrink_selftest() {
 
 fn int numeric16_shrink_signature_selftest() {
     Numeric16Program original = {};
-    numeric16_push_legacy(&original, 0, 32767);
-    numeric16_push_legacy(&original, 1, 1);
+    numeric16_push_init(&original, 0, 32767);
+    numeric16_push_init(&original, 1, 1);
     numeric16_push(&original, {
         .op = Numeric16Op.CADD, .type = Numeric16Type.I16, .dst = 2,
         .left = 0, .right = 1, .value = 1, .immediate_rhs = true,

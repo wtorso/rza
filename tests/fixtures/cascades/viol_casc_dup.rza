@@ -3,6 +3,6 @@ cav  main, field
 res  a, main, 16
 med  a_m, a, main
 casc  c1: a_m,a_m -> o[main]
-    load _mr0, [a_m + 0]
+    load _v0, [a_m + 0]
 endc
 ret

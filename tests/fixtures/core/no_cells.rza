@@ -1,5 +1,5 @@
 ; Program without cells: silencers suppress all unused-runtime warnings.
-mov _mr0, 41
-inc _mr0_1, _mr0
-print _mr0_1 ; 42 = 41 + 1 (mov 41, then inc)
+mov _v0, 41
+inc _v0_1, _v0
+print _v0_1 ; 42 = 41 + 1 (mov 41, then inc)
 ret

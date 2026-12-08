@@ -730,7 +730,7 @@ fn void op_med(String rest, int line) {
 }
 
 fn bool parse_view_operand(String text, int line, ViewOperand* operand) {
-	*operand = { .reg = -1 };
+	*operand = { .value = -1 };
 	int immediate = parse_immediate_operand(text, ScalarType.I64, false, line, &operand.immediate);
 	if (immediate != 0) {
 		if (immediate < 0) return false;
@@ -739,11 +739,11 @@ fn bool parse_view_operand(String text, int line, ViewOperand* operand) {
 	}
 	bool named = text.len > 0 && is_name(text) && value_find(text, cur_block()) >= 0;
 	if (text.len > 0 && (text[0] == '%' || named)) {
-		operand.operand_kind = OperandKind.REGISTER;
-		operand.reg = parse_value(text, line);
-		return operand.reg >= 0;
+		operand.operand_kind = OperandKind.VALUE;
+		operand.value = parse_value(text, line);
+		return operand.value >= 0;
 	}
-	viol(line, "STRUCT", cat({ "bad view operand ", text, " (want i64 or register)" }));
+	viol(line, "STRUCT", cat({ "bad view operand ", text, " (want i64 or named value)" }));
 	return false;
 }
 
@@ -941,7 +941,7 @@ fn void op_probe(String rest, int line) {
 	add_instr({ .op = Op.PROBE, .line = line, .x = mi });
 }
 
-fn int parse_mem_offset(String offset, int line, int* off, int* off_reg) {
+fn int parse_mem_offset(String offset, int line, int* off, int* off_value) {
 	if (is_int(offset)) {
 		int? value = offset.to_int();
 		if (catch value) {
@@ -964,18 +964,25 @@ fn int parse_mem_offset(String offset, int line, int* off, int* off_reg) {
 		return 1;
 	}
 	if (offset.len == 0 || offset[0] != '%' && !is_name(offset)) return 0;
-	int reg = parse_value(offset, line);
-	if (reg < 0) return 0;
-	*off_reg = reg;
+	int value_index = parse_value(offset, line);
+	if (value_index < 0) return 0;
+	*off_value = value_index;
 	return 1;
 }
 
 // --- memory through mediator ----------------------------------------------------
 // Parse "[med + off]" or "[med + index].field"
-fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, String* field_name) {
+fn bool parse_mem(
+	String tok,
+	int line,
+	String* mname,
+	int* off,
+	int* off_value,
+	String* field_name
+) {
 	String t = tok.trim();
 	*off = 0;
-	*off_reg = -1;
+	*off_value = -1;
 	*field_name = "";
 	bool bad  = t.len < 5 || t[0] != '[';
 	sz? close = t.index_of_char(']');
@@ -1008,7 +1015,7 @@ fn bool parse_mem(String tok, int line, String* mname, int* off, int* off_reg, S
 			if (!is_name(*mname)) {
 				bad = true;
 			} else {
-				int parsed = parse_mem_offset(offset, line, off, off_reg);
+				int parsed = parse_mem_offset(offset, line, off, off_value);
 				if (parsed < 0) return false;
 				if (parsed == 0) bad = true;
 			}
@@ -1043,7 +1050,7 @@ fn int resolve_mem_med(
 	int line,
 	OpDesc* desc,
 	int* off,
-	int* off_reg,
+	int* off_value,
 	int* field_index
 ) {
 	String mname;
@@ -1051,7 +1058,7 @@ fn int resolve_mem_med(
 	assert(desc != null && desc.has_scalar_type);
 	String opname = desc.source_name;
 	*field_index = -1;
-	if (!parse_mem(tok, line, &mname, off, off_reg, &field_name)) return -1;
+	if (!parse_mem(tok, line, &mname, off, off_value, &field_name)) return -1;
 	int mi = find_med(mname, cur_proc);
 	if (mi == -2) {
 		scope_viol(line, "mediator", mname);
@@ -1073,7 +1080,7 @@ fn int resolve_mem_med(
 			field_name,
 			desc,
 			*off,
-			*off_reg,
+			*off_value,
 			line,
 			field_index
 		)) return -1;
@@ -1085,7 +1092,7 @@ fn int resolve_mem_med(
 		int width = scalar_width(desc.scalar_type);
 		int size  = meds[mi].extent;
 		bool fixed_bad = *off >= 0 && size >= 0 && (*off > size || width > size - *off);
-		if (*off_reg < 0 && (*off < 0 || fixed_bad)) {
+		if (*off_value < 0 && (*off < 0 || fixed_bad)) {
 			viol(line, "STRUCT", cat({ opname, " out of bounds via ", mname }));
 			return -1;
 		}
@@ -1101,9 +1108,9 @@ fn void op_load2(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
 	int off     = 0;
-	int off_reg = -1;
+	int off_value = -1;
 	int field   = -1;
-	int mi      = resolve_mem_med(buf[1], line, desc, &off, &off_reg, &field);
+	int mi      = resolve_mem_med(buf[1], line, desc, &off, &off_value, &field);
 	if (mi < 0) return;
 	int dst = parse_destination(buf[0], line, desc.scalar_type);
 	if (dst < 0) return;
@@ -1115,7 +1122,7 @@ fn void op_load2(String rest, int line, OpDesc* desc) {
 			.x = mi,
 			.y = field,
 			.b = off,
-			.c = off_reg,
+			.c = off_value,
 			.scalar_type = desc.scalar_type
 		}
 	);
@@ -1125,9 +1132,9 @@ fn void op_store2(String rest, int line, OpDesc* desc) {
 	String[2] buf;
 	if (!split_ops_exact(rest, 2, line, desc.source_name, &buf)) return;
 	int off     = 0;
-	int off_reg = -1;
+	int off_value = -1;
 	int field   = -1;
-	int mi      = resolve_mem_med(buf[0], line, desc, &off, &off_reg, &field);
+	int mi      = resolve_mem_med(buf[0], line, desc, &off, &off_value, &field);
 	int src     = parse_constant_value(buf[1], desc.scalar_type, desc.typed, line);
 	if (mi < 0 || src < 0) return;
 	add_instr(
@@ -1138,7 +1145,7 @@ fn void op_store2(String rest, int line, OpDesc* desc) {
 			.x = mi,
 			.y = field,
 			.b = off,
-			.c = off_reg,
+			.c = off_value,
 			.scalar_type = desc.scalar_type
 		}
 	);
@@ -1192,7 +1199,7 @@ fn void op_mov(String rest, int line, OpDesc* desc) {
 		.line = line,
 		.a = dst,
 		.b = src,
-		.operand_kind = OperandKind.REGISTER,
+		.operand_kind = OperandKind.VALUE,
 		.scalar_type = desc.scalar_type
 	});
 }
@@ -1237,7 +1244,7 @@ fn void op_alu3(String rest, int line, OpDesc* desc) {
 		.b = a,
 		.c = b,
 		.alu_op = desc.alu_op,
-		.operand_kind = OperandKind.REGISTER,
+		.operand_kind = OperandKind.VALUE,
 		.scalar_type = desc.scalar_type
 	});
 }

@@ -234,25 +234,25 @@ fn void casc_end(CascBuilder* builder) {
     builder.names.current = builder.outer;
 }
 
-fn void casc_mov(CascBuilder* builder, int reg, long value) {
-    casc_emit(builder, { .code = CascOpcode.MOV_IMM, .dst = reg, .literal = value });
+fn void casc_mov(CascBuilder* builder, int value_index, long value) {
+    casc_emit(builder, { .code = CascOpcode.MOV_IMM, .dst = value_index, .literal = value });
 }
 
-fn void casc_load(CascBuilder* builder, int reg, int cell) {
-    casc_emit(builder, { .code = CascOpcode.LOAD, .dst = reg, .cell = cell });
+fn void casc_load(CascBuilder* builder, int value_index, int cell) {
+    casc_emit(builder, { .code = CascOpcode.LOAD, .dst = value_index, .cell = cell });
 }
 
-fn void casc_store(CascBuilder* builder, int cell, int reg) {
-    casc_emit(builder, { .code = CascOpcode.STORE, .left = reg, .cell = cell });
+fn void casc_store(CascBuilder* builder, int cell, int value_index) {
+    casc_emit(builder, { .code = CascOpcode.STORE, .left = value_index, .cell = cell });
 }
 
-fn void casc_print(CascBuilder* builder, int reg) {
-    casc_emit(builder, { .code = CascOpcode.PRINT, .left = reg });
+fn void casc_print(CascBuilder* builder, int value_index) {
+    casc_emit(builder, { .code = CascOpcode.PRINT, .left = value_index });
 }
 
-fn void casc_load_print(CascBuilder* builder, int cell, int reg) {
-    casc_load(builder, reg, cell);
-    casc_print(builder, reg);
+fn void casc_load_print(CascBuilder* builder, int cell, int value_index) {
+    casc_load(builder, value_index, cell);
+    casc_print(builder, value_index);
 }
 
 fn void casc_probe(CascBuilder* builder, int cell) {
@@ -263,9 +263,9 @@ fn void casc_med(CascBuilder* builder, int cell) {
     casc_emit(builder, { .code = CascOpcode.MED_OUT, .cell = cell });
 }
 
-fn void casc_await_print(CascBuilder* builder, int reg) {
-    casc_emit(builder, { .code = CascOpcode.AWAIT, .dst = reg });
-    casc_print(builder, reg);
+fn void casc_await_print(CascBuilder* builder, int value_index) {
+    casc_emit(builder, { .code = CascOpcode.AWAIT, .dst = value_index });
+    casc_print(builder, value_index);
 }
 
 fn void casc_extra(CascBuilder* builder, int site, int count) {
@@ -281,9 +281,9 @@ fn int casc_increment_site(CascBuilder* builder, int input, bool is_async,
         OracleWorld world, bool snapshot) {
     int site = casc_start(builder, input, is_async);
     if (snapshot) {
-        for (int reg = 0; reg < 16; reg++) {
+        for (int value_index = 0; value_index < 16; value_index++) {
             casc_body(builder, site, {
-                .code = CascOpcode.PRINT, .left = reg, .snapshot_probe = true,
+                .code = CascOpcode.PRINT, .left = value_index, .snapshot_probe = true,
             });
         }
     }
@@ -322,10 +322,10 @@ fn void casc_sync_abort(CascBuilder* builder, OracleWorld world) {
 }
 
 fn void casc_caller_probes(CascBuilder* builder, int skip) {
-    for (int reg = 0; reg < 16; reg++) {
-        if (reg == skip) continue;
+    for (int value_index = 0; value_index < 16; value_index++) {
+        if (value_index == skip) continue;
         casc_emit(builder, {
-            .code = CascOpcode.PRINT, .left = reg, .caller_probe = true,
+            .code = CascOpcode.PRINT, .left = value_index, .caller_probe = true,
         });
     }
 }
@@ -336,13 +336,15 @@ fn void casc_async_fifo(CascBuilder* builder, OracleWorld world) {
     casc_mov(builder, 0, (long)(world.seed % 17) + 11);
     casc_store(builder, 1, 0);
     for (int i = 0; i < world.cascade_tasks; i++) {
-        for (int reg = 0; reg < 16; reg++) {
-            casc_mov(builder, reg, (long)(i * 100 + reg + 1));
+        for (int value_index = 0; value_index < 16; value_index++) {
+            casc_mov(builder, value_index, (long)(i * 100 + value_index + 1));
         }
         casc_increment_site(builder, i % 2, true, world, true);
         casc_med(builder, i + 2);
     }
-    for (int reg = 0; reg < 16; reg++) casc_mov(builder, reg, (long)(1000 + reg));
+    for (int value_index = 0; value_index < 16; value_index++) {
+        casc_mov(builder, value_index, (long)(1000 + value_index));
+    }
     if (world.seed % 8 == 3) {
         casc_emit(builder, { .code = CascOpcode.RET });
         return;

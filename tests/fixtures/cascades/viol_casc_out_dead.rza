@@ -5,6 +5,6 @@ med  a_m, a, main
 cav  tmp, main
 decay tmp
 casc  c: a_m -> o[tmp]    ; VIOLATION [I1]: cell in dead frame
-    load _mr0, [a_m + 0]
+    load _v0, [a_m + 0]
 endc
 ret

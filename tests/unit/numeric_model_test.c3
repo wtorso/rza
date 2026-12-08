@@ -86,7 +86,7 @@ fn void numeric_instruction_semantics_match_shared_source() @test {
     assert(instrs[2].immediate.bits == ulong::max);
     assert(instrs[2].immediate.literal_kind == LiteralKind.DECIMAL);
     assert(instrs[2].immediate.has_negative_sign);
-    assert(instrs[3].operand_kind == OperandKind.REGISTER && instrs[3].b == 0);
+    assert(instrs[3].operand_kind == OperandKind.VALUE && instrs[3].b == 0);
     assert(instrs[4].scalar_type == ScalarType.I64);
     assert(instrs[5].scalar_type == ScalarType.U8);
     assert(instrs[6].scalar_type == ScalarType.I64);
@@ -94,7 +94,7 @@ fn void numeric_instruction_semantics_match_shared_source() @test {
     assert(instrs[8].alu_op == AluOp.ADD);
     assert(instrs[8].operand_kind == OperandKind.IMMEDIATE);
     assert(instrs[9].alu_op == AluOp.CADD);
-    assert(instrs[9].operand_kind == OperandKind.REGISTER);
+    assert(instrs[9].operand_kind == OperandKind.VALUE);
     assert(instrs[10].alu_op == AluOp.ADD && instrs[10].op == Op.ALU3);
     assert(instrs[11].alu_op == AluOp.SUB && instrs[11].op == Op.ALU3);
     assert(instrs[12].alu_op == AluOp.CADD && instrs[12].op == Op.ALU3);
@@ -143,8 +143,8 @@ fn void numeric_source_literal_kinds_and_views_are_preserved() @test {
     assert(meds[1].view_offset.immediate.bits == 1);
     assert(meds[1].view_offset.immediate.literal_kind == LiteralKind.HEX_BITS);
     assert(meds[1].view_length.immediate.bits == 8);
-    assert(meds[2].view_offset.operand_kind == OperandKind.REGISTER);
-    assert(meds[2].view_offset.reg == 0);
+    assert(meds[2].view_offset.operand_kind == OperandKind.VALUE);
+    assert(meds[2].view_offset.value == 0);
     assert(meds[2].view_length.operand_kind == OperandKind.IMMEDIATE);
     assert(meds[2].view_length.immediate.bits == 2);
     assert(meds[2].view_length.immediate.literal_kind == LiteralKind.HEX_BITS);

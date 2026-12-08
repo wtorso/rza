@@ -4,14 +4,14 @@
 proc p1:
     res  x, p1, 8
     med  x_m, x, p1
-    load _mr0, [x_m + 0]; legal: own scope
+    load _v0, [x_m + 0]; legal: own scope
     ret
 
 proc p2:
-    load _mr0, [x_m + 0]; VIOLATION [SCOPE]: x_m was created in p1
+    load _v0, [x_m + 0]; VIOLATION [SCOPE]: x_m was created in p1
     probe x_m                ; VIOLATION [SCOPE]: probe has the same isolation
     casc c: x_m -> o[field]  ; VIOLATION [SCOPE]: cascade input has the same
-        load _mr0_1, [x_m + 0]; VIOLATION [SCOPE]: and in the body
+        load _v0_1, [x_m + 0]; VIOLATION [SCOPE]: and in the body
     endc
     ret
 

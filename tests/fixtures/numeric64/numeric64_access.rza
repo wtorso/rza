@@ -1,43 +1,43 @@
 res raw, field, 16
 med raw_m, raw, field
-mov.i64 _mr0, 0xffffffffffffffff
-print _mr0
-mov.u64 _mr1, 0x000ffffffffffffffff
-print _mr1
-store.i64 [raw_m + 1], _mr0
-load.i64 _mr2, [raw_m + 1]
-print _mr2
-store.u64 [raw_m + 0], _mr1
-load.u64 _mr2_1, [raw_m + 0]
-print _mr2_1
-mov _mr3, -1
-mov.i64 _mr4, _mr3
-print _mr4
-mov.u64 _mr5, _mr3
-print _mr5
+mov.i64 _v0, 0xffffffffffffffff
+print _v0
+mov.u64 _v1, 0x000ffffffffffffffff
+print _v1
+store.i64 [raw_m + 1], _v0
+load.i64 _v2, [raw_m + 1]
+print _v2
+store.u64 [raw_m + 0], _v1
+load.u64 _v2_1, [raw_m + 0]
+print _v2_1
+mov _v3, -1
+mov.i64 _v4, _v3
+print _v4
+mov.u64 _v5, _v3
+print _v5
 view raw_v_m, raw_m, 1, 8
-store.i64 [raw_v_m + 0], _mr0
-load.i64 _mr6, [raw_v_m + 0]
-print _mr6
-mov.u8 _mr6_1, 0x11
-store.u8 [raw_m + 0], _mr6_1
-mov.u8 _mr6_2, 0x22
-store.u8 [raw_m + 9], _mr6_2
-mov.u8 _mr6_3, 0x33
-store.u8 [raw_m + 10], _mr6_3
-mov.u8 _mr6_4, 0x44
-store.u8 [raw_m + 15], _mr6_4
-store.i64 [raw_m + 1], _mr3
-load.u8 _mr7, [raw_m + 0]
-print _mr7
-load.u8 _mr7_1, [raw_m + 9]
-print _mr7_1
-load.u8 _mr7_2, [raw_m + 10]
-print _mr7_2
-load.u8 _mr7_3, [raw_m + 15]
-print _mr7_3
-mov _mr3_1, 42
-store.u64 [raw_m + 1], _mr3_1
-load.u64 _mr7_4, [raw_m + 1]
-print _mr7_4
+store.i64 [raw_v_m + 0], _v0
+load.i64 _v6, [raw_v_m + 0]
+print _v6
+mov.u8 _v6_1, 0x11
+store.u8 [raw_m + 0], _v6_1
+mov.u8 _v6_2, 0x22
+store.u8 [raw_m + 9], _v6_2
+mov.u8 _v6_3, 0x33
+store.u8 [raw_m + 10], _v6_3
+mov.u8 _v6_4, 0x44
+store.u8 [raw_m + 15], _v6_4
+store.i64 [raw_m + 1], _v3
+load.u8 _v7, [raw_m + 0]
+print _v7
+load.u8 _v7_1, [raw_m + 9]
+print _v7_1
+load.u8 _v7_2, [raw_m + 10]
+print _v7_2
+load.u8 _v7_3, [raw_m + 15]
+print _v7_3
+mov _v3_1, 42
+store.u64 [raw_m + 1], _v3_1
+load.u64 _v7_4, [raw_m + 1]
+print _v7_4
 ret

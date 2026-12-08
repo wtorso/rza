@@ -1,6 +1,6 @@
 layout Entry: key:i64, value:i64
 res entries, field, Entry[2]
 med entries_m, entries, field
-mov _mr0, -1
-load _mr1, [entries_m + _mr0].key
+mov _v0, -1
+load _v1, [entries_m + _v0].key
 ret

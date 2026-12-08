@@ -1,8 +1,8 @@
 ; CVE-2025-21993 model: IPv6 prefix 64 gives 32 - 64 = -32.
-mov _mr0, 64
-mov _mr1, 32
-sub _mr2, _mr1, _mr0
-mov _mr3, 1
-shl _mr3_1, _mr3, _mr2
-print _mr3_1
+mov _v0, 64
+mov _v1, 32
+sub _v2, _v1, _v0
+mov _v3, 1
+shl _v3_1, _v3, _v2
+print _v3_1
 ret

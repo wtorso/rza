@@ -1,42 +1,42 @@
-mov.i16 _mr0, -32768
-div.i16 _mr1, _mr0, 2
-print _mr1
-mod.i16 _mr1_1, _mr0, 3
-print _mr1_1
-div.i16 _mr1_2, _mr0, -2
-print _mr1_2
-mod.i16 _mr1_3, _mr0, -2
-print _mr1_3
-mov.i16 _mr0_1, -32767
-div.i16 _mr1_4, _mr0_1, 2
-print _mr1_4
-mod.i16 _mr1_5, _mr0_1, 2
-print _mr1_5
-mov.u16 _mr0_2, 65535
-div.u16 _mr1_6, _mr0_2, 2
-print _mr1_6
-mod.u16 _mr1_7, _mr0_2, 2
-print _mr1_7
-mov.i16 _mr0_3, 0x8000
-shl.i16 _mr1_8, _mr0_3, 0
-print _mr1_8
-shl.i16 _mr1_9, _mr0_3, 1
-print _mr1_9
-shr.i16 _mr1_10, _mr0_3, 0
-print _mr1_10
-shr.i16 _mr1_11, _mr0_3, 15
-print _mr1_11
-ushr.i16 _mr1_12, _mr0_3, 15
-print _mr1_12
-mov.u16 _mr0_4, 0x8000
-shl.u16 _mr1_13, _mr0_4, 1
-print _mr1_13
-ushr.u16 _mr1_14, _mr0_4, 15
-print _mr1_14
-mov.u16 _mr0_5, 0xffff
-ushr.u16 _mr1_15, _mr0_5, 3
-print _mr1_15
-mov.i16 _mr0_6, 0x7fff
-shl.i16 _mr1_16, _mr0_6, 1
-print _mr1_16
+mov.i16 _v0, -32768
+div.i16 _v1, _v0, 2
+print _v1
+mod.i16 _v1_1, _v0, 3
+print _v1_1
+div.i16 _v1_2, _v0, -2
+print _v1_2
+mod.i16 _v1_3, _v0, -2
+print _v1_3
+mov.i16 _v0_1, -32767
+div.i16 _v1_4, _v0_1, 2
+print _v1_4
+mod.i16 _v1_5, _v0_1, 2
+print _v1_5
+mov.u16 _v0_2, 65535
+div.u16 _v1_6, _v0_2, 2
+print _v1_6
+mod.u16 _v1_7, _v0_2, 2
+print _v1_7
+mov.i16 _v0_3, 0x8000
+shl.i16 _v1_8, _v0_3, 0
+print _v1_8
+shl.i16 _v1_9, _v0_3, 1
+print _v1_9
+shr.i16 _v1_10, _v0_3, 0
+print _v1_10
+shr.i16 _v1_11, _v0_3, 15
+print _v1_11
+ushr.i16 _v1_12, _v0_3, 15
+print _v1_12
+mov.u16 _v0_4, 0x8000
+shl.u16 _v1_13, _v0_4, 1
+print _v1_13
+ushr.u16 _v1_14, _v0_4, 15
+print _v1_14
+mov.u16 _v0_5, 0xffff
+ushr.u16 _v1_15, _v0_5, 3
+print _v1_15
+mov.i16 _v0_6, 0x7fff
+shl.i16 _v1_16, _v0_6, 1
+print _v1_16
 ret

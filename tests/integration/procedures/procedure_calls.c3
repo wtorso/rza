@@ -5,17 +5,17 @@ import std::io::path;
 
 const String VALUE_GLOBALS = "res input, field, 8\nmed input_m, input, field\n";
 const String CALL_PREFIX = "proc add(a, b):\n    add sum, a, b\n    ret sum\nmov x, 1\n";
-const String VALUE_ARTIFACT_SOURCE = "proc legacy:\n    ret\n"
+const String VALUE_ARTIFACT_SOURCE = "proc global:\n    ret\n"
     "proc add(a, b):\n    add sum, a, b\n    ret sum\n"
     "mov x, 40\nmov y, 2\ncall answer, add(x, y)\n"
-    "call add(x, y)\ncall legacy\nret\n";
+    "call add(x, y)\ncall global\nret\n";
 const String VALUE_EPILOGUE_SOURCE = "res raw, field, 8\nmed raw_m, raw, field\n"
-    "proc legacy:\n    cav legacy_scratch, legacy\n    ret\n"
+    "proc global:\n    cav global_scratch, global\n    ret\n"
     "proc add(a, b):\n    cav add_scratch, add\n    add sum, a, b\n    ret sum\n"
     "mov x, 40\nmov y, 2\nacasc work: raw_m -> out\n    print x\nendc\n"
     "med out_m, out, field\ncall answer, add(x, y)\nprint answer\n"
     "acasc again: raw_m -> again_out\n    print x\nendc\n"
-    "med again_out_m, again_out, field\ncall add(x, y)\ncall legacy\n"
+    "med again_out_m, again_out, field\ncall add(x, y)\ncall global\n"
     "probe out_m\nprobe again_out_m\nret\n";
 const String ASYNC_ABORT_SOURCE = "res raw, field, 8\nmed raw_m, raw, field\n"
     "acasc bump: raw_m -> out\n        mov one, 1\n"
@@ -365,10 +365,10 @@ fn int? check_header_matrix() {
         "proc unary(a):\n    ret a\nproc unary_empty(a)():\n    ret a\n"
         "proc contracted(a)(input_m:ro):\n    load base, [input_m + 0]\n"
         "    add result, base, a\n    ret result\n"
-        "proc legacy(input_m:ro):\n    load base, [input_m + 0]\n    ret\n"
+        "proc global(input_m:ro):\n    load base, [input_m + 0]\n    ret\n"
         "mov x, 40\nstore [input_m + 0], x\ncall bare\ncall empty()\n"
         "call one, unary(x)\nprint one\ncall two, unary_empty(x)\nprint two\n"
-        "call three, contracted(x)\nprint three\ncall legacy\nret\n";
+        "call three, contracted(x)\nprint three\ncall global\nret\n";
     return check_valid_source("header-matrix.rza", source, "40\n40\n80");
 }
 
@@ -615,13 +615,13 @@ fn int? check_value_call_artifact() {
     String add_header = "static bool p_add(RzaContext *ctx, int64_t v0, int64_t v1, "
         "int64_t *rza_result) {";
     String add = artifact_function(core, add_header);
-    String legacy = artifact_function(core, "static bool p_legacy(RzaContext *ctx) {");
+    String global = artifact_function(core, "static bool p_global(RzaContext *ctx) {");
     bool calls = core.contains("if (!p_add(ctx, v3, v4, &v5)) goto rza_fault;") &&
         core.contains("if (!p_add(ctx, v3, v4, NULL)) goto rza_fault;") &&
         text_count(core, "RezAsyncQueue g_async;") == 1;
     if (!expect(calls, "bound and discarded calls share one program queue")) return 1;
     if (check_shared_epilogue(add, "add", true)! != 0) return 1;
-    return check_shared_epilogue(legacy, "legacy", false);
+    return check_shared_epilogue(global, "global", false);
 }
 
 fn int? check_value_artifacts() {
@@ -634,13 +634,13 @@ fn int? check_value_artifacts() {
             core.contains("if (rza_result != NULL) *rza_result = ret_P_add;") &&
             core.contains("if (!p_add(ctx, v3, v4, &v5)) goto rza_fault;") &&
             core.contains("if (!p_add(ctx, v3, v4, NULL)) goto rza_fault;") &&
-            core.contains("static bool p_legacy(RzaContext *ctx) {"),
+            core.contains("static bool p_global(RzaContext *ctx) {"),
             "value call C artifact")) return 1;
     String library = emit_lib_artifact(path, temp_path("value-artifact-lib.c"))!;
     bool signatures = library.contains(
         "RzaResult rza_add(RzaContext *ctx, int64_t v0, int64_t v1, int64_t *rza_result)") &&
-        library.contains("RzaResult rza_legacy(RzaContext *ctx)");
-    if (!expect(signatures, "value and legacy library signatures")) return 1;
+        library.contains("RzaResult rza_global(RzaContext *ctx)");
+    if (!expect(signatures, "value and global library signatures")) return 1;
     if (check_frame_free_host_artifact(library)! != 0) return 1;
     return check_value_call_artifact();
 }

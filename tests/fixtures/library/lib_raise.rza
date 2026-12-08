@@ -4,7 +4,7 @@ proc setup:
     res x, tmp, 8
     raise x, main
     med x_m, x, main
-    mov _mr0, 42
-    store [x_m + 0], _mr0
+    mov _v0, 42
+    store [x_m + 0], _v0
     ret
 ret

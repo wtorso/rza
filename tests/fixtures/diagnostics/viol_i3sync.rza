@@ -8,12 +8,12 @@ res  t, tmp, 8
 med  t_m, t, tmp
 decay tmp               ; t_m is dead
 casc  work: a_m,t_m -> out1[main]   ; VIOLATION [I3]: dead link on entry
-    load _mr0, [a_m + 0]
+    load _v0, [a_m + 0]
 endc
 casc  u: nosuch_m -> o2[main]       ; VIOLATION [I3]: unknown link
-    load _mr0_1, [a_m + 0]
+    load _v0_1, [a_m + 0]
 endc
 casc  v: a_m -> o3[nosuch]          ; VIOLATION [I3]: out in unknown frame
-    load _mr0_2, [a_m + 0]
+    load _v0_2, [a_m + 0]
 endc
 ret

@@ -125,7 +125,7 @@ fn void proc_exec_alu(ProcFrame* frame, ProcOp* op) {
 fn void proc_exec_simple(ProcRuntime* state, ProcFrame* frame, ProcOp* op) {
     switch (op.code) {
         case ProcOpcode.MOV_IMM: frame.values[op.dst] = op.literal;
-        case ProcOpcode.MOV_REG: frame.values[op.dst] = frame.values[op.left];
+        case ProcOpcode.MOV_VALUE: frame.values[op.dst] = frame.values[op.left];
         case ProcOpcode.ADD: case ProcOpcode.SUB: case ProcOpcode.MUL:
         case ProcOpcode.SLT: case ProcOpcode.AND:
             proc_exec_alu(frame, op);

@@ -1,3 +1,3 @@
-mov.u64 _mr0, 1
-ushr.u64 _mr1, _mr0, 64
+mov.u64 _v0, 1
+ushr.u64 _v1, _v0, 64
 ret

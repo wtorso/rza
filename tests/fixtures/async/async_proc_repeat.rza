@@ -2,18 +2,18 @@ res x, field, 8
 med x_m, x, field
 proc worker:
     acasc bump: x_m -> out
-        load _mr0, [x_m + 0]
-        inc _mr0_1, _mr0
-        store [x_m + 0], _mr0_1
+        load _v0, [x_m + 0]
+        inc _v0_1, _v0
+        store [x_m + 0], _v0_1
     endc
     med out_m, out, field
     probe out_m                  ; DEAD: previous OUT does not leak into a new call
-    await _mr0_2
-    print _mr0_2; 1: one bump per call
+    await _v0_2
+    print _v0_2; 1: one bump per call
     probe out_m                  ; ALIVE: new OUT is published
     ret
 call worker
 call worker
-load _mr0, [x_m + 0]
-print _mr0; 2: two calls produced two increments
+load _v0, [x_m + 0]
+print _v0; 2: two calls produced two increments
 ret

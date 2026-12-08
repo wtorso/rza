@@ -9,7 +9,7 @@ enum Numeric32Type : char {
 
 enum Numeric32Op : char {
     MOV_IMM,
-    MOV_REG,
+    MOV_VALUE,
     LOAD,
     STORE,
     ADD,
@@ -32,7 +32,7 @@ enum Numeric32Op : char {
     SHL,
     SHR,
     USHR,
-    LEGACY_MOV,
+    INIT,
     SETUP_STORE,
     PRINT,
     DECAY,

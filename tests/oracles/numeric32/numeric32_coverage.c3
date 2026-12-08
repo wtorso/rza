@@ -11,12 +11,12 @@ struct Numeric32Coverage {
     ulong[NUMERIC32_OP_COUNT] direct_fault_u32;
     ulong[NUMERIC32_OP_COUNT] immediate_i32;
     ulong[NUMERIC32_OP_COUNT] immediate_u32;
-    ulong[NUMERIC32_OP_COUNT] register_i32;
-    ulong[NUMERIC32_OP_COUNT] register_u32;
+    ulong[NUMERIC32_OP_COUNT] value_i32;
+    ulong[NUMERIC32_OP_COUNT] value_u32;
     ulong[NUMERIC32_OP_COUNT] dirty_immediate_i32;
     ulong[NUMERIC32_OP_COUNT] dirty_immediate_u32;
-    ulong[NUMERIC32_OP_COUNT] dirty_register_i32;
-    ulong[NUMERIC32_OP_COUNT] dirty_register_u32;
+    ulong[NUMERIC32_OP_COUNT] dirty_value_i32;
+    ulong[NUMERIC32_OP_COUNT] dirty_value_u32;
     ulong valid;
     ulong faults;
     ulong checked;
@@ -31,7 +31,7 @@ struct Numeric32Coverage {
     ulong direct_bounds;
     ulong direct_dead;
     ulong shift33_immediate;
-    ulong shift33_register;
+    ulong shift33_value;
 }
 
 Numeric32Coverage numeric32_coverage;
@@ -46,7 +46,7 @@ fn void numeric32_cover_shift33(bool immediate) {
     if (immediate) {
         numeric32_coverage.shift33_immediate++;
     } else {
-        numeric32_coverage.shift33_register++;
+        numeric32_coverage.shift33_value++;
     }
 }
 
@@ -65,19 +65,19 @@ fn ulong numeric32_fault_get(Numeric32Op op, Numeric32Type type) {
 fn ulong numeric32_form_get(Numeric32Op op, Numeric32Type type, bool immediate) {
     if (type == Numeric32Type.I32) {
         return immediate ? numeric32_coverage.immediate_i32[(int)op]
-            : numeric32_coverage.register_i32[(int)op];
+            : numeric32_coverage.value_i32[(int)op];
     }
     return immediate ? numeric32_coverage.immediate_u32[(int)op]
-        : numeric32_coverage.register_u32[(int)op];
+        : numeric32_coverage.value_u32[(int)op];
 }
 
 fn ulong numeric32_dirty_get(Numeric32Op op, Numeric32Type type, bool immediate) {
     if (type == Numeric32Type.I32) {
         return immediate ? numeric32_coverage.dirty_immediate_i32[(int)op]
-            : numeric32_coverage.dirty_register_i32[(int)op];
+            : numeric32_coverage.dirty_value_i32[(int)op];
     }
     return immediate ? numeric32_coverage.dirty_immediate_u32[(int)op]
-        : numeric32_coverage.dirty_register_u32[(int)op];
+        : numeric32_coverage.dirty_value_u32[(int)op];
 }
 
 fn void numeric32_cover_success(Numeric32Op op, Numeric32Type type,
@@ -88,8 +88,8 @@ fn void numeric32_cover_success(Numeric32Op op, Numeric32Type type,
             numeric32_coverage.immediate_i32[(int)op]++;
             if (dirty) numeric32_coverage.dirty_immediate_i32[(int)op]++;
         } else {
-            numeric32_coverage.register_i32[(int)op]++;
-            if (dirty) numeric32_coverage.dirty_register_i32[(int)op]++;
+            numeric32_coverage.value_i32[(int)op]++;
+            if (dirty) numeric32_coverage.dirty_value_i32[(int)op]++;
         }
         return;
     }
@@ -98,8 +98,8 @@ fn void numeric32_cover_success(Numeric32Op op, Numeric32Type type,
         numeric32_coverage.immediate_u32[(int)op]++;
         if (dirty) numeric32_coverage.dirty_immediate_u32[(int)op]++;
     } else {
-        numeric32_coverage.register_u32[(int)op]++;
-        if (dirty) numeric32_coverage.dirty_register_u32[(int)op]++;
+        numeric32_coverage.value_u32[(int)op]++;
+        if (dirty) numeric32_coverage.dirty_value_u32[(int)op]++;
     }
 }
 
@@ -159,7 +159,7 @@ fn bool numeric32_form_coverage_ok(Numeric32Op op, Numeric32Type type) {
     if (op == Numeric32Op.MOV_IMM) {
         return numeric32_form_get(op, type, true) > 0;
     }
-    if (op == Numeric32Op.MOV_REG || op == Numeric32Op.INC ||
+    if (op == Numeric32Op.MOV_VALUE || op == Numeric32Op.INC ||
             op == Numeric32Op.DEC || op == Numeric32Op.CINC ||
             op == Numeric32Op.CDEC) {
         return numeric32_dirty_get(op, type, false) > 0;
@@ -181,7 +181,7 @@ fn bool numeric32_direct_totals_ok() {
         numeric32_coverage.direct_checked == 13 && numeric32_coverage.direct_division == 6 &&
         numeric32_coverage.direct_shifts == 10 && numeric32_coverage.direct_bounds == 4 &&
         numeric32_coverage.direct_dead == 4 && numeric32_coverage.shift33_immediate > 0 &&
-        numeric32_coverage.shift33_register > 0;
+        numeric32_coverage.shift33_value > 0;
     return expect(exact, "numeric32 deterministic failure attribution must be exact");
 }
 

@@ -1,7 +1,7 @@
 ; Little-endian bytes of "12345678"; independent CRC32C result is 1619493018.
-mov _mr0, 0x3837363534333231
-mov _mr1, 0xffffffff
-crc32c _mr1_1, _mr1, _mr0
-xor _mr1_2, _mr1_1, 0xffffffff
-print _mr1_2
+mov _v0, 0x3837363534333231
+mov _v1, 0xffffffff
+crc32c _v1_1, _v1, _v0
+xor _v1_2, _v1_1, 0xffffffff
+print _v1_2
 ret

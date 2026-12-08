@@ -1,13 +1,13 @@
 cav tmp, field
 res x, tmp, 8
 med x_m, x, tmp
-mov _mr0, 42
-store [x_m + 0], _mr0
+mov _v0, 42
+store [x_m + 0], _v0
 proc work:
-    load _mr0, [x_m + 0]
-    print _mr0
+    load _v0, [x_m + 0]
+    print _v0
     decay tmp
-    load _mr1, [x_m + 0]
+    load _v1, [x_m + 0]
     ret
 call work
 ret

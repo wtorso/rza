@@ -1368,9 +1368,9 @@ static uint64_t rez_crc32c_u64_x86(uint64_t state, uint64_t word) {
     return runtime->crc32c_hw != 0;
 #elif REZ_CRC32C_MSVC
     if (runtime->crc32c_hw < 0) {
-        int registers[4];
-        __cpuid(registers, 1);
-        runtime->crc32c_hw = ((unsigned int)registers[2] & (1U << 19)) != 0;
+        int cpuid_output[4];
+        __cpuid(cpuid_output, 1);
+        runtime->crc32c_hw = ((unsigned int)cpuid_output[2] & (1U << 19)) != 0;
     }
     return runtime->crc32c_hw != 0;
 #else

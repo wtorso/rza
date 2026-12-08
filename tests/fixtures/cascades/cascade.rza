@@ -6,49 +6,49 @@ res  b, main, 16
 med  a_m, a, main
 med  b_m, b, main
 
-mov _mr0, 20
-mov _mr1, 22
-store [a_m + 0], _mr0
-store [b_m + 0], _mr1
+mov _v0, 20
+mov _v1, 22
+store [a_m + 0], _v0
+store [b_m + 0], _v1
 
 casc addup: a_m,b_m -> total[main]
-    load _mr2, [a_m + 0]
-    load _mr3, [b_m + 0]
-    add _mr4, _mr2, _mr3
-    mov _mr5, -1
-    ushr _mr5_1, _mr5, 63
-    mul _mr4_1, _mr4, _mr5_1
-    store [a_m + 8], _mr4_1
+    load _v2, [a_m + 0]
+    load _v3, [b_m + 0]
+    add _v4, _v2, _v3
+    mov _v5, -1
+    ushr _v5_1, _v5, 63
+    mul _v4_1, _v4, _v5_1
+    store [a_m + 8], _v4_1
 endc
 
-load _mr5_2, [a_m + 8]
-print _mr5_2; 42 = 20 + 22 (a + b, synchronous cascade addup)
+load _v5_2, [a_m + 8]
+print _v5_2; 42 = 20 + 22 (a + b, synchronous cascade addup)
 
 ; acasc: all mediators and OUT must be in field
 res  g, field, 8
 med  g_m, g, field
-mov _mr0_1, 5
-store [g_m + 0], _mr0_1
+mov _v0_1, 5
+store [g_m + 0], _v0_1
 
 acasc bump: g_m -> gout
-    load _mr1_1, [g_m + 0]
-    inc   _mr1_2, _mr1_1
-    store [g_m + 0], _mr1_2
+    load _v1_1, [g_m + 0]
+    inc   _v1_2, _v1_1
+    store [g_m + 0], _v1_2
 endc
-await _mr2_1
+await _v2_1
 
-load _mr2_2, [g_m + 0]
-print _mr2_2; 6 = 5 + 1 after await acasc bump
+load _v2_2, [g_m + 0]
+print _v2_2; 6 = 5 + 1 after await acasc bump
 
 ; raise: new current owner; memory remains in home frame tmp
 cav  tmp, main
 res  lifted, tmp, 8
 raise lifted, main
 med  lifted_m, lifted, main
-mov _mr6, 77
-store [lifted_m + 0], _mr6; memory is physically in tmp — tmp is still alive
-load _mr7, [lifted_m + 0]
-print _mr7; 77 — constant written to lifted after raise
+mov _v6, 77
+store [lifted_m + 0], _v6; memory is physically in tmp — tmp is still alive
+load _v7, [lifted_m + 0]
+print _v7; 77 — constant written to lifted after raise
 decay tmp
 decay main
 ret

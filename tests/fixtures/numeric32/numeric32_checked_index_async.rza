@@ -1,9 +1,9 @@
 res data, field, 4
 med data_m, data, field
-mov.u32 _mr0, 4294967295
+mov.u32 _v0, 4294967295
 acasc checked: data_m -> out
-    cadd.u32 _mr0_1, _mr0, 1
-    store.u32 [data_m + 0], _mr0_1
+    cadd.u32 _v0_1, _v0, 1
+    store.u32 [data_m + 0], _v0_1
 endc
-await _mr1
+await _v1
 ret

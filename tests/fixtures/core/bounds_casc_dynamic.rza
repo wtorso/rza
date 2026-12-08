@@ -1,9 +1,9 @@
 cav main, field
 res x, main, 8
 med x_m, x, main
-mov _mr0, 8
-mov _mr1, 42
+mov _v0, 8
+mov _v1, 42
 casc write: x_m -> out[main]
-    store [x_m + _mr0], _mr1
+    store [x_m + _v0], _v1
 endc
 ret

@@ -1,6 +1,6 @@
 res raw, field, 8
 med raw_m, raw, field
 view raw_v_m, raw_m, 1, 4
-mov _mr0, 1
-load.i32 _mr1, [raw_v_m + _mr0]
+mov _v0, 1
+load.i32 _v1, [raw_v_m + _v0]
 ret

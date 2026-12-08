@@ -2,17 +2,17 @@
 cav  main, field
 res  a, main, 8
 med  a_m, a, main
-mov _mr0, 41
-store [a_m + 0], _mr0
+mov _v0, 41
+store [a_m + 0], _v0
 casc bump: a_m -> o[main]
-    load _mr1, [a_m + 0]
-    inc   _mr1_1, _mr1
-    store [a_m + 0], _mr1_1
+    load _v1, [a_m + 0]
+    inc   _v1_1, _v1
+    store [a_m + 0], _v1_1
 endc
 med  o_m, o, main
-load _mr2, [o_m + 0]
-print _mr2; 0: the OUT cell is zero-initialized (rez_cell_z),
+load _v2, [o_m + 0]
+print _v2; 0: the OUT cell is zero-initialized (rez_cell_z),
                    ; the cascade does not write it (the body accesses inputs only)
-load _mr3, [a_m + 0]
-print _mr3; 42 = 41 + 1 (cascade bump incremented a)
+load _v3, [a_m + 0]
+print _v3; 42 = 41 + 1 (cascade bump incremented a)
 ret

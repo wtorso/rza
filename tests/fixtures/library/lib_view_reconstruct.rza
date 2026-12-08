@@ -4,15 +4,15 @@ res control, field, 8
 med control_m, control, field
 proc bump:
     acasc bump: x_m -> out
-        load _mr0, [x_m + 0]
-        inc _mr0_1, _mr0
-        store [x_m + 0], _mr0_1
+        load _v0, [x_m + 0]
+        inc _v0_1, _v0
+        store [x_m + 0], _v0_1
     endc
-    await _mr0_2
+    await _v0_2
     ret
 med out_m, out, field
 proc update_view:
-    load _mr0, [control_m + 0]
-    view tail_m, out_m, _mr0, 4
+    load _v0, [control_m + 0]
+    view tail_m, out_m, _v0, 4
     ret
 ret

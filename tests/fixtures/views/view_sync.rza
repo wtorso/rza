@@ -1,16 +1,16 @@
 res raw, field, 32
 med raw_m, raw, field
 casc slice: raw_m -> out[field]
-    mov _mr0, 40
-    store [raw_m + 8], _mr0
-    mov _mr1, 8
-    view local_m, raw_m, _mr1, 16
-    load _mr2, [local_m + 0]
-    print _mr2
+    mov _v0, 40
+    store [raw_m + 8], _v0
+    mov _v1, 8
+    view local_m, raw_m, _v1, 16
+    load _v2, [local_m + 0]
+    print _v2
     view nested_m, local_m, 4, 8
-    mov _mr3, 41
-    store [nested_m + 0], _mr3
-    load _mr4, [local_m + 4]
-    print _mr4
+    mov _v3, 41
+    store [nested_m + 0], _v3
+    load _v4, [local_m + 4]
+    print _v4
 endc
 ret

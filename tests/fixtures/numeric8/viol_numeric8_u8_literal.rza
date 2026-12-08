@@ -1,2 +1,2 @@
-mov.u8 _mr0, -0
+mov.u8 _v0, -0
 ret

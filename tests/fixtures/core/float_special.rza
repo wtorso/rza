@@ -1,71 +1,71 @@
-mov.f32 _mr0, 0x7fc12345
-mov.f32 _mr1, _mr0
-print _mr1
-mov.f32 _mr0_1, 0x7f812345
-mov.f32 _mr1_1, _mr0_1
-print _mr1_1
-mov.f64 _mr0_2, 0x7ff8123456789abc
-mov.f64 _mr1_2, _mr0_2
-print _mr1_2
-mov.f64 _mr0_3, 0x7ff0123456789abc
-mov.f64 _mr1_3, _mr0_3
-print _mr1_3
-mov.f32 _mr0_4, 0x00000001
-print _mr0_4
-add.f32 _mr1_4, _mr0_4, _mr0_4
-print _mr1_4
-mov.f64 _mr0_5, 0x0000000000000001
-print _mr0_5
-add.f64 _mr1_5, _mr0_5, _mr0_5
-print _mr1_5
-mov.f32 _mr0_6, 0x7fc12345
-add.f32 _mr1_6, _mr0_6, _mr0_6
-fne.f32 _mr2, _mr1_6, _mr1_6
-print _mr2
-feq.f32 _mr2_1, _mr1_6, _mr1_6
-print _mr2_1
-mov.f32 _mr0_7, 0x7f812345
-add.f32 _mr1_7, _mr0_7, _mr0_7
-fne.f32 _mr2_2, _mr1_7, _mr1_7
-print _mr2_2
-feq.f32 _mr2_3, _mr1_7, _mr1_7
-print _mr2_3
-mov.f64 _mr0_8, 0x7ff8123456789abc
-add.f64 _mr1_8, _mr0_8, _mr0_8
-fne.f64 _mr2_4, _mr1_8, _mr1_8
-print _mr2_4
-feq.f64 _mr2_5, _mr1_8, _mr1_8
-print _mr2_5
-mov.f64 _mr0_9, 0x7ff0123456789abc
-add.f64 _mr1_9, _mr0_9, _mr0_9
-fne.f64 _mr2_6, _mr1_9, _mr1_9
-print _mr2_6
-feq.f64 _mr2_7, _mr1_9, _mr1_9
-print _mr2_7
-mov.f32 _mr0_10, 0x7f800000
-mov.f32 _mr1_10, 0xff800000
-add.f32 _mr2_8, _mr0_10, _mr1_10
-fne.f32 _mr3, _mr2_8, _mr2_8
-print _mr3
-feq.f32 _mr3_1, _mr2_8, _mr2_8
-print _mr3_1
-print _mr0_10
-print _mr1_10
-mov.f64 _mr0_11, 0x7ff0000000000000
-mov.f64 _mr1_11, 0xfff0000000000000
-add.f64 _mr2_9, _mr0_11, _mr1_11
-fne.f64 _mr3_2, _mr2_9, _mr2_9
-print _mr3_2
-feq.f64 _mr3_3, _mr2_9, _mr2_9
-print _mr3_3
-print _mr0_11
-print _mr1_11
-mov.f32 _mr0_12, 0x00000000
-print _mr0_12
-mov.f32 _mr0_13, 0x80000000
-print _mr0_13
-mov.f64 _mr0_14, 0x0000000000000000
-print _mr0_14
-mov.f64 _mr0_15, 0x8000000000000000
-print _mr0_15
+mov.f32 _v0, 0x7fc12345
+mov.f32 _v1, _v0
+print _v1
+mov.f32 _v0_1, 0x7f812345
+mov.f32 _v1_1, _v0_1
+print _v1_1
+mov.f64 _v0_2, 0x7ff8123456789abc
+mov.f64 _v1_2, _v0_2
+print _v1_2
+mov.f64 _v0_3, 0x7ff0123456789abc
+mov.f64 _v1_3, _v0_3
+print _v1_3
+mov.f32 _v0_4, 0x00000001
+print _v0_4
+add.f32 _v1_4, _v0_4, _v0_4
+print _v1_4
+mov.f64 _v0_5, 0x0000000000000001
+print _v0_5
+add.f64 _v1_5, _v0_5, _v0_5
+print _v1_5
+mov.f32 _v0_6, 0x7fc12345
+add.f32 _v1_6, _v0_6, _v0_6
+fne.f32 _v2, _v1_6, _v1_6
+print _v2
+feq.f32 _v2_1, _v1_6, _v1_6
+print _v2_1
+mov.f32 _v0_7, 0x7f812345
+add.f32 _v1_7, _v0_7, _v0_7
+fne.f32 _v2_2, _v1_7, _v1_7
+print _v2_2
+feq.f32 _v2_3, _v1_7, _v1_7
+print _v2_3
+mov.f64 _v0_8, 0x7ff8123456789abc
+add.f64 _v1_8, _v0_8, _v0_8
+fne.f64 _v2_4, _v1_8, _v1_8
+print _v2_4
+feq.f64 _v2_5, _v1_8, _v1_8
+print _v2_5
+mov.f64 _v0_9, 0x7ff0123456789abc
+add.f64 _v1_9, _v0_9, _v0_9
+fne.f64 _v2_6, _v1_9, _v1_9
+print _v2_6
+feq.f64 _v2_7, _v1_9, _v1_9
+print _v2_7
+mov.f32 _v0_10, 0x7f800000
+mov.f32 _v1_10, 0xff800000
+add.f32 _v2_8, _v0_10, _v1_10
+fne.f32 _v3, _v2_8, _v2_8
+print _v3
+feq.f32 _v3_1, _v2_8, _v2_8
+print _v3_1
+print _v0_10
+print _v1_10
+mov.f64 _v0_11, 0x7ff0000000000000
+mov.f64 _v1_11, 0xfff0000000000000
+add.f64 _v2_9, _v0_11, _v1_11
+fne.f64 _v3_2, _v2_9, _v2_9
+print _v3_2
+feq.f64 _v3_3, _v2_9, _v2_9
+print _v3_3
+print _v0_11
+print _v1_11
+mov.f32 _v0_12, 0x00000000
+print _v0_12
+mov.f32 _v0_13, 0x80000000
+print _v0_13
+mov.f64 _v0_14, 0x0000000000000000
+print _v0_14
+mov.f64 _v0_15, 0x8000000000000000
+print _v0_15
 ret

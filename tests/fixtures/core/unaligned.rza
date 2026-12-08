@@ -1,9 +1,9 @@
 cav main, field
 res x, main, 16
 med x_m, x, main
-mov _mr0, 42
-store [x_m + 1], _mr0
-load _mr1, [x_m + 1]
-print _mr1; 42: i64 stored and loaded at unaligned offset 1 through memcpy
+mov _v0, 42
+store [x_m + 1], _v0
+load _v1, [x_m + 1]
+print _v1; 42: i64 stored and loaded at unaligned offset 1 through memcpy
 decay main
 ret

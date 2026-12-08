@@ -71,7 +71,7 @@ fn void procedure_formals_use_real_entry_values_and_scoped_lookup() @test {
     free_checker();
 }
 
-fn void legacy_procedures_initialize_empty_signature_metadata() @test {
+fn void bare_procedures_initialize_empty_signature_metadata() @test {
     prepare_checker("proc p:\nret\ncall p\nret\n");
     assert(procs[0].first_param == 0);
     assert(procs[0].param_count == 0);

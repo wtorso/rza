@@ -1,17 +1,17 @@
 res x, field, 8
 med x_m, x, field
 proc framefree:
-    mov _mr0, 42
-    print _mr0
+    mov _v0, 42
+    print _v0
     ret
 acasc bump: x_m -> out
-    load _mr0, [x_m + 0]
-    inc _mr0_1, _mr0
-    store [x_m + 0], _mr0_1
+    load _v0, [x_m + 0]
+    inc _v0_1, _v0
+    store [x_m + 0], _v0_1
 endc
 med out_m, out, field
 call framefree
 probe out_m
-load _mr0_2, [x_m + 0]
-print _mr0_2
+load _v0_2, [x_m + 0]
+print _v0_2
 ret

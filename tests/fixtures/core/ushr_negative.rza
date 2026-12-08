@@ -1,4 +1,4 @@
-mov _mr0, -1
-mov _mr1, -1
-ushr _mr2, _mr0, _mr1
+mov _v0, -1
+mov _v1, -1
+ushr _v2, _v0, _v1
 ret

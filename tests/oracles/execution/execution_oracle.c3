@@ -12,7 +12,7 @@ const int128 ORACLE_I64_MIN = -9223372036854775807 - 1;
 
 enum OracleOpcode : char {
     MOV_IMM,
-    MOV_REG,
+    MOV_VALUE,
     ADD,
     SUB,
     MUL,
@@ -143,23 +143,23 @@ fn void oracle_push(OracleProgram* program, OracleOp op) {
     program.len++;
 }
 
-fn int oracle_target_reg(OracleRng* rng) {
+fn int oracle_target_value(OracleRng* rng) {
     return rng.below(14);
 }
 
 fn void oracle_random_op(OracleProgram* program, OracleRng* rng) {
     int choice = rng.below(22);
     OracleOp op = {};
-    op.dst = oracle_target_reg(rng);
-    op.left = oracle_target_reg(rng);
-    op.right = oracle_target_reg(rng);
+    op.dst = oracle_target_value(rng);
+    op.left = oracle_target_value(rng);
+    op.right = oracle_target_value(rng);
     op.literal = oracle_random_i64(rng);
     op.literal_rhs = rng.below(2) == 1;
     switch (choice) {
         case 0:
             op.code = OracleOpcode.MOV_IMM;
         case 1:
-            op.code = OracleOpcode.MOV_REG;
+            op.code = OracleOpcode.MOV_VALUE;
         case 2: op.code = OracleOpcode.ADD;
         case 3: op.code = OracleOpcode.SUB;
         case 4: op.code = OracleOpcode.MUL;
@@ -314,7 +314,7 @@ fn String oracle_source(OracleProgram* program) {
         switch (op.code) {
             case OracleOpcode.MOV_IMM:
                 source.appendf("mov %s, %d\n", value_write(&names, op.dst), op.literal);
-            case OracleOpcode.MOV_REG:
+            case OracleOpcode.MOV_VALUE:
                 String move_previous = value_read(&names, op.left);
                 source.appendf("mov %s, %s\n", value_write(&names, op.dst), move_previous);
             case OracleOpcode.ADD: case OracleOpcode.SUB: case OracleOpcode.MUL:
@@ -540,7 +540,7 @@ fn OwnershipCase oracle_reference(OracleProgram* program) {
         switch (op.code) {
             case OracleOpcode.MOV_IMM:
                 values[op.dst] = op.literal;
-            case OracleOpcode.MOV_REG:
+            case OracleOpcode.MOV_VALUE:
                 values[op.dst] = values[op.left];
             case OracleOpcode.INC:
                 values[op.dst] = oracle_wrap(values[op.dst], 1, OracleOpcode.ADD);

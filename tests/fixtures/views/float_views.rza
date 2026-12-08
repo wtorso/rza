@@ -1,24 +1,24 @@
 res raw, field, 16
 med raw_m, raw, field
 view raw_v_m, raw_m, 4, 8
-mov.f32 _mr0, 0x3f800000
-store.f32 [raw_v_m + 0], _mr0
-mov.f32 _mr1, 0x40000000
-store.f32 [raw_v_m + 4], _mr1
-load.u32 _mr2, [raw_m + 4]
-print _mr2
-load.u32 _mr2_1, [raw_m + 8]
-print _mr2_1
+mov.f32 _v0, 0x3f800000
+store.f32 [raw_v_m + 0], _v0
+mov.f32 _v1, 0x40000000
+store.f32 [raw_v_m + 4], _v1
+load.u32 _v2, [raw_m + 4]
+print _v2
+load.u32 _v2_1, [raw_m + 8]
+print _v2_1
 layout Pair: tag:u8, single:f32, guard:u16, word:f64, tail:f32
 res pairs, field, Pair[2]
 med pairs_m, pairs, field
 view pairs_v_m, pairs_m, 1, 1
-mov.f32 _mr3, 0x40400000
-store.f32 [pairs_v_m + 0].single, _mr3
-mov.f64 _mr4, 0x4000000000000000
-store.f64 [pairs_v_m + 0].word, _mr4
-load.f32 _mr5, [pairs_m + 1].single
-print _mr5
-load.f64 _mr5_1, [pairs_m + 1].word
-print _mr5_1
+mov.f32 _v3, 0x40400000
+store.f32 [pairs_v_m + 0].single, _v3
+mov.f64 _v4, 0x4000000000000000
+store.f64 [pairs_v_m + 0].word, _v4
+load.f32 _v5, [pairs_m + 1].single
+print _v5
+load.f64 _v5_1, [pairs_m + 1].word
+print _v5_1
 ret

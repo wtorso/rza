@@ -139,11 +139,11 @@ fn int? proc_contracts_direct_valid() {
             "    probe result_m\n    ret\n"
             "call write_all\nload result, [result_m + 0]\nprint result\nret\n",
             "ALIVE\n42")! != 0) return 1;
-    if (contract_valid_body("legacy.rza",
-            "proc legacy:\n    load value, [input_m + 0]\n"
+    if (contract_valid_body("global.rza",
+            "proc global:\n    load value, [input_m + 0]\n"
             "    store [result_m + 0], value\n    ret\n"
             "mov value, 42\nstore [input_m + 0], value\n"
-            "call legacy\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
+            "call global\nload result, [result_m + 0]\nprint result\nret\n")! != 0) return 1;
     return 0;
 }
 
@@ -226,10 +226,10 @@ fn int? proc_contracts_calls() {
             "proc callee(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
             "proc caller(input_m: rw):\n    call callee\n    ret\n"
             "call caller\nmov value, 42\nprint value\nret\n")! != 0) return 1;
-    if (contract_valid_body("legacy-caller.rza",
+    if (contract_valid_body("global-caller.rza",
             "proc callee(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
-            "proc legacy:\n    call callee\n    ret\n"
-            "mov value, 42\nstore [input_m + 0], value\ncall legacy\n"
+            "proc global:\n    call callee\n    ret\n"
+            "mov value, 42\nstore [input_m + 0], value\ncall global\n"
             "load result, [input_m + 0]\nprint result\nret\n")! != 0) return 1;
     if (contract_invalid_case("call-escalation.rza",
             "proc callee(result_m: rw):\n    store [result_m + 0], value\n    ret\n"
@@ -239,9 +239,9 @@ fn int? proc_contracts_calls() {
             "proc callee(input_m: ro):\n    load value, [input_m + 0]\n    ret\n"
             "proc caller():\n    call callee\n    ret\nret\n",
             "proc caller: call uses unlisted mediator input_m (callee callee)")! != 0) return 1;
-    if (contract_invalid_case("call-legacy.rza",
-            "proc legacy:\n    ret\nproc caller():\n    call legacy\n    ret\nret\n",
-            "proc caller: call to uncontracted proc legacy")! != 0) return 1;
+    if (contract_invalid_case("call-global.rza",
+            "proc global:\n    ret\nproc caller():\n    call global\n    ret\nret\n",
+            "proc caller: call to uncontracted proc global")! != 0) return 1;
     return 0;
 }
 
@@ -290,12 +290,12 @@ fn String? contract_c_without_hash(char[] data) {
     return (String)data;
 }
 
-char[1048576] contract_legacy_c;
+char[1048576] contract_global_c;
 char[1048576] contract_modern_c;
 
 fn int? contract_erasure_case() {
-    DString legacy = dstring::temp(CONTRACT_PREFIX);
-    legacy.append("proc convert:\n    load value, [input_m + 0]\n    cinc next, value\n"
+    DString global = dstring::temp(CONTRACT_PREFIX);
+    global.append("proc convert:\n    load value, [input_m + 0]\n    cinc next, value\n"
         "    store [result_m + 0], next\n    ret\nmov value, 41\n"
         "store [input_m + 0], value\ncall convert\nload result, [result_m + 0]\n"
         "print result\nret\n");
@@ -307,14 +307,14 @@ fn int? contract_erasure_case() {
         "print result\nret\n");
     String path = temp_path("erasure.rza");
     String generated = temp_path("erasure.c");
-    if (contract_emit(legacy.str_view(), path, generated)! != 0) return 1;
-    char[] old_c = read_file(generated, contract_legacy_c[..])!;
+    if (contract_emit(global.str_view(), path, generated)! != 0) return 1;
+    char[] old_c = read_file(generated, contract_global_c[..])!;
     if (contract_emit(modern.str_view(), path, generated)! != 0) return 1;
     char[] new_c = read_file(generated, contract_modern_c[..])!;
     String old_text = contract_c_without_hash(old_c)!;
     String new_text = contract_c_without_hash(new_c)!;
     if (!expect(old_text == new_text, "contracts must erase before C generation")) return 1;
-    if (contract_valid_case("erasure-legacy.rza", legacy.str_view(), "42")! != 0) return 1;
+    if (contract_valid_case("erasure-global.rza", global.str_view(), "42")! != 0) return 1;
     return contract_valid_case("erasure-modern.rza", modern.str_view(), "42");
 }
 

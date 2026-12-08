@@ -1,26 +1,26 @@
 layout Pair: tag:u8, half:i16, guard:u16, word:i64
 res pairs, field, Pair[2]
 med pairs_m, pairs, field
-mov.u8 _mr0, 1
-store.u8 [pairs_m + 0].tag, _mr0
-mov.i16 _mr1, -2
-mov.u16 _mr6, 0x5a5a
-store.u16 [pairs_m + 0].guard, _mr6
-store.i16 [pairs_m + 0].half, _mr1
-store.i16 [pairs_m + 1].half, _mr1
-mov _mr2, 42
-store [pairs_m + 0].word, _mr2
-load.u8 _mr3, [pairs_m + 0].tag
-print _mr3
-load.i16 _mr4, [pairs_m + 0].half
-print _mr4
-load.i16 _mr4_1, [pairs_m + 1].half
-print _mr4_1
-load.u16 _mr6_1, [pairs_m + 0].guard
-print _mr6_1
-load _mr5, [pairs_m + 0].word
-print _mr5
+mov.u8 _v0, 1
+store.u8 [pairs_m + 0].tag, _v0
+mov.i16 _v1, -2
+mov.u16 _v6, 0x5a5a
+store.u16 [pairs_m + 0].guard, _v6
+store.i16 [pairs_m + 0].half, _v1
+store.i16 [pairs_m + 1].half, _v1
+mov _v2, 42
+store [pairs_m + 0].word, _v2
+load.u8 _v3, [pairs_m + 0].tag
+print _v3
+load.i16 _v4, [pairs_m + 0].half
+print _v4
+load.i16 _v4_1, [pairs_m + 1].half
+print _v4_1
+load.u16 _v6_1, [pairs_m + 0].guard
+print _v6_1
+load _v5, [pairs_m + 0].word
+print _v5
 view pairs_v_m, pairs_m, 1, 1
-load.i16 _mr6_2, [pairs_v_m + 0].half
-print _mr6_2
+load.i16 _v6_2, [pairs_v_m + 0].half
+print _v6_2
 ret

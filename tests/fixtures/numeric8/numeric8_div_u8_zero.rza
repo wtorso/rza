@@ -1,4 +1,4 @@
-mov.u8 _mr0, 1
-mov.u8 _mr1, 0
-div.u8 _mr2, _mr0, _mr1
+mov.u8 _v0, 1
+mov.u8 _v1, 0
+div.u8 _v2, _v0, _v1
 ret

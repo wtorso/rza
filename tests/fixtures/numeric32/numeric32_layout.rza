@@ -1,32 +1,32 @@
 layout Pair: tag:u8, word:i32, guard:u16, tail:u32
 res pairs, field, Pair[2]
 med pairs_m, pairs, field
-mov.u8 _mr0, 1
-store.u8 [pairs_m + 0].tag, _mr0
-mov.u16 _mr6, 0x5a5a
-store.u16 [pairs_m + 0].guard, _mr6
-mov.i32 _mr1, -2
-store.i32 [pairs_m + 0].word, _mr1
-store.i32 [pairs_m + 1].word, _mr1
-mov.u32 _mr2, 0x89abcdef
-store.u32 [pairs_m + 0].tail, _mr2
-load.u8 _mr3, [pairs_m + 0].tag
-print _mr3
-load.i32 _mr4, [pairs_m + 0].word
-print _mr4
-load.i32 _mr4_1, [pairs_m + 1].word
-print _mr4_1
-load.u16 _mr6_1, [pairs_m + 0].guard
-print _mr6_1
-load.u32 _mr5, [pairs_m + 0].tail
-print _mr5
+mov.u8 _v0, 1
+store.u8 [pairs_m + 0].tag, _v0
+mov.u16 _v6, 0x5a5a
+store.u16 [pairs_m + 0].guard, _v6
+mov.i32 _v1, -2
+store.i32 [pairs_m + 0].word, _v1
+store.i32 [pairs_m + 1].word, _v1
+mov.u32 _v2, 0x89abcdef
+store.u32 [pairs_m + 0].tail, _v2
+load.u8 _v3, [pairs_m + 0].tag
+print _v3
+load.i32 _v4, [pairs_m + 0].word
+print _v4
+load.i32 _v4_1, [pairs_m + 1].word
+print _v4_1
+load.u16 _v6_1, [pairs_m + 0].guard
+print _v6_1
+load.u32 _v5, [pairs_m + 0].tail
+print _v5
 view pairs_v_m, pairs_m, 1, 1
-load.i32 _mr6_2, [pairs_v_m + 0].word
-print _mr6_2
-mov _mr2_1, 0x10000002a
-store.i32 [pairs_m + 0].word, _mr2_1
-load.i32 _mr4_2, [pairs_m + 0].word
-print _mr4_2
-load.u16 _mr6_3, [pairs_m + 0].guard
-print _mr6_3
+load.i32 _v6_2, [pairs_v_m + 0].word
+print _v6_2
+mov _v2_1, 0x10000002a
+store.i32 [pairs_m + 0].word, _v2_1
+load.i32 _v4_2, [pairs_m + 0].word
+print _v4_2
+load.u16 _v6_3, [pairs_m + 0].guard
+print _v6_3
 ret

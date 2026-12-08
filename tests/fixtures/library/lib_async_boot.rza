@@ -1,9 +1,9 @@
 res x, field, 8
 med x_m, x, field
 acasc boot_update: x_m -> boot_out
-    load _mr0, [x_m + 0]
-    inc _mr0_1, _mr0
-    store [x_m + 0], _mr0_1
+    load _v0, [x_m + 0]
+    inc _v0_1, _v0
+    store [x_m + 0], _v0_1
 endc
 med boot_out_m, boot_out, field
 ret

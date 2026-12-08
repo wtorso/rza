@@ -1,19 +1,19 @@
 res raw, field, 17
 med raw_m, raw, field
-mov.f32 _mr0, 0x3f800000
-store.f32 [raw_m + 1], _mr0
-mov.u8 _mr1, 0x5a
-store.u8 [raw_m + 5], _mr1
-mov.f64 _mr2, 0x4000000000000000
-store.f64 [raw_m + 9], _mr2
-mov.u8 _mr3, 0x6b
-store.u8 [raw_m + 8], _mr3
-load.u32 _mr4, [raw_m + 1]
-print _mr4
-load.u8 _mr4_1, [raw_m + 5]
-print _mr4_1
-load.f64 _mr4_2, [raw_m + 9]
-print _mr4_2
-load.u8 _mr4_3, [raw_m + 8]
-print _mr4_3
+mov.f32 _v0, 0x3f800000
+store.f32 [raw_m + 1], _v0
+mov.u8 _v1, 0x5a
+store.u8 [raw_m + 5], _v1
+mov.f64 _v2, 0x4000000000000000
+store.f64 [raw_m + 9], _v2
+mov.u8 _v3, 0x6b
+store.u8 [raw_m + 8], _v3
+load.u32 _v4, [raw_m + 1]
+print _v4
+load.u8 _v4_1, [raw_m + 5]
+print _v4_1
+load.f64 _v4_2, [raw_m + 9]
+print _v4_2
+load.u8 _v4_3, [raw_m + 8]
+print _v4_3
 ret

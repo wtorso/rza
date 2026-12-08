@@ -1,21 +1,21 @@
 res value, field, 8
 med value_m, value, field
-mov _mr6, 42
-slt _mr11, _mr6, _mr6
-print _mr11
+mov _v6, 42
+slt _v11, _v6, _v6
+print _v11
 proc p:
-    mov _mr6, 42
-    slt _mr6_1, _mr6, _mr6
-    print _mr6_1
+    mov _v6, 42
+    slt _v6_1, _v6, _v6
+    print _v6_1
     ret
 casc check: value_m -> out[field]
-    slt _mr8, _mr6, _mr6
-    print _mr8
+    slt _v8, _v6, _v6
+    print _v8
 endc
 acasc acheck: value_m -> aout
-    slt _mr9, _mr6, _mr6
-    print _mr9
+    slt _v9, _v6, _v6
+    print _v9
 endc
-await _mr0
+await _v0
 call p
 ret

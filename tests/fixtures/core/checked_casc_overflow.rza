@@ -1,10 +1,10 @@
 res x, field, 8
 med x_m, x, field
-mov _mr0, 9223372036854775807
-store [x_m + 0], _mr0
+mov _v0, 9223372036854775807
+store [x_m + 0], _v0
 casc checked: x_m -> out[field]
-    load _mr0_1, [x_m + 0]
-    cadd _mr0_2, _mr0_1, 1
-    store [x_m + 0], _mr0_2
+    load _v0_1, [x_m + 0]
+    cadd _v0_2, _v0_1, 1
+    store [x_m + 0], _v0_2
 endc
 ret

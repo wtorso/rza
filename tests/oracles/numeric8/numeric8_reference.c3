@@ -9,7 +9,7 @@ enum Numeric8Type : char {
 
 enum Numeric8Op : char {
     MOV_IMM,
-    MOV_REG,
+    MOV_VALUE,
     LOAD,
     STORE,
     ADD,
@@ -32,7 +32,7 @@ enum Numeric8Op : char {
     SHL,
     SHR,
     USHR,
-    LEGACY_MOV,
+    INIT,
     SETUP_STORE,
     PRINT,
     DECAY,

@@ -2,11 +2,11 @@ module rez3asm;
 
 import std::core::dstring;
 
-fn void formal_grammar_preserves_legacy_header_distinctions() @test {
+fn void formal_grammar_preserves_global_header_distinctions() @test {
 	prepare_checker("layout Entry: value:i64\nres raw, field, 8\n"
 		"med global_m, raw, field\n"
 		"proc mixed(first, med raw_m:ro, second, med entries_m:rw:Entry)(global_m:ro):\n"
-		"ret\nproc legacy(global_m:rw):\nret\nproc plain:\nret\nproc empty():\nret\nret\n");
+		"ret\nproc global(global_m:rw):\nret\nproc plain:\nret\nproc empty():\nret\nret\n");
 	assert(procs.len() == 4 && proc_params.len() == 4 && meds.len() == 3);
 	assert(procs[0].param_count == 4 && procs[0].contracted);
 	assert(procs[0].med_count == 1 && procs[1].med_count == 1);

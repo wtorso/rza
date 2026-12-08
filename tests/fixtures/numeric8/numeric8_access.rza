@@ -3,29 +3,29 @@ res raw, field, 4
 res pairs, field, Pair[2]
 med raw_m, raw, field
 med pairs_m, pairs, field
-mov.i8 _mr0, 0xff
-print _mr0
-mov.u8 _mr1, 0x000ff
-print _mr1
-store.i8 [raw_m + 0], _mr0
-load.i8 _mr2, [raw_m + 0]
-print _mr2
-store.u8 [raw_m + 1], _mr1
-load.u8 _mr2_1, [raw_m + 1]
-print _mr2_1
-store.i8 [pairs_m + 0].signed, _mr0
-store.u8 [pairs_m + 0].unsigned, _mr1
-load.i8 _mr3, [pairs_m + 0].signed
-print _mr3
-load.u8 _mr4, [pairs_m + 0].unsigned
-print _mr4
+mov.i8 _v0, 0xff
+print _v0
+mov.u8 _v1, 0x000ff
+print _v1
+store.i8 [raw_m + 0], _v0
+load.i8 _v2, [raw_m + 0]
+print _v2
+store.u8 [raw_m + 1], _v1
+load.u8 _v2_1, [raw_m + 1]
+print _v2_1
+store.i8 [pairs_m + 0].signed, _v0
+store.u8 [pairs_m + 0].unsigned, _v1
+load.i8 _v3, [pairs_m + 0].signed
+print _v3
+load.u8 _v4, [pairs_m + 0].unsigned
+print _v4
 view raw_v_m, raw_m, 1, 2
-mov _mr5, 511
-store.u8 [raw_v_m + 0], _mr5
-load.u8 _mr6, [raw_v_m + 0]
-print _mr6
-mov.i8 _mr7, _mr1
-print _mr7
-mov.u8 _mr7_1, _mr0
-print _mr7_1
+mov _v5, 511
+store.u8 [raw_v_m + 0], _v5
+load.u8 _v6, [raw_v_m + 0]
+print _v6
+mov.i8 _v7, _v1
+print _v7
+mov.u8 _v7_1, _v0
+print _v7_1
 ret

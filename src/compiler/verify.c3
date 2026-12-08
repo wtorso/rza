@@ -663,13 +663,13 @@ fn bool verify_instruction_values() {
                 valid = verify_value_index(ins.a) && (ins.c < 0 || verify_value_index(ins.c));
             case Op.MOV:
                 valid = verify_value_index(ins.a) &&
-                    (ins.operand_kind != OperandKind.REGISTER || verify_value_index(ins.b));
+                    (ins.operand_kind != OperandKind.VALUE || verify_value_index(ins.b));
             case Op.CVT: case Op.BITCAST: case Op.PRINT:
                 valid = verify_value_index(ins.a) &&
                     (ins.op == Op.PRINT || verify_value_index(ins.b));
             case Op.ALU3:
                 valid = verify_value_index(ins.a) && verify_value_index(ins.b) &&
-                    (ins.operand_kind != OperandKind.REGISTER || verify_value_index(ins.c));
+                    (ins.operand_kind != OperandKind.VALUE || verify_value_index(ins.c));
             case Op.ALU1: case Op.BRZ: case Op.BRNZ: valid = verify_value_index(ins.a);
             case Op.CALL:
                 valid = ins.a < 0 || verify_value_index(ins.a);
@@ -681,10 +681,10 @@ fn bool verify_instruction_values() {
             case Op.RET: valid = ins.a < 0 || verify_value_index(ins.a);
             case Op.VIEW:
                 Med med = meds[ins.x];
-                valid = med.view_offset.operand_kind != OperandKind.REGISTER ||
-                    verify_value_index(med.view_offset.reg);
-                valid = valid && (med.view_length.operand_kind != OperandKind.REGISTER ||
-                    verify_value_index(med.view_length.reg));
+                valid = med.view_offset.operand_kind != OperandKind.VALUE ||
+                    verify_value_index(med.view_offset.value);
+                valid = valid && (med.view_length.operand_kind != OperandKind.VALUE ||
+                    verify_value_index(med.view_length.value));
             default: break;
         }
         if (!valid) return verify_struct_error(ins.line, "invalid RZIR value reference");

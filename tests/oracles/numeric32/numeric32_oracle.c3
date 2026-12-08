@@ -38,17 +38,17 @@ fn void numeric32_push(Numeric32Program* program, Numeric32Instruction ins) {
     program.len++;
 }
 
-fn void numeric32_push_legacy(Numeric32Program* program, int dst, long value) {
+fn void numeric32_push_init(Numeric32Program* program, int dst, long value) {
     numeric32_push(program, {
-        .op = Numeric32Op.LEGACY_MOV, .dst = dst, .value = value,
+        .op = Numeric32Op.INIT, .dst = dst, .value = value,
     });
 }
 
 fn Numeric32Program numeric32_make_program(Numeric32Op op, Numeric32Type type,
         long left, long right, bool immediate, int fault_mode) {
     Numeric32Program program = {};
-    numeric32_push_legacy(&program, 0, left);
-    numeric32_push_legacy(&program, 1, right);
+    numeric32_push_init(&program, 0, left);
+    numeric32_push_init(&program, 1, right);
     if (op == Numeric32Op.LOAD) {
         numeric32_push(&program, {
             .op = Numeric32Op.SETUP_STORE, .type = type, .left = 0,
@@ -101,7 +101,7 @@ fn bool numeric32_memory_fault(Numeric32Instruction ins, long offset,
 
 fn bool numeric32_immediate_form(Numeric32Instruction ins) {
     if (ins.op == Numeric32Op.MOV_IMM) return true;
-    if (ins.op == Numeric32Op.MOV_REG || ins.op == Numeric32Op.INC ||
+    if (ins.op == Numeric32Op.MOV_VALUE || ins.op == Numeric32Op.INC ||
             ins.op == Numeric32Op.DEC || ins.op == Numeric32Op.CINC ||
             ins.op == Numeric32Op.CDEC) return false;
     if (ins.op == Numeric32Op.LOAD || ins.op == Numeric32Op.STORE) {
@@ -117,7 +117,7 @@ fn bool numeric32_dirty_input(Numeric32Instruction ins, long left, long right) {
         ins.op == Numeric32Op.USHR;
     bool unary = ins.op == Numeric32Op.INC || ins.op == Numeric32Op.DEC ||
         ins.op == Numeric32Op.CINC || ins.op == Numeric32Op.CDEC;
-    if (ins.op == Numeric32Op.MOV_REG || ins.op == Numeric32Op.LOAD ||
+    if (ins.op == Numeric32Op.MOV_VALUE || ins.op == Numeric32Op.LOAD ||
             ins.op == Numeric32Op.STORE || shift || unary || ins.immediate_rhs) {
         return false;
     }
@@ -170,7 +170,7 @@ fn Numeric32Expected numeric32_reference(Numeric32Program* program) {
             output.appendf("%d\n", values[ins.left]);
             continue;
         }
-        if (ins.op == Numeric32Op.LEGACY_MOV) {
+        if (ins.op == Numeric32Op.INIT) {
             values[ins.dst] = ins.value;
             continue;
         }
@@ -191,7 +191,7 @@ fn Numeric32Expected numeric32_reference(Numeric32Program* program) {
         }
         if (ins.op == Numeric32Op.MOV_IMM) {
             values[ins.dst] = numeric32_normalize(ins.type, (ulong)ins.value);
-        } else if (ins.op == Numeric32Op.MOV_REG) {
+        } else if (ins.op == Numeric32Op.MOV_VALUE) {
             values[ins.dst] = numeric32_normalize(ins.type, (ulong)left);
         } else {
             bool shift = ins.op == Numeric32Op.SHL || ins.op == Numeric32Op.SHR ||
@@ -221,7 +221,7 @@ fn String numeric32_type_name(Numeric32Type type) {
 
 fn String numeric32_op_name(Numeric32Op op) {
     switch (op) {
-        case Numeric32Op.MOV_IMM: case Numeric32Op.MOV_REG: return "mov";
+        case Numeric32Op.MOV_IMM: case Numeric32Op.MOV_VALUE: return "mov";
         case Numeric32Op.LOAD: return "load";
         case Numeric32Op.STORE: return "store";
         case Numeric32Op.ADD: return "add";
@@ -257,7 +257,7 @@ fn void numeric32_emit_typed(DString* source, Numeric32Instruction ins,
             (uint)ins.value & 0xffffffff);
         return;
     }
-    if (ins.op == Numeric32Op.MOV_REG) {
+    if (ins.op == Numeric32Op.MOV_VALUE) {
         String previous = value_read(names, ins.left);
         source.appendf("mov.%s %s, %s\n", type, value_write(names, ins.dst), previous);
         return;
@@ -304,7 +304,7 @@ fn String numeric32_source(Numeric32Program* program) {
     for (int index = 0; index < program.len; index++) {
         Numeric32Instruction ins = program.ops[index];
         switch (ins.op) {
-            case Numeric32Op.LEGACY_MOV:
+            case Numeric32Op.INIT:
                 source.appendf("mov %s, %d\n", value_write(&names, ins.dst), ins.value);
             case Numeric32Op.SETUP_STORE:
                 source.appendf("store.%s [raw_m + 0], %s\n",
@@ -323,7 +323,7 @@ fn String numeric32_source(Numeric32Program* program) {
 }
 
 fn int numeric32_valid_forms(Numeric32Op op) {
-    if (op == Numeric32Op.MOV_IMM || op == Numeric32Op.MOV_REG ||
+    if (op == Numeric32Op.MOV_IMM || op == Numeric32Op.MOV_VALUE ||
             op == Numeric32Op.INC || op == Numeric32Op.DEC ||
             op == Numeric32Op.CINC || op == Numeric32Op.CDEC) return 1;
     return 2;
@@ -348,7 +348,7 @@ fn Numeric32Instruction numeric32_valid_operation(int slot) {
                         : op == Numeric32Op.MOV_IMM;
                     selected.dynamic_offset = (op == Numeric32Op.LOAD ||
                         op == Numeric32Op.STORE) && form == 1;
-                    if (op == Numeric32Op.MOV_REG) selected.dst = 0;
+                    if (op == Numeric32Op.MOV_VALUE) selected.dst = 0;
                     found = true;
                 }
                 cell++;
@@ -399,8 +399,8 @@ fn void numeric32_valid_slot(Numeric32Program* program, int slot) {
     long left;
     long right;
     numeric32_valid_values(&target, slot, &left, &right);
-    numeric32_push_legacy(program, 0, left);
-    numeric32_push_legacy(program, 1, right);
+    numeric32_push_init(program, 0, left);
+    numeric32_push_init(program, 1, right);
     if (target.op == Numeric32Op.LOAD) {
         numeric32_push(program, {
             .op = Numeric32Op.SETUP_STORE, .type = target.type, .left = 0,
@@ -524,7 +524,7 @@ fn void numeric32_randomize_fault(Numeric32Program* program, ulong seed) {
     program.ops[0].value = (long)(left | upper_left);
     for (int index = 0; index < program.len; index++) {
         Numeric32Instruction* target = &program.ops[index];
-        if (target.op >= Numeric32Op.LEGACY_MOV) continue;
+        if (target.op >= Numeric32Op.INIT) continue;
         bool shift = target.op == Numeric32Op.SHL || target.op == Numeric32Op.SHR ||
             target.op == Numeric32Op.USHR;
         if (shift && seed % 3 != 0) {
@@ -708,11 +708,11 @@ fn int numeric32_mutation_selftest() {
 
 fn int numeric32_shrink_selftest() {
     Numeric32Program program = {};
-    numeric32_push_legacy(&program, 0, 2147483648);
+    numeric32_push_init(&program, 0, 2147483648);
     numeric32_push(&program, {
         .op = Numeric32Op.SETUP_STORE, .type = Numeric32Type.I32, .left = 0,
     });
-    numeric32_push_legacy(&program, 1, 1);
+    numeric32_push_init(&program, 1, 1);
     numeric32_push(&program, {
         .op = Numeric32Op.ADD, .type = Numeric32Type.I32, .dst = 1,
         .left = 1, .right = 1, .value = 1, .immediate_rhs = true,
@@ -739,8 +739,8 @@ fn int numeric32_shrink_selftest() {
 
 fn int numeric32_shrink_signature_selftest() {
     Numeric32Program original = {};
-    numeric32_push_legacy(&original, 0, 2147483647);
-    numeric32_push_legacy(&original, 1, 1);
+    numeric32_push_init(&original, 0, 2147483647);
+    numeric32_push_init(&original, 1, 1);
     numeric32_push(&original, {
         .op = Numeric32Op.CADD, .type = Numeric32Type.I32, .dst = 2,
         .left = 0, .right = 1, .value = 1, .immediate_rhs = true,

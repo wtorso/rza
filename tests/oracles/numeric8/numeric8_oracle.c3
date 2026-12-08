@@ -33,17 +33,17 @@ fn void numeric8_push(Numeric8Program* program, Numeric8Instruction ins) {
     program.len++;
 }
 
-fn void numeric8_push_legacy(Numeric8Program* program, int dst, long value) {
+fn void numeric8_push_init(Numeric8Program* program, int dst, long value) {
     numeric8_push(program, {
-        .op = Numeric8Op.LEGACY_MOV, .dst = dst, .value = value,
+        .op = Numeric8Op.INIT, .dst = dst, .value = value,
     });
 }
 
 fn Numeric8Program numeric8_make_program(Numeric8Op op, Numeric8Type type,
         long left, long right, bool immediate, int fault_mode) {
     Numeric8Program program = {};
-    numeric8_push_legacy(&program, 0, left);
-    numeric8_push_legacy(&program, 1, right);
+    numeric8_push_init(&program, 0, left);
+    numeric8_push_init(&program, 1, right);
     if (op == Numeric8Op.LOAD) {
         numeric8_push(&program, { .op = Numeric8Op.SETUP_STORE, .left = 0 });
     }
@@ -93,7 +93,7 @@ fn bool numeric8_memory_fault(Numeric8Instruction ins, long offset,
 
 fn bool numeric8_immediate_form(Numeric8Instruction ins) {
     if (ins.op == Numeric8Op.MOV_IMM) return true;
-    if (ins.op == Numeric8Op.MOV_REG || ins.op == Numeric8Op.INC ||
+    if (ins.op == Numeric8Op.MOV_VALUE || ins.op == Numeric8Op.INC ||
             ins.op == Numeric8Op.DEC || ins.op == Numeric8Op.CINC ||
             ins.op == Numeric8Op.CDEC) return false;
     if (ins.op == Numeric8Op.LOAD || ins.op == Numeric8Op.STORE) {
@@ -109,7 +109,7 @@ fn bool numeric8_dirty_input(Numeric8Instruction ins, long left, long right) {
         ins.op == Numeric8Op.USHR;
     bool unary = ins.op == Numeric8Op.INC || ins.op == Numeric8Op.DEC ||
         ins.op == Numeric8Op.CINC || ins.op == Numeric8Op.CDEC;
-    if (ins.op == Numeric8Op.MOV_REG || ins.op == Numeric8Op.LOAD ||
+    if (ins.op == Numeric8Op.MOV_VALUE || ins.op == Numeric8Op.LOAD ||
             ins.op == Numeric8Op.STORE || shift || unary || ins.immediate_rhs) {
         return false;
     }
@@ -142,7 +142,7 @@ fn Numeric8Expected numeric8_reference(Numeric8Program* program) {
             output.appendf("%d\n", values[ins.left]);
             continue;
         }
-        if (ins.op == Numeric8Op.LEGACY_MOV) {
+        if (ins.op == Numeric8Op.INIT) {
             values[ins.dst] = ins.value;
             continue;
         }
@@ -167,7 +167,7 @@ fn Numeric8Expected numeric8_reference(Numeric8Program* program) {
         }
         if (ins.op == Numeric8Op.MOV_IMM) {
             values[ins.dst] = numeric8_normalize(ins.type, (ulong)ins.value);
-        } else if (ins.op == Numeric8Op.MOV_REG) {
+        } else if (ins.op == Numeric8Op.MOV_VALUE) {
             values[ins.dst] = numeric8_normalize(ins.type, (ulong)left);
         } else {
             Numeric8Fault failure;
@@ -192,7 +192,7 @@ fn String numeric8_type_name(Numeric8Type type) {
 
 fn String numeric8_op_name(Numeric8Op op) {
     switch (op) {
-        case Numeric8Op.MOV_IMM: case Numeric8Op.MOV_REG: return "mov";
+        case Numeric8Op.MOV_IMM: case Numeric8Op.MOV_VALUE: return "mov";
         case Numeric8Op.LOAD: return "load";
         case Numeric8Op.STORE: return "store";
         case Numeric8Op.ADD: return "add";
@@ -228,7 +228,7 @@ fn void numeric8_emit_typed(DString* source, Numeric8Instruction ins,
             (uint)ins.value & 0xff);
         return;
     }
-    if (ins.op == Numeric8Op.MOV_REG) {
+    if (ins.op == Numeric8Op.MOV_VALUE) {
         String previous = value_read(names, ins.left);
         source.appendf("mov.%s %s, %s\n", type, value_write(names, ins.dst), previous);
         return;
@@ -275,7 +275,7 @@ fn String numeric8_source(Numeric8Program* program) {
     for (int index = 0; index < program.len; index++) {
         Numeric8Instruction ins = program.ops[index];
         switch (ins.op) {
-            case Numeric8Op.LEGACY_MOV:
+            case Numeric8Op.INIT:
                 source.appendf("mov %s, %d\n", value_write(&names, ins.dst), ins.value);
             case Numeric8Op.SETUP_STORE:
                 source.appendf("storeb [raw_m + 0], %s\n", value_read(&names, ins.left));
@@ -293,7 +293,7 @@ fn String numeric8_source(Numeric8Program* program) {
 }
 
 fn int numeric8_valid_forms(Numeric8Op op) {
-    if (op == Numeric8Op.MOV_IMM || op == Numeric8Op.MOV_REG ||
+    if (op == Numeric8Op.MOV_IMM || op == Numeric8Op.MOV_VALUE ||
             op == Numeric8Op.INC || op == Numeric8Op.DEC ||
             op == Numeric8Op.CINC || op == Numeric8Op.CDEC) return 1;
     return 2;
@@ -364,8 +364,8 @@ fn void numeric8_valid_slot(Numeric8Program* program, int slot) {
     long left;
     long right;
     numeric8_valid_values(&target, slot, &left, &right);
-    numeric8_push_legacy(program, 0, left);
-    numeric8_push_legacy(program, 1, right);
+    numeric8_push_init(program, 0, left);
+    numeric8_push_init(program, 1, right);
     if (target.op == Numeric8Op.LOAD) {
         numeric8_push(program, { .op = Numeric8Op.SETUP_STORE, .left = 0 });
     }
@@ -483,7 +483,7 @@ fn void numeric8_randomize_fault(Numeric8Program* program, ulong seed) {
     program.ops[0].value = (long)(left | upper_left);
     for (int index = 0; index < program.len; index++) {
         Numeric8Instruction* target = &program.ops[index];
-        if (target.op >= Numeric8Op.LEGACY_MOV) continue;
+        if (target.op >= Numeric8Op.INIT) continue;
         bool shift = target.op == Numeric8Op.SHL || target.op == Numeric8Op.SHR ||
             target.op == Numeric8Op.USHR;
         if (!shift && !target.dynamic_offset) {
@@ -661,9 +661,9 @@ fn int numeric8_mutation_selftest() {
 
 fn int numeric8_shrink_selftest() {
     Numeric8Program program = {};
-    numeric8_push_legacy(&program, 0, 128);
+    numeric8_push_init(&program, 0, 128);
     numeric8_push(&program, { .op = Numeric8Op.SETUP_STORE, .left = 0 });
-    numeric8_push_legacy(&program, 1, 1);
+    numeric8_push_init(&program, 1, 1);
     numeric8_push(&program, {
         .op = Numeric8Op.ADD, .type = Numeric8Type.I8, .dst = 1,
         .left = 1, .right = 1, .value = 1, .immediate_rhs = true,
@@ -690,8 +690,8 @@ fn int numeric8_shrink_selftest() {
 
 fn int numeric8_shrink_signature_selftest() {
     Numeric8Program original = {};
-    numeric8_push_legacy(&original, 0, 127);
-    numeric8_push_legacy(&original, 1, 1);
+    numeric8_push_init(&original, 0, 127);
+    numeric8_push_init(&original, 1, 1);
     numeric8_push(&original, {
         .op = Numeric8Op.CADD, .type = Numeric8Type.I8, .dst = 2,
         .left = 0, .right = 1, .value = 1, .immediate_rhs = true,

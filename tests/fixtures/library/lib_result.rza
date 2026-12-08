@@ -1,13 +1,13 @@
 res state, field, 16
 med state_m, state, field
 proc succeed:
-    mov _mr0, 11
-    store [state_m + 8], _mr0
+    mov _v0, 11
+    store [state_m + 8], _v0
     ret
 proc fail:
-    mov _mr0, 5
-    store [state_m + 0], _mr0
-    mov _mr1, 9223372036854775807
-    cadd _mr1_1, _mr1, 1
+    mov _v0, 5
+    store [state_m + 0], _v0
+    mov _v1, 9223372036854775807
+    cadd _v1_1, _v1, 1
     ret
 ret

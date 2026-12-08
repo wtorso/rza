@@ -1,9 +1,9 @@
-mov _mr0, -1
-mov.f32 _mr1, _mr0
-print _mr1
-mov.f32 _mr2, 0x3f800000
-print _mr2
-mov.f64 _mr3, 0x3ff0000000000000
-print _mr3
-mov.f64 _mr4, 0xffffffffffffffff
-print _mr4
+mov _v0, -1
+mov.f32 _v1, _v0
+print _v1
+mov.f32 _v2, 0x3f800000
+print _v2
+mov.f64 _v3, 0x3ff0000000000000
+print _v3
+mov.f64 _v4, 0xffffffffffffffff
+print _v4

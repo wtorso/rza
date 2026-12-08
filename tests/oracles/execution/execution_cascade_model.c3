@@ -156,7 +156,9 @@ fn void casc_exec_enqueue(CascRuntime* state, CascProgram* program, int index) {
     state.cells[site.out].value = 0;
     int tail = (state.head + state.count) % (int)state.queue.len;
     state.queue[tail] = { .site = index };
-    for (int reg = 0; reg < 16; reg++) state.queue[tail].values[reg] = state.values[reg];
+    for (int value_index = 0; value_index < 16; value_index++) {
+        state.queue[tail].values[value_index] = state.values[value_index];
+    }
     state.count++;
     state.pending[index] = true;
     oracle_coverage.casc_async_enqueues++;

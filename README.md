@@ -242,7 +242,7 @@ The first parenthesized list is one ordered list of value and mediator formals. 
 a value formal. `med input_m:ro` declares a raw read-only mediator formal;
 `med entries_m:rw:Entry` declares a writable formal with nominal layout `Entry` and symbolic
 element extent. Mediator names end in `_m`. The exact `med ` prefix distinguishes these formals from
-legacy global entries, so `proc p(input_m:rw):` remains a global contract.
+global entries, so `proc p(input_m:rw):` remains a global contract.
 
 Generic bodies are checked once without substituting actual extents. Raw and typed formals support
 loads, stores, probes, and views. Typed field resolution uses the formal's nominal layout. Unknown

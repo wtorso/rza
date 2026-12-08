@@ -1,2 +1,2 @@
-mov.u32 _mr0, -0
+mov.u32 _v0, -0
 ret

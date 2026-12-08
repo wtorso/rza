@@ -134,28 +134,28 @@ fn void scan_value_instruction(Instr* ins, ValueScan* scan) {
 			mark_value(scan, ins.a, false);
 			if (ins.c >= 0) mark_value(scan, ins.c, false);
 		case Op.VIEW:
-			if (meds[ins.x].view_offset.operand_kind == OperandKind.REGISTER) {
-				mark_value(scan, meds[ins.x].view_offset.reg, false);
+			if (meds[ins.x].view_offset.operand_kind == OperandKind.VALUE) {
+				mark_value(scan, meds[ins.x].view_offset.value, false);
 			}
-			if (meds[ins.x].view_length.operand_kind == OperandKind.REGISTER) {
-				mark_value(scan, meds[ins.x].view_length.reg, false);
+			if (meds[ins.x].view_length.operand_kind == OperandKind.VALUE) {
+				mark_value(scan, meds[ins.x].view_length.value, false);
 			}
 		case Op.MOV:
-			if (ins.operand_kind == OperandKind.REGISTER && ins.a == ins.b) break;
+			if (ins.operand_kind == OperandKind.VALUE && ins.a == ins.b) break;
 			mark_value(scan, ins.a, true);
-			if (ins.operand_kind == OperandKind.REGISTER) mark_value(scan, ins.b, false);
+			if (ins.operand_kind == OperandKind.VALUE) mark_value(scan, ins.b, false);
 		case Op.CVT: case Op.BITCAST:
 			mark_value(scan, ins.a, true);
 			mark_value(scan, ins.b, false);
 		case Op.ALU3:
 			mark_value(scan, ins.a, true);
-			if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.REGISTER
+			if (ins.alu_op == AluOp.SLT && ins.operand_kind == OperandKind.VALUE
 					&& ins.b == ins.c) {
 				mark_semantic_read(scan, ins.b);
 				break;
 			}
 			mark_value(scan, ins.b, false);
-			if (ins.operand_kind == OperandKind.REGISTER) mark_value(scan, ins.c, false);
+			if (ins.operand_kind == OperandKind.VALUE) mark_value(scan, ins.c, false);
 		case Op.ALU1:
 			mark_value(scan, ins.a, false);
 			mark_value(scan, ins.a, true);

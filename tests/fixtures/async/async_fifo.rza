@@ -2,26 +2,26 @@ res a, field, 8
 med a_m, a, field
 res b, field, 8
 med b_m, b, field
-mov _mr0, 1
-store [a_m + 0], _mr0
-mov _mr0_1, 2
-store [b_m + 0], _mr0_1
+mov _v0, 1
+store [a_m + 0], _v0
+mov _v0_1, 2
+store [b_m + 0], _v0_1
 acasc first: a_m -> first_out
-    load _mr0_2, [a_m + 0]
-    inc _mr0_3, _mr0_2
-    store [a_m + 0], _mr0_3
+    load _v0_2, [a_m + 0]
+    inc _v0_3, _v0_2
+    store [a_m + 0], _v0_3
 endc
 acasc second: b_m -> second_out
-    load _mr0_4, [b_m + 0]
-    add _mr0_5, _mr0_4, 3
-    store [b_m + 0], _mr0_5
+    load _v0_4, [b_m + 0]
+    add _v0_5, _v0_4, 3
+    store [b_m + 0], _v0_5
 endc
-mov _mr1, 99
-await _mr2
-print _mr2; 2: both tasks completed FIFO
-load _mr3, [a_m + 0]
-print _mr3; 2: first computed 1 + 1
-load _mr4, [b_m + 0]
-print _mr4; 5: second computed 2 + 3
-print _mr1; 99: caller values are unchanged
+mov _v1, 99
+await _v2
+print _v2; 2: both tasks completed FIFO
+load _v3, [a_m + 0]
+print _v3; 2: first computed 1 + 1
+load _v4, [b_m + 0]
+print _v4; 5: second computed 2 + 3
+print _v1; 99: caller values are unchanged
 ret

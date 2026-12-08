@@ -9,12 +9,12 @@ proc setup:
 med  t_m, t, tmp
 
 proc worker:
-    mov _mr1, 2
+    mov _v1, 2
     casc  w: t_m -> o[field]
-        mov _mr0, 1
-        print _mr0; only while t_m is alive
+        mov _v0, 1
+        print _v0; only while t_m is alive
     endc
-    print _mr1; always
+    print _v1; always
     ret
 
 proc killer:

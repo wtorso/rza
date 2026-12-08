@@ -3,11 +3,11 @@ proc work:
     res x, child, 8
     raise x, field
     med x_m, x, field
-    mov _mr0, 42
-    store [x_m + 0], _mr0
+    mov _v0, 42
+    store [x_m + 0], _v0
     decay child
-    load _mr1, [x_m + 0]
-    print _mr1
+    load _v1, [x_m + 0]
+    print _v1
     ret
 call work
 ret

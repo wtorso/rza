@@ -1,12 +1,12 @@
 res x, field, 16
 med x_m, x, field
-mov _mr0, 42
-store [x_m + 0], _mr0
+mov _v0, 42
+store [x_m + 0], _v0
 proc work:
-    load _mr1, [x_m + 0]
-    store [x_m + 8], _mr1
-    load _mr2, [x_m + 8]
-    print _mr2
+    load _v1, [x_m + 0]
+    store [x_m + 8], _v1
+    load _v2, [x_m + 8]
+    print _v2
     ret
 call work
 ret

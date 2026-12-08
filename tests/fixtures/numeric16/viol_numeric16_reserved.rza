@@ -1,2 +1,2 @@
-mov.bf16 _mr0, 1
+mov.bf16 _v0, 1
 ret

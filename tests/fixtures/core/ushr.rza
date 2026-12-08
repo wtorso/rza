@@ -1,19 +1,19 @@
 ; Logical shifts discard the sign bit instead of extending it.
-mov _mr0, -1
-ushr _mr0_1, _mr0, 0
-print _mr0_1
-ushr _mr0_2, _mr0_1, 1
-print _mr0_2
-mov _mr0_3, -1
-ushr _mr0_4, _mr0_3, 63
-print _mr0_4
-mov _mr0_5, -9223372036854775808
-ushr _mr0_6, _mr0_5, 63
-print _mr0_6
-mov _mr0_7, -8
-ushr _mr0_8, _mr0_7, 2
-print _mr0_8
-mov _mr0_9, 8
-ushr _mr1, _mr0_9, 1
-print _mr1
+mov _v0, -1
+ushr _v0_1, _v0, 0
+print _v0_1
+ushr _v0_2, _v0_1, 1
+print _v0_2
+mov _v0_3, -1
+ushr _v0_4, _v0_3, 63
+print _v0_4
+mov _v0_5, -9223372036854775808
+ushr _v0_6, _v0_5, 63
+print _v0_6
+mov _v0_7, -8
+ushr _v0_8, _v0_7, 2
+print _v0_8
+mov _v0_9, 8
+ushr _v1, _v0_9, 1
+print _v1
 ret

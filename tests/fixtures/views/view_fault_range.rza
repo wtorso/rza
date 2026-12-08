@@ -1,5 +1,5 @@
 res raw, field, 32
 med raw_m, raw, field
-mov _mr0, -1
-view bad_m, raw_m, _mr0, 1
+mov _v0, -1
+view bad_m, raw_m, _v0, 1
 ret

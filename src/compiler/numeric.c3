@@ -2,7 +2,7 @@ module rez3asm;
 
 enum OperandKind : char {
 	NONE,
-	REGISTER,
+	VALUE,
 	IMMEDIATE
 }
 

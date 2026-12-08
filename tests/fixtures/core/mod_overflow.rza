@@ -1,5 +1,5 @@
-mov _mr0, 1
-shl _mr0_1, _mr0, 63
-mov _mr1, -1
-mod _mr2, _mr0_1, _mr1
+mov _v0, 1
+shl _v0_1, _v0, 63
+mov _v1, -1
+mod _v2, _v0_1, _v1
 ret

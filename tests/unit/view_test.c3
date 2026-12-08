@@ -75,8 +75,8 @@ fn void view_declarations_and_extents() @test {
     assert(meds[0].view_source == -1 && meds[0].extent == 32);
     assert(meds[1].view_source == -1 && meds[1].extent == 4);
     assert(meds[2].view_source == 0 && meds[2].extent == 8);
-    assert(meds[2].view_offset.reg == 0);
-    assert(meds[2].view_offset.operand_kind == OperandKind.REGISTER);
+    assert(meds[2].view_offset.value == 0);
+    assert(meds[2].view_offset.operand_kind == OperandKind.VALUE);
     assert(meds[2].view_length.operand_kind == OperandKind.IMMEDIATE);
     assert(meds[2].view_length.immediate.bits == 8);
     assert(meds[3].view_source == 2 && meds[3].extent == 3);
@@ -120,7 +120,7 @@ fn void view_declaration_diagnostics() @test {
         "STRUCT", "view via unknown mediator absent_m");
     expect_layout_error("res raw, field, 8\nmed raw_m, raw, field\n"
         "view raw_v_m, raw_m, nope, 1\n", 3,
-        "STRUCT", "bad view operand nope (want i64 or register)");
+        "STRUCT", "bad view operand nope (want i64 or named value)");
     expect_layout_error("res raw, field, 8\nmed raw_m, raw, field\n"
         "view raw_v_m, raw_m, -1, 1\n", 3,
         "STRUCT", "view range out of bounds raw_v_m");

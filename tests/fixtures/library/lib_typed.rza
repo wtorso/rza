@@ -2,9 +2,9 @@ layout Entry: key:i64, value:i64
 res entries, field, Entry[2]
 med entries_m, entries, field
 proc setup:
-    mov _mr0, 11
-    store [entries_m + 0].key, _mr0
-    mov _mr0_1, 7
-    store [entries_m + 0].value, _mr0_1
+    mov _v0, 11
+    store [entries_m + 0].key, _v0
+    mov _v0_1, 7
+    store [entries_m + 0].value, _v0_1
     ret
 ret

@@ -109,7 +109,7 @@ struct Cell {
 
 struct ViewOperand {
 	OperandKind operand_kind;
-	int reg;
+	int value;
 	Immediate immediate;
 }
 

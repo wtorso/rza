@@ -1,3 +1,3 @@
 ; STRUCT: proc without matching ret
 proc p:
-    mov _mr0, 1
+    mov _v0, 1

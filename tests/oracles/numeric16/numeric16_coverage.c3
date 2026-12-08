@@ -9,12 +9,12 @@ struct Numeric16Coverage {
     ulong[NUMERIC16_OP_COUNT] fault_u16;
     ulong[NUMERIC16_OP_COUNT] immediate_i16;
     ulong[NUMERIC16_OP_COUNT] immediate_u16;
-    ulong[NUMERIC16_OP_COUNT] register_i16;
-    ulong[NUMERIC16_OP_COUNT] register_u16;
+    ulong[NUMERIC16_OP_COUNT] value_i16;
+    ulong[NUMERIC16_OP_COUNT] value_u16;
     ulong[NUMERIC16_OP_COUNT] dirty_immediate_i16;
     ulong[NUMERIC16_OP_COUNT] dirty_immediate_u16;
-    ulong[NUMERIC16_OP_COUNT] dirty_register_i16;
-    ulong[NUMERIC16_OP_COUNT] dirty_register_u16;
+    ulong[NUMERIC16_OP_COUNT] dirty_value_i16;
+    ulong[NUMERIC16_OP_COUNT] dirty_value_u16;
     ulong valid;
     ulong faults;
     ulong checked;
@@ -45,19 +45,19 @@ fn ulong numeric16_fault_get(Numeric16Op op, Numeric16Type type) {
 fn ulong numeric16_form_get(Numeric16Op op, Numeric16Type type, bool immediate) {
     if (type == Numeric16Type.I16) {
         return immediate ? numeric16_coverage.immediate_i16[(int)op]
-            : numeric16_coverage.register_i16[(int)op];
+            : numeric16_coverage.value_i16[(int)op];
     }
     return immediate ? numeric16_coverage.immediate_u16[(int)op]
-        : numeric16_coverage.register_u16[(int)op];
+        : numeric16_coverage.value_u16[(int)op];
 }
 
 fn ulong numeric16_dirty_get(Numeric16Op op, Numeric16Type type, bool immediate) {
     if (type == Numeric16Type.I16) {
         return immediate ? numeric16_coverage.dirty_immediate_i16[(int)op]
-            : numeric16_coverage.dirty_register_i16[(int)op];
+            : numeric16_coverage.dirty_value_i16[(int)op];
     }
     return immediate ? numeric16_coverage.dirty_immediate_u16[(int)op]
-        : numeric16_coverage.dirty_register_u16[(int)op];
+        : numeric16_coverage.dirty_value_u16[(int)op];
 }
 
 fn void numeric16_cover_success(Numeric16Op op, Numeric16Type type,
@@ -68,8 +68,8 @@ fn void numeric16_cover_success(Numeric16Op op, Numeric16Type type,
             numeric16_coverage.immediate_i16[(int)op]++;
             if (dirty) numeric16_coverage.dirty_immediate_i16[(int)op]++;
         } else {
-            numeric16_coverage.register_i16[(int)op]++;
-            if (dirty) numeric16_coverage.dirty_register_i16[(int)op]++;
+            numeric16_coverage.value_i16[(int)op]++;
+            if (dirty) numeric16_coverage.dirty_value_i16[(int)op]++;
         }
         return;
     }
@@ -78,8 +78,8 @@ fn void numeric16_cover_success(Numeric16Op op, Numeric16Type type,
         numeric16_coverage.immediate_u16[(int)op]++;
         if (dirty) numeric16_coverage.dirty_immediate_u16[(int)op]++;
     } else {
-        numeric16_coverage.register_u16[(int)op]++;
-        if (dirty) numeric16_coverage.dirty_register_u16[(int)op]++;
+        numeric16_coverage.value_u16[(int)op]++;
+        if (dirty) numeric16_coverage.dirty_value_u16[(int)op]++;
     }
 }
 
@@ -126,7 +126,7 @@ fn bool numeric16_form_coverage_ok(Numeric16Op op, Numeric16Type type) {
     if (op == Numeric16Op.MOV_IMM) {
         return numeric16_form_get(op, type, true) > 0;
     }
-    if (op == Numeric16Op.MOV_REG || op == Numeric16Op.INC ||
+    if (op == Numeric16Op.MOV_VALUE || op == Numeric16Op.INC ||
             op == Numeric16Op.DEC || op == Numeric16Op.CINC ||
             op == Numeric16Op.CDEC) {
         return numeric16_dirty_get(op, type, false) > 0;

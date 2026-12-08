@@ -5,6 +5,6 @@ proc p:
     ret
 med  x_m, x, field
 call p
-load _mr0, [x_m + 0]; runtime FAULT: frame p was destroyed by ret
-print _mr0
+load _v0, [x_m + 0]; runtime FAULT: frame p was destroyed by ret
+print _v0
 ret

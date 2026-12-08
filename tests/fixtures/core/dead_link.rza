@@ -4,9 +4,9 @@ cav  main, field
 res  acc, main, 16
 med  acc_m, acc, main
 
-mov _mr0, 42
-store [acc_m + 0], _mr0
+mov _v0, 42
+store [acc_m + 0], _v0
 decay main
-load _mr1, [acc_m + 0]; runtime FAULT: dead mediator
-print _mr1
+load _v1, [acc_m + 0]; runtime FAULT: dead mediator
+print _v1
 ret

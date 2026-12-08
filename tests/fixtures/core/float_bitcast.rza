@@ -1,23 +1,23 @@
-mov.i32 _mr0, -2147483648
-bitcast.f32.i32 _mr1, _mr0
-print _mr1
-mov.u32 _mr0_1, 0x3f800000
-bitcast.f32.u32 _mr1_1, _mr0_1
-print _mr1_1
-mov.f32 _mr0_2, 0x80000000
-bitcast.i32.f32 _mr1_2, _mr0_2
-print _mr1_2
-bitcast.u32.f32 _mr1_3, _mr0_2
-print _mr1_3
-mov.i64 _mr0_3, -1
-bitcast.f64.i64 _mr1_4, _mr0_3
-print _mr1_4
-mov.u64 _mr0_4, 0x3ff0000000000000
-bitcast.f64.u64 _mr1_5, _mr0_4
-print _mr1_5
-mov.f64 _mr0_5, 0x8000000000000000
-bitcast.i64.f64 _mr1_6, _mr0_5
-print _mr1_6
-bitcast.u64.f64 _mr1_7, _mr0_5
-print _mr1_7
+mov.i32 _v0, -2147483648
+bitcast.f32.i32 _v1, _v0
+print _v1
+mov.u32 _v0_1, 0x3f800000
+bitcast.f32.u32 _v1_1, _v0_1
+print _v1_1
+mov.f32 _v0_2, 0x80000000
+bitcast.i32.f32 _v1_2, _v0_2
+print _v1_2
+bitcast.u32.f32 _v1_3, _v0_2
+print _v1_3
+mov.i64 _v0_3, -1
+bitcast.f64.i64 _v1_4, _v0_3
+print _v1_4
+mov.u64 _v0_4, 0x3ff0000000000000
+bitcast.f64.u64 _v1_5, _v0_4
+print _v1_5
+mov.f64 _v0_5, 0x8000000000000000
+bitcast.i64.f64 _v1_6, _v0_5
+print _v1_6
+bitcast.u64.f64 _v1_7, _v0_5
+print _v1_7
 ret

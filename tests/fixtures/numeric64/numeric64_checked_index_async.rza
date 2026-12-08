@@ -1,8 +1,8 @@
 res data, field, 8
 med data_m, data, field
 acasc checked: data_m -> out
-    mov.u64 _mr0, 1
-    store.u64 [data_m + _mr0], _mr0
+    mov.u64 _v0, 1
+    store.u64 [data_m + _v0], _v0
 endc
-await _mr1
+await _v1
 ret

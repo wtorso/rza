@@ -39,17 +39,17 @@ fn void numeric64_push(Numeric64Program* program, Numeric64Instruction ins) {
     program.len++;
 }
 
-fn void numeric64_push_legacy(Numeric64Program* program, int dst, long value) {
+fn void numeric64_push_init(Numeric64Program* program, int dst, long value) {
     numeric64_push(program, {
-        .op = Numeric64Op.LEGACY_MOV, .dst = dst, .value = value,
+        .op = Numeric64Op.INIT, .dst = dst, .value = value,
     });
 }
 
 fn Numeric64Program numeric64_make_program(Numeric64Op op, Numeric64Type type,
         long left, long right, bool immediate, int fault_mode) {
     Numeric64Program program = {};
-    numeric64_push_legacy(&program, 0, left);
-    numeric64_push_legacy(&program, 1, right);
+    numeric64_push_init(&program, 0, left);
+    numeric64_push_init(&program, 1, right);
     if (op == Numeric64Op.LOAD) {
         numeric64_push(&program, {
             .op = Numeric64Op.SETUP_STORE, .type = type, .left = 0,
@@ -102,7 +102,7 @@ fn bool numeric64_memory_fault(Numeric64Instruction ins, long offset,
 
 fn bool numeric64_immediate_form(Numeric64Instruction ins) {
     if (ins.op == Numeric64Op.MOV_IMM) return true;
-    if (ins.op == Numeric64Op.MOV_REG || ins.op == Numeric64Op.INC ||
+    if (ins.op == Numeric64Op.MOV_VALUE || ins.op == Numeric64Op.INC ||
             ins.op == Numeric64Op.DEC || ins.op == Numeric64Op.CINC ||
             ins.op == Numeric64Op.CDEC) return false;
     if (ins.op == Numeric64Op.LOAD || ins.op == Numeric64Op.STORE) {
@@ -118,7 +118,7 @@ fn bool numeric64_dirty_input(Numeric64Instruction ins, long left, long right) {
         ins.op == Numeric64Op.USHR;
     bool unary = ins.op == Numeric64Op.INC || ins.op == Numeric64Op.DEC ||
         ins.op == Numeric64Op.CINC || ins.op == Numeric64Op.CDEC;
-    if (ins.op == Numeric64Op.MOV_REG || ins.op == Numeric64Op.LOAD ||
+    if (ins.op == Numeric64Op.MOV_VALUE || ins.op == Numeric64Op.LOAD ||
             ins.op == Numeric64Op.STORE || shift || unary || ins.immediate_rhs) {
         return false;
     }
@@ -171,7 +171,7 @@ fn Numeric64Expected numeric64_reference(Numeric64Program* program) {
             output.appendf("%d\n", values[ins.left]);
             continue;
         }
-        if (ins.op == Numeric64Op.LEGACY_MOV) {
+        if (ins.op == Numeric64Op.INIT) {
             values[ins.dst] = ins.value;
             continue;
         }
@@ -192,7 +192,7 @@ fn Numeric64Expected numeric64_reference(Numeric64Program* program) {
         }
         if (ins.op == Numeric64Op.MOV_IMM) {
             values[ins.dst] = numeric64_normalize(ins.type, (ulong)ins.value);
-        } else if (ins.op == Numeric64Op.MOV_REG) {
+        } else if (ins.op == Numeric64Op.MOV_VALUE) {
             values[ins.dst] = numeric64_normalize(ins.type, (ulong)left);
         } else {
             bool shift = ins.op == Numeric64Op.SHL || ins.op == Numeric64Op.SHR ||
@@ -222,7 +222,7 @@ fn String numeric64_type_name(Numeric64Type type) {
 
 fn String numeric64_op_name(Numeric64Op op) {
     switch (op) {
-        case Numeric64Op.MOV_IMM: case Numeric64Op.MOV_REG: return "mov";
+        case Numeric64Op.MOV_IMM: case Numeric64Op.MOV_VALUE: return "mov";
         case Numeric64Op.LOAD: return "load";
         case Numeric64Op.STORE: return "store";
         case Numeric64Op.ADD: return "add";
@@ -258,7 +258,7 @@ fn void numeric64_emit_typed(DString* source, Numeric64Instruction ins,
             (ulong)ins.value);
         return;
     }
-    if (ins.op == Numeric64Op.MOV_REG) {
+    if (ins.op == Numeric64Op.MOV_VALUE) {
         String previous = value_read(names, ins.left);
         source.appendf("mov.%s %s, %s\n", type, value_write(names, ins.dst), previous);
         return;
@@ -307,7 +307,7 @@ fn String numeric64_source(Numeric64Program* program) {
     for (int index = 0; index < program.len; index++) {
         Numeric64Instruction ins = program.ops[index];
         switch (ins.op) {
-            case Numeric64Op.LEGACY_MOV:
+            case Numeric64Op.INIT:
                 source.appendf("mov %s, %d\n", value_write(&names, ins.dst), ins.value);
             case Numeric64Op.SETUP_STORE:
                 source.appendf("store.%s [raw_m + 0], %s\n",
@@ -326,7 +326,7 @@ fn String numeric64_source(Numeric64Program* program) {
 }
 
 fn int numeric64_valid_forms(Numeric64Op op) {
-    if (op == Numeric64Op.MOV_IMM || op == Numeric64Op.MOV_REG ||
+    if (op == Numeric64Op.MOV_IMM || op == Numeric64Op.MOV_VALUE ||
             op == Numeric64Op.INC || op == Numeric64Op.DEC ||
             op == Numeric64Op.CINC || op == Numeric64Op.CDEC) return 1;
     return 2;
@@ -351,7 +351,7 @@ fn Numeric64Instruction numeric64_valid_operation(int slot) {
                         : op == Numeric64Op.MOV_IMM;
                     selected.dynamic_offset = (op == Numeric64Op.LOAD ||
                         op == Numeric64Op.STORE) && form == 1;
-                    if (op == Numeric64Op.MOV_REG) selected.dst = 0;
+                    if (op == Numeric64Op.MOV_VALUE) selected.dst = 0;
                     found = true;
                 }
                 cell++;
@@ -366,7 +366,7 @@ fn void numeric64_valid_values(Numeric64Instruction* ins, int slot,
         long* left, long* right) {
     *left = slot % 3 == 0 ? -1 : -9223372036854775808;
     *right = slot % 2 == 0 ? -1 : (long)((ulong)(slot * 11) & 0x7fff);
-    if (ins.op == Numeric64Op.MOV_REG) *left = -9223372036854775808;
+    if (ins.op == Numeric64Op.MOV_VALUE) *left = -9223372036854775808;
     if (ins.immediate_rhs && ins.op != Numeric64Op.SHL && ins.op != Numeric64Op.SHR &&
             ins.op != Numeric64Op.USHR) {
         *left = -9223372036854775808;
@@ -409,8 +409,8 @@ fn void numeric64_valid_slot(Numeric64Program* program, int slot) {
     long left;
     long right;
     numeric64_valid_values(&target, slot, &left, &right);
-    numeric64_push_legacy(program, 0, left);
-    numeric64_push_legacy(program, 1, right);
+    numeric64_push_init(program, 0, left);
+    numeric64_push_init(program, 1, right);
     if (target.op == Numeric64Op.LOAD) {
         numeric64_push(program, {
             .op = Numeric64Op.SETUP_STORE, .type = target.type, .left = 0,
@@ -535,7 +535,7 @@ fn void numeric64_randomize_fault(Numeric64Program* program, ulong seed) {
     Numeric64Rng rng = { seed ^ 0x9e3779b97f4a7c15 };
     for (int index = 0; index < program.len; index++) {
         Numeric64Instruction* target = &program.ops[index];
-        if (target.op >= Numeric64Op.LEGACY_MOV) continue;
+        if (target.op >= Numeric64Op.INIT) continue;
         bool shift = target.op == Numeric64Op.SHL || target.op == Numeric64Op.SHR ||
             target.op == Numeric64Op.USHR;
         if (shift && seed % 3 != 0) {
@@ -721,11 +721,11 @@ fn int numeric64_mutation_selftest() {
 
 fn int numeric64_shrink_selftest() {
     Numeric64Program program = {};
-    numeric64_push_legacy(&program, 0, -9223372036854775808);
+    numeric64_push_init(&program, 0, -9223372036854775808);
     numeric64_push(&program, {
         .op = Numeric64Op.SETUP_STORE, .type = Numeric64Type.U64, .left = 0,
     });
-    numeric64_push_legacy(&program, 1, 1);
+    numeric64_push_init(&program, 1, 1);
     numeric64_push(&program, {
         .op = Numeric64Op.ADD, .type = Numeric64Type.I64, .dst = 1,
         .left = 1, .right = 1, .value = 1, .immediate_rhs = true,
@@ -752,8 +752,8 @@ fn int numeric64_shrink_selftest() {
 
 fn int numeric64_shrink_signature_selftest() {
     Numeric64Program original = {};
-    numeric64_push_legacy(&original, 0, 9223372036854775807);
-    numeric64_push_legacy(&original, 1, 1);
+    numeric64_push_init(&original, 0, 9223372036854775807);
+    numeric64_push_init(&original, 1, 1);
     numeric64_push(&original, {
         .op = Numeric64Op.CADD, .type = Numeric64Type.I64, .dst = 2,
         .left = 0, .right = 1, .value = 1, .immediate_rhs = true,

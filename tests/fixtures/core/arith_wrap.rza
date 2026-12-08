@@ -1,17 +1,17 @@
-mov _mr0, 2147483647
-mul _mr0_1, _mr0, _mr0
-mul _mr0_2, _mr0_1, _mr0_1
-print _mr0_2 ; (2^31-1)^4 mod 2^64 = 9223372028264841217
-mov _mr1, 0
-dec _mr1_1, _mr1
-shr _mr1_2, _mr1_1, 1
-print _mr1_2 ; -1: arithmetic -1 >> 1 preserves the sign
-mov _mr2, 1
-shl _mr2_1, _mr2, 63
-print _mr2_1 ; 2^63 as signed i64 = -9223372036854775808
-inc _mr2_2, _mr2_1
-print _mr2_2 ; INT64_MIN + 1 = -9223372036854775807
-dec _mr2_3, _mr2_2
-dec _mr2_4, _mr2_3
-print _mr2_4 ; INT64_MIN - 1 modulo 2^64 = INT64_MAX
+mov _v0, 2147483647
+mul _v0_1, _v0, _v0
+mul _v0_2, _v0_1, _v0_1
+print _v0_2 ; (2^31-1)^4 mod 2^64 = 9223372028264841217
+mov _v1, 0
+dec _v1_1, _v1
+shr _v1_2, _v1_1, 1
+print _v1_2 ; -1: arithmetic -1 >> 1 preserves the sign
+mov _v2, 1
+shl _v2_1, _v2, 63
+print _v2_1 ; 2^63 as signed i64 = -9223372036854775808
+inc _v2_2, _v2_1
+print _v2_2 ; INT64_MIN + 1 = -9223372036854775807
+dec _v2_3, _v2_2
+dec _v2_4, _v2_3
+print _v2_4 ; INT64_MIN - 1 modulo 2^64 = INT64_MAX
 ret

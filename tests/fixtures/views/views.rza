@@ -3,52 +3,52 @@ med raw_m, raw, field
 layout Entry: key:i64, value:i64
 res entries, field, Entry[4]
 med entries_m, entries, field
-mov _mr0, 8
-mov _mr1, 40
-store [raw_m + 8], _mr1
-view raw_v_m, raw_m, _mr0, 16
-load _mr2, [raw_v_m + 0]
-print _mr2
+mov _v0, 8
+mov _v1, 40
+store [raw_m + 8], _v1
+view raw_v_m, raw_m, _v0, 16
+load _v2, [raw_v_m + 0]
+print _v2
 view nested_m, raw_v_m, 4, 8
-mov _mr3, 41
-store [nested_m + 0], _mr3
-load _mr4, [raw_v_m + 4]
-print _mr4
+mov _v3, 41
+store [nested_m + 0], _v3
+load _v4, [raw_v_m + 4]
+print _v4
 view empty_m, raw_m, 32, 0
 probe empty_m
-mov _mr5, 1
-mov _mr6, 42
-store [entries_m + 1].key, _mr5
-store [entries_m + 1].value, _mr6
+mov _v5, 1
+mov _v6, 42
+store [entries_m + 1].key, _v5
+store [entries_m + 1].value, _v6
 view entries_v_m, entries_m, 1, 2
-load _mr7, [entries_v_m + 0].value
-print _mr7
+load _v7, [entries_v_m + 0].value
+print _v7
 proc typed_read:
-    load _mr0, [entries_v_m + 0].key
-    print _mr0
+    load _v0, [entries_v_m + 0].key
+    print _v0
     ret
 proc local_read:
-    mov _mr0, 1
-    view local_entries_m, entries_m, _mr0, 1
-    load _mr1, [local_entries_m + 0].value
-    print _mr1
+    mov _v0, 1
+    view local_entries_m, entries_m, _v0, 1
+    load _v1, [local_entries_m + 0].value
+    print _v1
     ret
 call typed_read
 call local_read
 casc write: raw_v_m -> total[field]
-    mov _mr1_1, 99
-    store [raw_v_m + 8], _mr1_1
+    mov _v1_1, 99
+    store [raw_v_m + 8], _v1_1
 endc
-load _mr8, [raw_m + 16]
-print _mr8
+load _v8, [raw_m + 16]
+print _v8
 res dst, field, 8
 med dst_m, dst, field
 view dst_v_m, dst_m, 0, 8
 acasc copy: raw_v_m,dst_v_m -> async_out
-    load _mr0_1, [raw_v_m + 8]
-    store [dst_v_m + 0], _mr0_1
+    load _v0_1, [raw_v_m + 8]
+    store [dst_v_m + 0], _v0_1
 endc
-await _mr9
-load _mr10, [dst_m + 0]
-print _mr10
+await _v9
+load _v10, [dst_m + 0]
+print _v10
 ret

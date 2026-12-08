@@ -1,2 +1,2 @@
-mov.i32 _mr0, -0x1
+mov.i32 _v0, -0x1
 ret

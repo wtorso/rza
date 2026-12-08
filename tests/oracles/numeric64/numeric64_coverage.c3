@@ -11,12 +11,12 @@ struct Numeric64Coverage {
     ulong[NUMERIC64_OP_COUNT] direct_fault_u64;
     ulong[NUMERIC64_OP_COUNT] immediate_i64;
     ulong[NUMERIC64_OP_COUNT] immediate_u64;
-    ulong[NUMERIC64_OP_COUNT] register_i64;
-    ulong[NUMERIC64_OP_COUNT] register_u64;
+    ulong[NUMERIC64_OP_COUNT] value_i64;
+    ulong[NUMERIC64_OP_COUNT] value_u64;
     ulong[NUMERIC64_OP_COUNT] dirty_immediate_i64;
     ulong[NUMERIC64_OP_COUNT] dirty_immediate_u64;
-    ulong[NUMERIC64_OP_COUNT] dirty_register_i64;
-    ulong[NUMERIC64_OP_COUNT] dirty_register_u64;
+    ulong[NUMERIC64_OP_COUNT] dirty_value_i64;
+    ulong[NUMERIC64_OP_COUNT] dirty_value_u64;
     ulong valid;
     ulong faults;
     ulong checked;
@@ -31,7 +31,7 @@ struct Numeric64Coverage {
     ulong direct_bounds;
     ulong direct_dead;
     ulong shift65_immediate;
-    ulong shift65_register;
+    ulong shift65_value;
 }
 
 Numeric64Coverage numeric64_coverage;
@@ -46,7 +46,7 @@ fn void numeric64_cover_shift65(bool immediate) {
     if (immediate) {
         numeric64_coverage.shift65_immediate++;
     } else {
-        numeric64_coverage.shift65_register++;
+        numeric64_coverage.shift65_value++;
     }
 }
 
@@ -65,19 +65,19 @@ fn ulong numeric64_fault_get(Numeric64Op op, Numeric64Type type) {
 fn ulong numeric64_form_get(Numeric64Op op, Numeric64Type type, bool immediate) {
     if (type == Numeric64Type.I64) {
         return immediate ? numeric64_coverage.immediate_i64[(int)op]
-            : numeric64_coverage.register_i64[(int)op];
+            : numeric64_coverage.value_i64[(int)op];
     }
     return immediate ? numeric64_coverage.immediate_u64[(int)op]
-        : numeric64_coverage.register_u64[(int)op];
+        : numeric64_coverage.value_u64[(int)op];
 }
 
 fn ulong numeric64_dirty_get(Numeric64Op op, Numeric64Type type, bool immediate) {
     if (type == Numeric64Type.I64) {
         return immediate ? numeric64_coverage.dirty_immediate_i64[(int)op]
-            : numeric64_coverage.dirty_register_i64[(int)op];
+            : numeric64_coverage.dirty_value_i64[(int)op];
     }
     return immediate ? numeric64_coverage.dirty_immediate_u64[(int)op]
-        : numeric64_coverage.dirty_register_u64[(int)op];
+        : numeric64_coverage.dirty_value_u64[(int)op];
 }
 
 fn void numeric64_cover_success(Numeric64Op op, Numeric64Type type,
@@ -88,8 +88,8 @@ fn void numeric64_cover_success(Numeric64Op op, Numeric64Type type,
             numeric64_coverage.immediate_i64[(int)op]++;
             if (dirty) numeric64_coverage.dirty_immediate_i64[(int)op]++;
         } else {
-            numeric64_coverage.register_i64[(int)op]++;
-            if (dirty) numeric64_coverage.dirty_register_i64[(int)op]++;
+            numeric64_coverage.value_i64[(int)op]++;
+            if (dirty) numeric64_coverage.dirty_value_i64[(int)op]++;
         }
         return;
     }
@@ -98,8 +98,8 @@ fn void numeric64_cover_success(Numeric64Op op, Numeric64Type type,
         numeric64_coverage.immediate_u64[(int)op]++;
         if (dirty) numeric64_coverage.dirty_immediate_u64[(int)op]++;
     } else {
-        numeric64_coverage.register_u64[(int)op]++;
-        if (dirty) numeric64_coverage.dirty_register_u64[(int)op]++;
+        numeric64_coverage.value_u64[(int)op]++;
+        if (dirty) numeric64_coverage.dirty_value_u64[(int)op]++;
     }
 }
 
@@ -159,7 +159,7 @@ fn bool numeric64_form_coverage_ok(Numeric64Op op, Numeric64Type type) {
     if (op == Numeric64Op.MOV_IMM) {
         return numeric64_form_get(op, type, true) > 0;
     }
-    if (op == Numeric64Op.MOV_REG || op == Numeric64Op.INC ||
+    if (op == Numeric64Op.MOV_VALUE || op == Numeric64Op.INC ||
             op == Numeric64Op.DEC || op == Numeric64Op.CINC ||
             op == Numeric64Op.CDEC) {
         return numeric64_dirty_get(op, type, false) > 0;
@@ -181,7 +181,7 @@ fn bool numeric64_direct_totals_ok() {
         numeric64_coverage.direct_checked == 13 && numeric64_coverage.direct_division == 6 &&
         numeric64_coverage.direct_shifts == 10 && numeric64_coverage.direct_bounds == 4 &&
         numeric64_coverage.direct_dead == 4 && numeric64_coverage.shift65_immediate > 0 &&
-        numeric64_coverage.shift65_register > 0;
+        numeric64_coverage.shift65_value > 0;
     return expect(exact, "numeric64 deterministic failure attribution must be exact");
 }
 
@@ -201,7 +201,8 @@ fn bool numeric64_coverage_ok() {
             if (!expect((int)numeric64_direct_fault_get((Numeric64Op)op, type) == required,
                     "numeric64 deterministic failing_ops must match exactly")) return false;
             if (!numeric64_form_coverage_ok((Numeric64Op)op, type)) {
-                io::eprintfn("numeric64 missing form op=%d type=%d imm=%d reg=%d dimm=%d dreg=%d",
+                io::eprintfn("numeric64 missing form op=%d type=%d imm=%d value=%d "
+                    "dimm=%d dirty_value=%d",
                     op, raw_type, numeric64_form_get((Numeric64Op)op, type, true),
                     numeric64_form_get((Numeric64Op)op, type, false),
                     numeric64_dirty_get((Numeric64Op)op, type, true),

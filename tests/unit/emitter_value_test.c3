@@ -48,15 +48,15 @@ fn void float_left_immediate_emits_constant_operands() @test {
     free_checker();
 }
 
-fn void runtime_values_emit_c_locals_without_register_storage() @test {
+fn void runtime_values_emit_c_locals_with_value_storage() @test {
     prepare_checker("comptime ANSWER:i64 = 41\nmov answer, ANSWER\nprint answer\n");
     String code = emit();
     ValueId answer = value_find("answer", 0);
     assert(answer == 1 && value_cname(answer) == "v1");
     assert(code.contains("int64_t v1 = 0;"));
     assert(!code.contains("int64_t v0 = 0;"));
-    assert(!code.contains("int64_t r0"));
-    assert(!code.contains("regs[16]"));
+    assert(code.contains("v1 = 41LL;"));
+    assert(code.contains("(long long)v1"));
     free_checker();
 }
 
@@ -129,7 +129,7 @@ fn void async_capture_is_bounded_to_outer_runtime_reads() @test {
     assert(code.contains("int64_t v4 = 0;"));
     assert(code.contains("int64_t v5 = 0;"));
     assert(code.contains("(void)v4;"));
-    assert(!code.contains("regs[16]"));
+    assert(code.contains("int64_t values[1]; } AcState_1;"));
     free_checker();
 }
 

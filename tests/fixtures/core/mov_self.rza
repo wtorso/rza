@@ -1,8 +1,8 @@
 res value, field, 8
 med value_m, value, field
-mov _mr0, 42
-store [value_m + 0], _mr0
-mov _mr0_1, _mr0
-load _mr1, [value_m + 0]
-print _mr1
+mov _v0, 42
+store [value_m + 0], _v0
+mov _v0_1, _v0
+load _v1, [value_m + 0]
+print _v1
 ret

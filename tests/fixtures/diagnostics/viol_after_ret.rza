@@ -1,4 +1,4 @@
 ; STRUCT: executable code after top-level ret
-mov _mr0, 1
+mov _v0, 1
 ret
-print _mr0; VIOLATION [STRUCT]: code after top-level ret
+print _v0; VIOLATION [STRUCT]: code after top-level ret

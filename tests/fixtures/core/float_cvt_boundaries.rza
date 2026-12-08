@@ -1,124 +1,124 @@
-mov.f32 _mr0, 0xc3000001
-cvt.i8.f32 _mr1, _mr0
-print _mr1
-mov.f32 _mr0_1, 0xc7000001
-cvt.i16.f32 _mr1_1, _mr0_1
-print _mr1_1
-mov.f64 _mr0_2, 0xc060000000000001
-cvt.i8.f64 _mr1_2, _mr0_2
-print _mr1_2
-mov.f64 _mr0_3, 0xc0e0000000000001
-cvt.i16.f64 _mr1_3, _mr0_3
-print _mr1_3
-mov.f64 _mr0_4, 0xc1e0000000000001
-cvt.i32.f64 _mr1_4, _mr0_4
-print _mr1_4
-mov.f32 _mr0_5, 0xc3008000
-cvt.i8.f32 _mr1_5, _mr0_5
-print _mr1_5
-mov.f64 _mr0_6, 0xc060008000000000
-cvt.i8.f64 _mr1_6, _mr0_6
-print _mr1_6
-mov.f32 _mr0_7, 0xcf000000
-cvt.i32.f32 _mr1_7, _mr0_7
-print _mr1_7
-mov.f64 _mr0_8, 0xc3e0000000000000
-cvt.i64.f64 _mr1_8, _mr0_8
-print _mr1_8
-mov.f32 _mr0_9, 0x80000001
-cvt.u8.f32 _mr1_9, _mr0_9
-print _mr1_9
-mov.f32 _mr0_10, 0xbf000000
-cvt.u8.f32 _mr1_10, _mr0_10
-print _mr1_10
-mov.f64 _mr0_11, 0x8000000000000001
-cvt.u8.f64 _mr1_11, _mr0_11
-print _mr1_11
-mov.f64 _mr0_12, 0xbfe0000000000000
-cvt.u8.f64 _mr1_12, _mr0_12
-print _mr1_12
-mov.f32 _mr0_13, 0x80000001
-cvt.u16.f32 _mr1_13, _mr0_13
-print _mr1_13
-mov.f32 _mr0_14, 0xbf000000
-cvt.u16.f32 _mr1_14, _mr0_14
-print _mr1_14
-mov.f64 _mr0_15, 0x8000000000000001
-cvt.u16.f64 _mr1_15, _mr0_15
-print _mr1_15
-mov.f64 _mr0_16, 0xbfe0000000000000
-cvt.u16.f64 _mr1_16, _mr0_16
-print _mr1_16
-mov.f32 _mr0_17, 0x80000001
-cvt.u32.f32 _mr1_17, _mr0_17
-print _mr1_17
-mov.f32 _mr0_18, 0xbf000000
-cvt.u32.f32 _mr1_18, _mr0_18
-print _mr1_18
-mov.f64 _mr0_19, 0x8000000000000001
-cvt.u32.f64 _mr1_19, _mr0_19
-print _mr1_19
-mov.f64 _mr0_20, 0xbfe0000000000000
-cvt.u32.f64 _mr1_20, _mr0_20
-print _mr1_20
-mov.f32 _mr0_21, 0x80000001
-cvt.u64.f32 _mr1_21, _mr0_21
-print _mr1_21
-mov.f32 _mr0_22, 0xbf000000
-cvt.u64.f32 _mr1_22, _mr0_22
-print _mr1_22
-mov.f64 _mr0_23, 0x8000000000000001
-cvt.u64.f64 _mr1_23, _mr0_23
-print _mr1_23
-mov.f64 _mr0_24, 0xbfe0000000000000
-cvt.u64.f64 _mr1_24, _mr0_24
-print _mr1_24
-mov.f32 _mr0_25, 0x42feffff
-cvt.i8.f32 _mr1_25, _mr0_25
-print _mr1_25
-mov.f64 _mr0_26, 0x405fffffffffffff
-cvt.i8.f64 _mr1_26, _mr0_26
-print _mr1_26
-mov.f32 _mr0_27, 0x46ffffff
-cvt.i16.f32 _mr1_27, _mr0_27
-print _mr1_27
-mov.f64 _mr0_28, 0x40dfffffffffffff
-cvt.i16.f64 _mr1_28, _mr0_28
-print _mr1_28
-mov.f32 _mr0_29, 0x4effffff
-cvt.i32.f32 _mr1_29, _mr0_29
-print _mr1_29
-mov.f64 _mr0_30, 0x41dfffffffffffff
-cvt.i32.f64 _mr1_30, _mr0_30
-print _mr1_30
-mov.f32 _mr0_31, 0x5effffff
-cvt.i64.f32 _mr1_31, _mr0_31
-print _mr1_31
-mov.f64 _mr0_32, 0x43dfffffffffffff
-cvt.i64.f64 _mr1_32, _mr0_32
-print _mr1_32
-mov.f32 _mr0_33, 0x437fffff
-cvt.u8.f32 _mr1_33, _mr0_33
-print _mr1_33
-mov.f64 _mr0_34, 0x406fffffffffffff
-cvt.u8.f64 _mr1_34, _mr0_34
-print _mr1_34
-mov.f32 _mr0_35, 0x477fffff
-cvt.u16.f32 _mr1_35, _mr0_35
-print _mr1_35
-mov.f64 _mr0_36, 0x40efffffffffffff
-cvt.u16.f64 _mr1_36, _mr0_36
-print _mr1_36
-mov.f32 _mr0_37, 0x4f7fffff
-cvt.u32.f32 _mr1_37, _mr0_37
-print _mr1_37
-mov.f64 _mr0_38, 0x41efffffffffffff
-cvt.u32.f64 _mr1_38, _mr0_38
-print _mr1_38
-mov.f32 _mr0_39, 0x5f7fffff
-cvt.u64.f32 _mr1_39, _mr0_39
-print _mr1_39
-mov.f64 _mr0_40, 0x43efffffffffffff
-cvt.u64.f64 _mr1_40, _mr0_40
-print _mr1_40
+mov.f32 _v0, 0xc3000001
+cvt.i8.f32 _v1, _v0
+print _v1
+mov.f32 _v0_1, 0xc7000001
+cvt.i16.f32 _v1_1, _v0_1
+print _v1_1
+mov.f64 _v0_2, 0xc060000000000001
+cvt.i8.f64 _v1_2, _v0_2
+print _v1_2
+mov.f64 _v0_3, 0xc0e0000000000001
+cvt.i16.f64 _v1_3, _v0_3
+print _v1_3
+mov.f64 _v0_4, 0xc1e0000000000001
+cvt.i32.f64 _v1_4, _v0_4
+print _v1_4
+mov.f32 _v0_5, 0xc3008000
+cvt.i8.f32 _v1_5, _v0_5
+print _v1_5
+mov.f64 _v0_6, 0xc060008000000000
+cvt.i8.f64 _v1_6, _v0_6
+print _v1_6
+mov.f32 _v0_7, 0xcf000000
+cvt.i32.f32 _v1_7, _v0_7
+print _v1_7
+mov.f64 _v0_8, 0xc3e0000000000000
+cvt.i64.f64 _v1_8, _v0_8
+print _v1_8
+mov.f32 _v0_9, 0x80000001
+cvt.u8.f32 _v1_9, _v0_9
+print _v1_9
+mov.f32 _v0_10, 0xbf000000
+cvt.u8.f32 _v1_10, _v0_10
+print _v1_10
+mov.f64 _v0_11, 0x8000000000000001
+cvt.u8.f64 _v1_11, _v0_11
+print _v1_11
+mov.f64 _v0_12, 0xbfe0000000000000
+cvt.u8.f64 _v1_12, _v0_12
+print _v1_12
+mov.f32 _v0_13, 0x80000001
+cvt.u16.f32 _v1_13, _v0_13
+print _v1_13
+mov.f32 _v0_14, 0xbf000000
+cvt.u16.f32 _v1_14, _v0_14
+print _v1_14
+mov.f64 _v0_15, 0x8000000000000001
+cvt.u16.f64 _v1_15, _v0_15
+print _v1_15
+mov.f64 _v0_16, 0xbfe0000000000000
+cvt.u16.f64 _v1_16, _v0_16
+print _v1_16
+mov.f32 _v0_17, 0x80000001
+cvt.u32.f32 _v1_17, _v0_17
+print _v1_17
+mov.f32 _v0_18, 0xbf000000
+cvt.u32.f32 _v1_18, _v0_18
+print _v1_18
+mov.f64 _v0_19, 0x8000000000000001
+cvt.u32.f64 _v1_19, _v0_19
+print _v1_19
+mov.f64 _v0_20, 0xbfe0000000000000
+cvt.u32.f64 _v1_20, _v0_20
+print _v1_20
+mov.f32 _v0_21, 0x80000001
+cvt.u64.f32 _v1_21, _v0_21
+print _v1_21
+mov.f32 _v0_22, 0xbf000000
+cvt.u64.f32 _v1_22, _v0_22
+print _v1_22
+mov.f64 _v0_23, 0x8000000000000001
+cvt.u64.f64 _v1_23, _v0_23
+print _v1_23
+mov.f64 _v0_24, 0xbfe0000000000000
+cvt.u64.f64 _v1_24, _v0_24
+print _v1_24
+mov.f32 _v0_25, 0x42feffff
+cvt.i8.f32 _v1_25, _v0_25
+print _v1_25
+mov.f64 _v0_26, 0x405fffffffffffff
+cvt.i8.f64 _v1_26, _v0_26
+print _v1_26
+mov.f32 _v0_27, 0x46ffffff
+cvt.i16.f32 _v1_27, _v0_27
+print _v1_27
+mov.f64 _v0_28, 0x40dfffffffffffff
+cvt.i16.f64 _v1_28, _v0_28
+print _v1_28
+mov.f32 _v0_29, 0x4effffff
+cvt.i32.f32 _v1_29, _v0_29
+print _v1_29
+mov.f64 _v0_30, 0x41dfffffffffffff
+cvt.i32.f64 _v1_30, _v0_30
+print _v1_30
+mov.f32 _v0_31, 0x5effffff
+cvt.i64.f32 _v1_31, _v0_31
+print _v1_31
+mov.f64 _v0_32, 0x43dfffffffffffff
+cvt.i64.f64 _v1_32, _v0_32
+print _v1_32
+mov.f32 _v0_33, 0x437fffff
+cvt.u8.f32 _v1_33, _v0_33
+print _v1_33
+mov.f64 _v0_34, 0x406fffffffffffff
+cvt.u8.f64 _v1_34, _v0_34
+print _v1_34
+mov.f32 _v0_35, 0x477fffff
+cvt.u16.f32 _v1_35, _v0_35
+print _v1_35
+mov.f64 _v0_36, 0x40efffffffffffff
+cvt.u16.f64 _v1_36, _v0_36
+print _v1_36
+mov.f32 _v0_37, 0x4f7fffff
+cvt.u32.f32 _v1_37, _v0_37
+print _v1_37
+mov.f64 _v0_38, 0x41efffffffffffff
+cvt.u32.f64 _v1_38, _v0_38
+print _v1_38
+mov.f32 _v0_39, 0x5f7fffff
+cvt.u64.f32 _v1_39, _v0_39
+print _v1_39
+mov.f64 _v0_40, 0x43efffffffffffff
+cvt.u64.f64 _v1_40, _v0_40
+print _v1_40
 ret

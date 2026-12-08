@@ -3,27 +3,27 @@ res result, field, 1
 med input_m, input, field
 med result_m, result, field
 proc checked(input_m: ro, result_m: rw):
-    load.u8 _mr1, [input_m + 0]
-    cadd.u8 _mr2, _mr1, 1
-    store.u8 [result_m + 0], _mr2
+    load.u8 _v1, [input_m + 0]
+    cadd.u8 _v2, _v1, 1
+    store.u8 [result_m + 0], _v2
     ret
-mov.u8 _mr0, 41
-store.u8 [input_m + 0], _mr0
+mov.u8 _v0, 41
+store.u8 [input_m + 0], _v0
 casc sync: input_m, result_m -> sync_out[field]
-    load.i8 _mr0_1, [input_m + 0]
-    cadd.i8 _mr1, _mr0_1, 1
-    store.i8 [result_m + 0], _mr1
+    load.i8 _v0_1, [input_m + 0]
+    cadd.i8 _v1, _v0_1, 1
+    store.i8 [result_m + 0], _v1
 endc
 acasc async: input_m, result_m -> async_out
-    load.u8 _mr0_2, [input_m + 0]
-    cinc.u8 _mr0_3, _mr0_2
-    store.u8 [result_m + 0], _mr0_3
+    load.u8 _v0_2, [input_m + 0]
+    cinc.u8 _v0_3, _v0_2
+    store.u8 [result_m + 0], _v0_3
 endc
-await _mr0_4
-print _mr0_4
-load.u8 _mr0_5, [result_m + 0]
-print _mr0_5
+await _v0_4
+print _v0_4
+load.u8 _v0_5, [result_m + 0]
+print _v0_5
 call checked
-load.u8 _mr0_6, [result_m + 0]
-print _mr0_6
+load.u8 _v0_6, [result_m + 0]
+print _v0_6
 ret

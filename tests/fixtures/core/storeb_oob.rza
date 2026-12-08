@@ -1,6 +1,6 @@
 res x, field, 1
 med x_m, x, field
-mov _mr0, 1
-mov _mr1, 255
-storeb [x_m + _mr0], _mr1
+mov _v0, 1
+mov _v1, 255
+storeb [x_m + _v0], _v1
 ret

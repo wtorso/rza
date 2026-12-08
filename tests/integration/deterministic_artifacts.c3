@@ -754,9 +754,9 @@ fn int? check_value_library_artifact() {
     bool fail_safe = fail.len > 0 && fault_label >= 0 &&
         !fail[(sz)fault_label..].contains("*rza_result =");
     if (!expect(fail_safe, "value fault path never publishes its result")) return 1;
-    String legacy = emit_lib_artifact("tests/fixtures/library/lib_hello.rza",
-        temp_path("value-legacy-library.c"))!;
-    if (!expect(legacy.contains("RzaResult rza_greet(RzaContext *ctx)"),
+    String bare = emit_lib_artifact("tests/fixtures/library/lib_hello.rza",
+        temp_path("value-bare-library.c"))!;
+    if (!expect(bare.contains("RzaResult rza_greet(RzaContext *ctx)"),
             "zero-value export keeps its context-first form")) return 1;
     return 0;
 }
@@ -986,18 +986,18 @@ fn int? check_numeric8_artifact() {
     foreach (needle : required) {
         if (!expect(first.contains(needle), "numeric8 artifact semantic helper")) return 1;
     }
-    String legacy_source = "res raw, field, 2\nmed raw_m, raw, field\n"
+    String raw_source = "res raw, field, 2\nmed raw_m, raw, field\n"
         "mov input, 255\nstoreb [raw_m + 0], input\nloadb loaded, [raw_m + 0]\n"
         "print loaded\nret\n";
     String typed_source = "res raw, field, 2\nmed raw_m, raw, field\n"
         "mov input, 255\nstore.u8 [raw_m + 0], input\nload.u8 loaded, [raw_m + 0]\n"
         "print loaded\nret\n";
-    write_file(temp_path("legacy-byte.rza"), legacy_source)!;
-    String legacy = emit_artifact(temp_path("legacy-byte.rza"), temp_path("legacy-byte.c"))!;
+    write_file(temp_path("raw-byte.rza"), raw_source)!;
+    String raw = emit_artifact(temp_path("raw-byte.rza"), temp_path("raw-byte.c"))!;
     write_file(temp_path("typed-byte.rza"), typed_source)!;
     String typed = emit_artifact(temp_path("typed-byte.rza"), temp_path("typed-byte.c"))!;
-    if (!expect(artifact_body(legacy) == artifact_body(typed),
-            "legacy and typed byte access bodies differ")) return 1;
+    if (!expect(artifact_body(raw) == artifact_body(typed),
+            "raw and typed byte access bodies differ")) return 1;
     return 0;
 }
 
@@ -1530,7 +1530,7 @@ fn int? check_float_rhs_mutations() {
             "float-rhs-immediate")! != 0) return 1;
     if (check_float_rhs_mutation("mov.f32 first, 0x3f800000\n"
             "mov.f32 second, 0x40000000\nadd.f32 result, first, second\nprint result\nret\n",
-            "float-rhs-register")! != 0) return 1;
+            "float-rhs-value")! != 0) return 1;
     io::printn("FLOAT_RHS_MUTATIONS OK (4 programs)");
     return 0;
 }
@@ -1553,11 +1553,11 @@ fn bool float_pragmas_before_runtime(String text) {
 }
 
 fn int? check_float_profile_artifact() {
-    String legacy = emit_artifact("tests/fixtures/core/mov_self.rza",
-        temp_path("legacy-without-float.c"))!;
-    if (!expect(!legacy.contains("#include <float.h>") &&
-            !legacy.contains("FLT_EVAL_METHOD") && !legacy.contains("fp reassociate"),
-            "legacy generated C must not acquire strict FP guards")) return 1;
+    String plain = emit_artifact("tests/fixtures/core/mov_self.rza",
+        temp_path("plain-without-float.c"))!;
+    if (!expect(!plain.contains("#include <float.h>") &&
+            !plain.contains("FLT_EVAL_METHOD") && !plain.contains("fp reassociate"),
+            "plain generated C must not acquire strict FP guards")) return 1;
     String unaligned = emit_artifact("tests/fixtures/core/float_unaligned.rza",
         temp_path("float-exact-access.c"))!;
     if (!expect(float_pragmas_before_runtime(unaligned),
