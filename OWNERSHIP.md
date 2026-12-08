@@ -2,7 +2,7 @@
 
 This document defines the RZA ownership, lifetime, value, and backend contract. It is the
 normative counterpart to the language overview in `README.md`. The host ABI is
-`REZ3EXT_ABI == 5`, and its public runtime layouts are fixed. A divergence between code, tests,
+`REZ3EXT_ABI == 6`, and its public runtime layouts are fixed. A divergence between code, tests,
 and this contract requires an audit, not a silent reinterpretation of either side.
 
 ## 1. Model objects and invariants
@@ -116,8 +116,8 @@ values are folded constants, not runtime definitions or captures.
 
 There is no transactional rollback. Writes completed before a fault remain visible. A fault prevents
 the faulting store or result publication when its guard precedes that effect, stops subsequent
-operations, cancels queued async work, and leaves repair or disposal of application state to the
-program or host. Prior diagnostics and output are not withdrawn.
+operations, cancels that context's queued async work, and leaves repair or disposal of application
+state to the program or host. Prior diagnostics and output are not withdrawn.
 
 ## 3. Operation contracts
 
@@ -168,9 +168,11 @@ change.
 ### `decay frame`
 
 Static rules reject an unknown frame, the root, an explicitly returning procedure frame, and a
-double decay. Runtime decay invalidates the frame subtree, advances affected generations, and clears
-arena access. Existing cell bytes in unrelated live frames are untouched. Later dereference of an
-affected mediator fails; `probe` reports `DEAD`.
+double decay. Runtime decay invalidates the frame subtree, writes the current generation tombstone,
+and clears arena access without incrementing or wrapping the generation counter. Decay cannot fail
+and implicit frame cleanup adds no fault on success or while preserving an earlier fault. Existing
+cell bytes in unrelated live frames are untouched. Later dereference of an affected mediator fails;
+`probe` reports `DEAD`.
 
 ### `probe mediator`
 
@@ -236,33 +238,109 @@ mismatches, non-runtime or non-dominating value actuals, invalid result binding 
 and every unlisted or `ro`-to-`rw` call chain. Each invocation starts with fresh runtime values and,
 when needed, a reset procedure frame. Actuals are resolved in positional order before any callee
 instruction; no value argument aliases a caller value, and mediator forwarding preserves capability.
-Direct C lowering passes mediator snapshots as ordered by-value `RezCellMed` parameters, with an
-optional result pointer last. Passing a snapshot performs no call-entry dereference and exposes no
-new host ABI. `--emit-lib` rejects the whole program if any procedure has a mediator formal,
-whether that formal or procedure is used or called. It reports
-`VIOLATION line 0 [STRUCT]: --emit-lib does not support mediator formals` before output generation;
-absent C/header outputs remain absent and existing outputs remain byte-identical. No public `rza_`
-wrapper is generated for mediator formals. `--emit-c` retains the direct internal ABI.
+Direct internal C lowering takes `RzaContext *` first and passes mediator snapshots as ordered
+by-value `RezCellMed` parameters, with an optional result pointer last. Passing a snapshot performs
+no call-entry dereference. Public library exports instead take `RzaContext *`, ordered `int64_t`
+values and by-value `RzaMediator` descriptors, and an optional `int64_t *` result pointer last.
+`--emit-lib` supports mediator formals. Its wrappers validate descriptor context, epoch, immutable
+origin, layout, capability, and reserved metadata in source order before frame reset or a procedure
+call. Contract failure is `RZA_FAULT_MEDIATOR_CONTRACT` with line zero and no result publication,
+queue mutation, arena allocation, cell write, or procedure-body effect.
 
-The independent host-only `mediator-fuzz` model tests these rules without becoming a runtime
-contract. It owns cell bytes, value environments, view regions, lifetime and generation state,
-outcomes, and an async FIFO. Source `print` operations expose expected completed writes; neither
-production semantic helpers nor post-exit process memory are oracles. Its corpus of 64 valid and
-64 invalid programs and its seed-preserving shrinking do not change ABI 5, `RezCellMed`, or target
-evidence.
+The independent host-only `mediator-fuzz` model tests the source-level rules without becoming a
+runtime contract. It owns cell bytes, value environments, view regions, lifetime and generation
+state, outcomes, and an async FIFO. Source `print` operations expose expected completed writes;
+neither production semantic helpers nor post-exit process memory are oracles. Its corpus contains
+64 valid and 64 invalid programs with seed-preserving shrinking.
 
-A successful value return reads the result snapshot, drains the existing program-wide async FIFO,
-checks the drain result, closes the procedure frame and subtree, and only then publishes the
-snapshot to a requested caller or host destination. The queue is not per invocation, so draining
-may execute caller-enqueued work. A void return has the same drain and cleanup order without a
-snapshot or publication. Discarding a result does not bypass drain or cleanup.
+A successful value return snapshots the result, closes the procedure frame and subtree, and then
+publishes the snapshot to a requested caller or host destination. Calls and returns never drain the
+context's async FIFO. A void return has the same cleanup order without a snapshot or publication.
+Discarding a result does not bypass cleanup.
 
-A callee fault preserves the first fault, publishes no result, invokes program-wide async
-cancellation, closes the frame and subtree, and propagates to the caller. It does not roll back
+A callee fault preserves the first fault, publishes no result, cancels only that context's queued
+async work, closes the frame and subtree, and propagates to the caller. It does not roll back
 completed writes or other visible effects. Exported procedures may be called again after either
-outcome. Top-level return drains pending async work and cannot return a value.
+outcome while the context remains `BOOTED`. Library boot and top-level return do not drain pending
+async work and top-level return cannot return a value. Standalone finalization drains only after a
+successful top-level return.
 
-## 4. Backend obligations
+## 4. Backend and host obligations
+
+### Generated library artifacts
+
+`--emit-lib` requires `-o` and emits a C23 translation unit plus a public header. The header carries
+the source hash, a path-independent guard, complete generated types and `RzaContext` storage, and
+all public declarations. Generated C includes that header by basename; C hosts include the header
+and compile separately from generated C. No host includes generated C. Both artifacts are staged
+as sibling temporary files with backups and best-effort rollback; validation or generation errors
+leave both outputs untouched. Cross-file, crash, and concurrent-reader atomicity are not claimed.
+Repeated emission from fixed source and emitter bytes is deterministic and output-path independent.
+
+### Context storage and lifecycle
+
+The caller owns fixed `RzaContext` storage and initializes it once. An initialized context cannot be
+copied, moved, or accessed concurrently. Every mutable frame, arena, cell, mediator, view, async,
+queue, diagnostic, and runtime field is context-owned. There is no default context, mutable
+file-scope generated program state, or host API that selects an implicit context.
+
+Lifecycle constants are `RZA_CONTEXT_READY == 0`, `RZA_CONTEXT_BOOTED == 1`,
+`RZA_CONTEXT_BOOT_FAILED == 2`, and `RZA_CONTEXT_EXHAUSTED == 3`. Activity constants are
+`RZA_CONTEXT_IDLE == 0`, `RZA_CONTEXT_EXECUTING == 1`, `RZA_CONTEXT_DRAINING == 2`, and
+`RZA_CONTEXT_RESETTING == 3`. Initialization produces `READY`; successful boot produces `BOOTED`,
+ordinary boot failure produces `BOOT_FAILED`, and terminal epoch exhaustion produces `EXHAUSTED`.
+Execution, drain, and reset reentry returns `RZA_FAULT_ENTRY_STATE` without recursive diagnostics.
+
+Boot accepts only `READY`; boot failure requires reset. Exports and host await require idle
+`BOOTED`; an ordinary export fault leaves `BOOTED` and permits another export. Explicit drains are
+limited to RZA `await`, host `rza_await(ctx)`, and standalone finalization after successful
+top-level return. Boot, exports, call, return, and library finalization do not drain. Await returns
+successful completed count and preserves the first fault, cancelling remaining work in that context
+only.
+
+Reset accepts an idle initialized nonterminal context, cancels its queue, clears program state,
+advances the epoch, and restores `READY`. It preserves the diagnostic handler and opaque handler
+context, CRC feature cache, frame generation counter, and per-OUT generations. Existing descriptors
+retain their old epoch and are stale. Active reset returns `ENTRY_STATE` before mutation. At
+`UINT64_MAX` epoch, reset clears the program into terminal `EXHAUSTED` and reports
+`RZA_FAULT_CONTEXT_EXHAUSTED` once. Subsequent boot, export, reset, and await calls return that
+fault without additional diagnostics; await returns zero completed. Accessors then return `NULL`
+or zero descriptors.
+
+Generation counters never wrap. A live frame cannot receive zero or `UINT32_MAX` generation, and
+failed frame entry leaves the target unchanged. Async OUT exhaustion faults before queue insertion
+or body effects. Decay is non-failing and uses the current generation as a tombstone without
+incrementing it; implicit success or fault cleanup therefore adds no replacement fault.
+
+### Public mediator descriptors
+
+`RezCellMed` remains 56 bytes. `RzaMediator` is 88 bytes with alignment 8 and these exact offsets:
+`context` 0, `snapshot` 8, `epoch` 64, `export_id` 72, `layout_id` 76, `capability` 80, and
+`reserved` 84. Export IDs are one-based in source mediator order. Layout ID zero is raw; a typed
+layout uses its one-based layout index. Numeric capabilities are `RZA_MEDIATOR_RO == 1` and
+`RZA_MEDIATOR_RW == 2`; reserved must be zero. `rza_med_ro` only narrows exact RW to RO, performs no
+validation, and preserves all other bytes.
+
+Frame, mediator, and dereference accessors require idle `READY`, `BOOTED`, or `BOOT_FAILED`.
+Mediator accessors return the current snapshot and never lazily issue it. Dereference first checks
+descriptor context, epoch, immutable origin, layout, capability, and reserved metadata, then raw
+metadata, context-owned frame/allocation pointers, and current liveness. It returns `NULL` on any
+failure without manufacturing liveness. Arena allocation requires idle `BOOTED` and a cavity owned
+by that context.
+
+Public procedure signatures place `RzaContext *` first, preserve ordered value and by-value
+`RzaMediator` parameters, and place an optional `int64_t *` result last. Null deliberately discards
+a result; a nonnull destination must be valid writable storage and remains unchanged on non-OK.
+Descriptor contract checks run in source order after lifecycle admission and before frame reset or
+body effects. Failure returns `RZA_FAULT_MEDIATOR_CONTRACT` at line zero and leaves queue, arena,
+cells, pending flags, and result storage unchanged.
+
+Descriptor validation is not a memory-safety boundary for arbitrary C. Raw snapshot addresses,
+actual object extents, host pointers, and host-managed object lifetimes remain trusted host input.
+No raw-mediator host entry points, mutable generated globals, or compatibility wrappers are part of
+the public contract.
+
+### Backend obligations
 
 Every backend, including the C23 reference emitter, must:
 
@@ -274,10 +352,9 @@ Every backend, including the C23 reference emitter, must:
 - use fixed storage after initialization and add no hidden heap allocation;
 - preserve value definitions, scopes, parallel edge copies, and async capture snapshots;
 - read value arguments positionally into independent snapshots and enforce the 64-parameter limit;
-- snapshot a result before the program-wide drain, close the frame, and publish only after success;
-- publish no result on fault and use the same program-wide cancellation without per-invocation
-  queues;
-- use public ABI 5 and its public runtime layouts.
+- snapshot a result, close the frame without an implicit drain, and publish only after success;
+- publish no result on fault and keep cancellation and queues local to each context;
+- use public ABI 6 and its public runtime layouts.
 
 C initialization, C pointer arithmetic, optimizer behavior, and generated helper structure are not
 additional language semantics. For a fixed source and emitter, generated C and public headers are
@@ -350,9 +427,10 @@ Each entry names its required result class and directed or independent evidence.
 19. **Value arguments are positional snapshots — accepted exact result.**
     Directed nested/repeated/discarded calls in `procedure_calls.c3`; the independent procedure
     model derives results without production helpers.
-20. **Result publication follows snapshot, program-wide drain, cleanup, then publication.**
-    `value_async.rza`, `value_async_fault.rza`, `lib_value` host canaries, and artifact-order
-    checks; faults and drain failures leave result storage unchanged.
+20. **Result publication follows snapshot, cleanup, then publication without an implicit drain.**
+    `value_async.rza`, `value_async_fault.rza`, `lib_value` and `lib_explicit_drain` host canaries,
+    and artifact-order checks; faults leave result storage unchanged and explicit drains preserve
+    the already published value.
 21. **Call and return contract failures are static `VIOLATION`s.**
     Directed wrong-arity, unknown/comptime actual, wrong return, missing-result, and dominance
     cases; the independent invalid model predicts their static classes.

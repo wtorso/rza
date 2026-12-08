@@ -16,9 +16,10 @@ runs the eight execution, ownership, and numeric oracles. The `execution`, `inte
 `floats` groups select two, four, and two of those oracles respectively. Individual
 `numeric8`/`numeric16`/`numeric32`/`numeric64` and `float32`/`float64` groups select one.
 The default `all` runs everything and is required for target evidence. `RZA_EXPECTED_PASS`
-optionally enforces the expected count. Core-group CI totals are 346 on Windows Zig and 347 on
-POSIX and Windows MSVC; full native `all` totals are 354 on Windows Zig and 355 on POSIX and
-Windows MSVC.
+optionally enforces the expected count. Core-group CI totals are 350 on Windows Zig and 351 on
+POSIX and Windows MSVC; full native `all` totals are 358 on Windows Zig and 359 on POSIX and
+Windows MSVC. The `all` group includes all eight oracle rows. Target suites require `PASS=228`
+through `RZA_TARGET_EXPECTED_PASS`.
 
 ## Directory guide
 
@@ -72,7 +73,15 @@ operation sequences with closed `0xffff`, `0xff`, and `0xfff` scenario/operation
 answers cover lifecycle transitions, fault retry, exhausted awaits, reset persistence, stale and
 cross-context descriptors, callsite-local aliases, RO/RW narrowing, explicit FIFO drains, and A/B
 isolation. Flipped-observation self-tests check mismatch detection; shrinking preserves the seed
-and mismatch class. The command exercises the model directly without a generated-library adapter.
+and mismatch class.
+
+The production adapter emits a generated C/header pair for every sequence, compiles generated C and
+its host as separate translation units, and compares public-ABI observations before process exit.
+Generation-counter injection and captured-state observation hooks exist only in generated test
+variants, never in production APIs.
+The differential covers sequential generated drains. Enqueue-during-drain FIFO is covered only by
+C callbacks through the real runtime queue helper in `tests/host/runtime_safety.c`; the current RZA
+grammar rejects nested RZA enqueue, so no end-to-end nested-RZA coverage is claimed.
 
 The separate `procedure-fuzz` command contributes exactly one host-only PASS row, distinct from the
 directed `procedure-calls` command. Its test-only model executes a small three-procedure value world

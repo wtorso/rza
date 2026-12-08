@@ -204,23 +204,20 @@ has a program-unique `ValueId` and is `CONSTANT` or `RUNTIME`; blocks contain or
 instructions, and explicit successor edges. Label parameters are the block-input mechanism, with
 no hidden source-level phi insertion.
 
-The C23 backend emits ordered value formals as `int64_t` C parameters and mediator formals as
-by-value `RezCellMed` parameters. An optional `int64_t *` result pointer follows every formal.
-Direct calls pass mediator snapshots without taking their addresses and do not dereference them at
-entry; each memory operation or probe retains its checked dereference. This direct internal ABI
-does not change public host ABI 5. `--emit-lib` rejects every program containing any mediator
-formal, even unused or uncalled, before creating or replacing output. The exact diagnostic is
-`VIOLATION line 0 [STRUCT]: --emit-lib does not support mediator formals`. No `rza_` host wrapper
-is emitted for a mediator formal. `--emit-c` remains supported. The backend emits a zero-initialized
-`int64_t` local for each other live runtime `ValueId` and folded constants as immediates.
-Block arguments lower to parallel copies with bounded temporaries when needed.
-Generated async state captures only live outer runtime values in a compile-time-sized `values[N]`
-array. The C toolchain performs physical register allocation and spilling.
+Internal C calls take `RzaContext *` first, followed by ordered `int64_t` values and by-value
+`RezCellMed` snapshots, with an optional `int64_t *` result pointer last. Direct calls do not
+dereference mediator snapshots at entry; each memory operation or probe retains its checked
+dereference. Public library exports instead take ordered `int64_t` and by-value `RzaMediator`
+parameters after the context pointer. `--emit-lib` supports mediator formals and validates their
+public descriptor contracts before entering the procedure body. The backend emits a zero-initialized
+`int64_t` local for each other live runtime `ValueId` and folds constants to immediates. Block
+arguments lower to parallel copies with bounded temporaries when needed. Generated async state
+captures only live outer runtime values in a compile-time-sized `values[N]` array.
 
-Generated C uses `REZ3EXT_ABI` 5 and the public runtime layouts; async-state layouts are internal.
-It uses fixed storage, performs no post-initialization heap allocation, and implements bounds and
-lifetime checks, generation checks, checked arithmetic, async cancellation, diagnostics, and CRC
-behavior.
+Generated C uses `REZ3EXT_ABI` 6. The generated header describes the complete caller-owned context,
+including fixed frame, arena, cell, mediator, view, queue, and async storage. Generated code
+performs no heap allocation and implements bounds and lifetime checks, generation checks, checked
+arithmetic, context-local async cancellation, diagnostics, and CRC behavior.
 
 ### Procedures and access contracts
 
@@ -272,13 +269,12 @@ return. Immediates and comptime expressions require a named value here as well. 
 returns and instructions after the terminal return are rejected. Result arity follows this return
 form. A caller may bind the result to a fresh destination or deliberately discard it with an unbound
 call. Binding a void procedure's result is invalid; discarding a value result does not skip the
-callee's return, drain, or cleanup.
+callee's return or cleanup.
 
-On successful value return, RZA reads the result snapshot, drains the program-wide async
-FIFO, checks for a drain fault, closes the procedure frame and subtree, and only then publishes the
-result to a requested destination. The queue is not per invocation. A fault publishes no result,
-cancels program-wide queued work, closes the frame, and propagates without rolling back completed
-writes. These rules also apply to discarded results.
+On successful value return, RZA snapshots the result, closes the procedure frame and subtree, and
+then publishes the snapshot to a requested destination. Calls and returns never drain async work.
+A fault publishes no result, cancels only that context's queued work, closes the frame, and
+propagates without rolling back completed writes. These rules also apply to discarded results.
 
 The global contract suffix limits mediator access. `ro` permits reads, probes, views, and
 cascade inputs; `rw` also permits stores. Access through an unlisted mediator and new mediator
@@ -366,7 +362,7 @@ result rather than an integer division fault.
 conversions use mathematical signed or unsigned values and nearest-even rounding. Conversion to
 an integer truncates toward zero; NaN, infinity, and out-of-range results produce `FAULT` with
 `invalid conversion`, before storing a result or publishing async OUT. The fault uses the
-arithmetic-overflow result code in host ABI 5.
+arithmetic-overflow result code in host ABI 6.
 
 Eight equal-width `bitcast.DST.SRC` forms connect f32 with i32/u32 and f64 with i64/u64 in both
 directions. Other pairs, same-type `cvt`, integer-to-integer `cvt`, f16/bf16, floating remainder,
@@ -401,9 +397,9 @@ bound. An immediate length fixes the destination extent for static access checks
 offset or parent extent is dynamic. Dynamic lengths retain runtime bounds checks. Empty views,
 including one at the end of a cell, are valid; nested views cannot widen their parent.
 
-Views inherit owner, home, lifetime, and generation checks. Host-created mediators must
-contain valid aligned metadata and describe the actual object extent. The runtime checks
-arithmetic and metadata consistency but cannot validate arbitrary non-null C addresses.
+Views inherit owner, home, lifetime, and generation checks. Hosts use generated descriptors,
+optionally narrowed with `rza_med_ro`. The runtime checks descriptor origin, arithmetic, and
+metadata consistency but cannot validate arbitrary non-null C addresses or foreign object extents.
 Async OUT cells reuse their fixed eight bytes on each enqueue and advance a per-allocation
 generation, so stale mediators and views cannot observe a later publication as if it were
 the old one. Create views at top level, in procedures, or inside synchronous cascades.
@@ -545,7 +541,7 @@ CC="zig cc -target aarch64-linux-musl -static" \
 RZA_TARGET_ARCH=aarch64 \
 RZA_TARGET_LAUNCHER=qemu-aarch64-static \
 RZA_TARGET_LOG="$PWD/build/target-aarch64.exec.log" \
-RZA_TARGET_EXPECTED_PASS=224 \
+RZA_TARGET_EXPECTED_PASS=228 \
 bash run_tests.sh
 ```
 
@@ -554,12 +550,13 @@ Every target executable is checked centrally for ELF64, little-endian, and the r
 machine ID before QEMU execution. Missing settings or tools are an infrastructure failure,
 never a fallback to host execution.
 
-The validated target runs have `PASS=224` and 1552 logged executions on each target. The log
-includes mutation and shrink attempts, so 1552 is not a semantic test count. Coverage includes
-six numeric differential oracles, each with 64 valid and 64 fault programs, plus directed
-standalone, fault, contract, and async checks. C3/compiler internals, LSP, static diagnostics,
-deterministic artifacts, release/package checks, native Rust comparisons, and timing are
-host-only or separate native gates; they are not counted as ARM/RV64 execution evidence.
+The target semantic gate is `PASS=228` on each architecture. CI reports the execution-log line
+count for diagnostics; it includes mutation and shrink attempts and is not a semantic test count.
+Coverage includes six numeric differential oracles, each with 64 valid and 64 fault programs, plus
+directed standalone, separately compiled library, context, explicit-drain, mediator-contract,
+fault, async, and exhaustion checks. C3/compiler internals, LSP, static diagnostics, deterministic
+artifacts, release/package checks, native Rust comparisons, and timing are host-only or separate
+native gates; they are not counted as ARM/RV64 execution evidence.
 
 These results cover cross-build and QEMU user-mode validation only. They do not cover real
 hardware, big-endian targets, other libc implementations or ABIs, ARM32, RV32, or cross-target
@@ -578,38 +575,80 @@ ${CC:-cc} -std=c23 -O2 -pedantic -Wall -Wextra -Werror -I include/rza -I . \
 ```
 
 The command writes `build/shop.c` and `build/shop.h`. Generated C includes `shop.h` by basename;
-the host includes `build/shop.h`, never the generated C. The header contains the source hash,
-a path-independent include guard, complete generated context/types, and the current public
-declarations. Both files are generated before replacement and staged in sibling temporary files
-with backups and best-effort rollback. The pair is not cross-file, crash, or concurrent-reader
-atomic. Validation or generation errors touch neither output.
+the host includes `build/shop.h`, never the generated C. Compile the generated C and host as
+separate translation units against the same ABI 6 headers. The header contains the source hash,
+a path-independent include guard, complete generated context/types, and the public declarations.
+Both files are generated before replacement and staged in sibling temporary files with backups
+and best-effort rollback. The pair is not cross-file, crash, or concurrent-reader atomic.
+Validation or generation errors touch neither output.
 
-The host exits with status 0 after `rza_boot` runs the shop program. Its output matches
-`examples/shop.expected` and ends with `DEAD` because the final `probe` observes the decayed
-cart frame. The library exports `rza_boot`, procedure entry points, frame and mediator
-accessors, `rza_deref_cell`, `rza_arena_alloc`, and `rza_await`.
+### Context lifecycle and drains
 
-The host ABI version is 5. Rebuild all C translation units against the same headers and
-generated code. RZA checks do not make arbitrary host C safe: the host remains responsible
-for its own pointers, offsets, and object lifetimes.
+The caller owns each complete `RzaContext` and calls `rza_context_init(&ctx)` exactly once before
+use. An initialized context must remain at its address; do not copy or move it. All mutable program,
+runtime, diagnostic, and queue state belongs to that context. There is no generated default context,
+mutable file-scope program state, or host API that selects an implicit context. Independent contexts
+may be used independently, but one context is not reentrant or thread-safe.
 
-`rza_boot` is single-shot and returns an `RzaResult`. Repeated boots and reentry from a
-diagnostic callback return `RZA_FAULT_ENTRY_STATE`. Exported procedures also return
-`RzaResult`; their implicit frames are closed on success and fault, so they may be called
-again. Value-signature exports take source-derived `int64_t` arguments and, for a value result,
-an `int64_t *` result destination after those arguments. A null result pointer deliberately
-discards the value. A nonnull pointer must be valid writable storage; generated code publishes
-only after successful drain and cleanup and leaves it untouched on every non-OK result. All exports
-use ABI 5 and the public runtime layouts. `rza_await` returns
-`RzaAwaitResult` with the completed count and result. Any `FAULT`
-cancels queued tasks and clears their pending flags; completed writes remain, and cancelled
-OUT cells are not published.
+Initialization produces `READY`. `rza_boot(ctx)` accepts only `READY`: success produces `BOOTED`,
+and an ordinary boot fault produces `BOOT_FAILED`. A repeated boot is an `ENTRY_STATE` fault;
+reset is required after `BOOT_FAILED`. Exported procedures and `rza_await` require idle `BOOTED`.
+An ordinary export fault leaves the context `BOOTED`, so another export may be attempted. Reentry
+from a diagnostic callback returns `RZA_FAULT_ENTRY_STATE` without recursive diagnostics; a nested
+await also reports zero completed tasks.
 
-Standalone programs print the diagnostic and exit 1 on `FAULT`. A generated library instead
-returns the first fault code and source line without exiting or printing by default. Install
-`rza_set_diagnostic_handler` to receive diagnostics. There is no transactional rollback:
-writes completed before the fault remain visible and the host must repair or discard
-application state as appropriate.
+Drains occur only at an RZA `await`, an explicit host `rza_await(ctx)`, and standalone finalization
+after a successful top-level return. Boot, exported procedures, calls, returns, and library
+finalization never drain implicitly. A successful value return snapshots the value, closes the
+procedure frame, then publishes it without an intervening drain. A null result pointer discards
+the value; every non-OK result leaves a supplied result destination unchanged.
+
+`rza_context_reset(ctx)` accepts an idle initialized context in `READY`, `BOOTED`, or
+`BOOT_FAILED`. It cancels queued work, clears program state, advances the epoch, and returns to
+`READY`, while preserving the diagnostic handler, CRC feature cache, and generation counters.
+Previously obtained descriptors become stale. Active reset reentry returns `ENTRY_STATE` before
+changing state.
+
+If the epoch cannot advance, reset clears the program and enters terminal `EXHAUSTED`, returning
+`RZA_FAULT_CONTEXT_EXHAUSTED`. The terminal transition emits one diagnostic; later boot, export,
+reset, and await attempts return the same fault without more diagnostics, and await completes zero
+tasks. Frame and async-output generation counters do not wrap. Frame-entry exhaustion preserves
+its target frame. Decay is non-failing: it writes a tombstone and clears arena access without
+incrementing the generation counter or replacing an existing fault.
+
+### Mediators and the host trust boundary
+
+Generated `rza_med_*` accessors return an 88-byte, eight-byte-aligned `RzaMediator` by value. Its
+fields are `context` at offset 0, a 56-byte `RezCellMed snapshot` at offset 8, `epoch` at 64,
+`export_id` at 72, `layout_id` at 76, `capability` at 80, and `reserved` at 84. Export IDs are
+nonzero and source-ordered. Layout ID zero denotes a raw cell; a typed layout uses its one-based
+layout index. Capabilities are `RZA_MEDIATOR_RO == 1` and `RZA_MEDIATOR_RW == 2`; reserved is zero.
+`rza_med_ro` is a pure narrowing operation and does not validate or otherwise change a descriptor.
+The pure `rza_rez3ext_abi()` query returns 6.
+
+Accessors and `rza_deref_cell(ctx, mediator)` operate only in idle `READY`, `BOOTED`, or
+`BOOT_FAILED`; exhausted or active contexts return zero descriptors or `NULL`. Accessors snapshot
+current state but never issue a mediator lazily. Dereference validates context, epoch, immutable
+origin, layout, capability, reserved metadata, context-owned frame/allocation pointers, raw
+metadata, and current liveness before returning a cell pointer. Mediator-formal exports validate
+source-ordered descriptor contracts before frame or body side effects; a violation returns
+`RZA_FAULT_MEDIATOR_CONTRACT` with line zero. `rza_arena_alloc` additionally requires `BOOTED` and
+a frame owned by that context.
+
+Descriptor checks do not make arbitrary host C safe. Raw snapshot pointers, addresses, actual
+object extents, result destinations, and host-managed lifetimes remain trusted host input. RZA
+cannot validate every nonnull C address or foreign object. Use generated accessors rather than
+manufacturing descriptors or accessing internal snapshots directly.
+
+Standalone programs print diagnostics and exit 1 on `FAULT`. A library returns the first fault
+without exiting or printing by default; `rza_set_diagnostic_handler(ctx, handler, user)` installs
+a context-local handler that survives reset. Execution faults cancel only that context's remaining
+queue and pending flags. Completed writes remain, cancelled OUT cells are not published, and there
+is no transactional rollback.
+
+The shop host boots its context and explicitly awaits once. Its output matches
+`examples/shop.expected` and ends with `DEAD` because the final `probe` observes the decayed cart
+frame.
 
 ## Examples and editors
 
@@ -668,8 +707,9 @@ bash build_compiler.sh
 bash run_tests.sh
 ```
 
-Expected results are `PASS=353 FAIL=0` on POSIX and Windows MSVC, and `PASS=352 FAIL=0` on
-Windows Zig. Benchmark correctness checks require `rustc` and run on POSIX and Windows MSVC.
+Expected `all` results are `PASS=359 FAIL=0` on POSIX and Windows MSVC, and `PASS=358 FAIL=0`
+on Windows Zig. The corresponding `core` totals are 351 and 350; `all` includes eight oracle rows.
+Benchmark correctness checks require `rustc` and run on POSIX and Windows MSVC.
 Windows Zig does not run the benchmark correctness checks because Rust static-library linking
 conflicts with Zig compiler-rt weak symbols; do not mask it with `FORCE:MULTIPLE`.
 The full timing script `bench/run.sh` remains Linux-only; MSVC runs correctness and timer tests.
