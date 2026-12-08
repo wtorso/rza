@@ -707,10 +707,16 @@ fn int? check_async_runtime() {
 }
 
 fn int? check_concrete_async_artifacts() {
-    String core = emit_artifact("tests/fixtures/library/lib_async.rza",
-        temp_path("concrete-async.c"))!;
+    String core = dstring::temp(emit_artifact("tests/fixtures/library/lib_async.rza",
+        temp_path("concrete-async.c"))!).str_view();
     String library = emit_lib_artifact("tests/fixtures/library/lib_async.rza",
         temp_path("concrete-async-lib.c"))!;
+    bool distinct_modes = core.contains("int main(void) {") &&
+        !core.contains("RzaResult rza_boot(RzaContext *ctx) {") &&
+        library.contains("RzaResult rza_boot(RzaContext *ctx) {") &&
+        !library.contains("int main(void) {");
+    if (!expect(distinct_modes,
+            "standalone and library artifacts retain independent storage")) return 1;
     String[] generated = { core, library };
     foreach (artifact : generated) {
         String callback = artifact_function(artifact,
