@@ -21,6 +21,7 @@ typedef enum {
     RZA_FAULT_ASYNC_QUEUE = 10,
     RZA_FAULT_VIEW = 11,
     RZA_FAULT_ENTRY_STATE = 12,
+    RZA_FAULT_MEDIATOR_CONTRACT = 13,
     RZA_FAULT_CONTEXT_EXHAUSTED = 14
 } RzaFault;
 
@@ -151,6 +152,31 @@ typedef struct {
 static_assert(sizeof(((RezCellMed *)NULL)->gen) == 4);
 static_assert(sizeof(((RezCellMed *)NULL)->size) == 8);
 static_assert(sizeof(RezCellMed) == 56);
+
+#define RZA_MEDIATOR_RO 1u
+#define RZA_MEDIATOR_RW 2u
+
+typedef struct RzaContext RzaContext;
+
+typedef struct {
+    RzaContext *context;
+    RezCellMed snapshot;
+    uint64_t epoch;
+    uint32_t export_id;
+    uint32_t layout_id;
+    uint32_t capability;
+    uint32_t reserved;
+} RzaMediator;
+
+static_assert(sizeof(RzaMediator) == 88);
+static_assert(_Alignof(RzaMediator) == 8);
+static_assert(offsetof(RzaMediator, context) == 0);
+static_assert(offsetof(RzaMediator, snapshot) == 8);
+static_assert(offsetof(RzaMediator, epoch) == 64);
+static_assert(offsetof(RzaMediator, export_id) == 72);
+static_assert(offsetof(RzaMediator, layout_id) == 76);
+static_assert(offsetof(RzaMediator, capability) == 80);
+static_assert(offsetof(RzaMediator, reserved) == 84);
 
 [[maybe_unused]] static inline
 #if defined(__GNUC__) || defined(__clang__)

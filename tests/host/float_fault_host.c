@@ -38,8 +38,8 @@ int main(void) {
 #ifdef FLOAT_OUT_CELL
     CHECK(FLOAT_OUT_CELL != NULL);
 #ifdef FLOAT_OUT_MEDIATOR
-    RezCellMed out_mediator = FLOAT_OUT_MEDIATOR(&ctx);
-    CHECK(out_mediator.cell == NULL);
+    RzaMediator out_mediator = FLOAT_OUT_MEDIATOR(&ctx);
+    CHECK(out_mediator.snapshot.cell == NULL);
 #endif
     memcpy(&value, FLOAT_OUT_CELL, sizeof(value));
     CHECK(value == 0);

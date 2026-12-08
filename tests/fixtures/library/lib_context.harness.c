@@ -15,7 +15,7 @@ typedef struct {
 
 typedef struct {
     RzaContext *context;
-    RezCellMed saved;
+    RzaMediator saved;
     RzaDiagnostic diagnostic;
     uint32_t primary_count;
     uint32_t alternate_count;
@@ -42,10 +42,11 @@ int rza_test_context_queue_success(RzaContext *ctx);
 int rza_test_context_queue_fault(RzaContext *ctx);
 bool rza_test_context_queue_clear(RzaContext *ctx);
 
-static bool mediator_is_zero(RezCellMed mediator) {
-    return mediator.cell == NULL && mediator.owner == NULL && mediator.home == NULL &&
-        mediator.gen == 0 && mediator.home_gen == 0 && mediator.size == 0 &&
-        mediator.allocation == NULL && mediator.allocation_gen == 0;
+static bool mediator_is_zero(RzaMediator mediator) {
+    RezCellMed snapshot = mediator.snapshot;
+    return snapshot.cell == NULL && snapshot.owner == NULL && snapshot.home == NULL &&
+        snapshot.gen == 0 && snapshot.home_gen == 0 && snapshot.size == 0 &&
+        snapshot.allocation == NULL && snapshot.allocation_gen == 0;
 }
 
 static bool guards_ok(ContextBox *box) {
@@ -129,7 +130,9 @@ static int check_ready_and_boot(ContextBox *box, Observer *observer) {
     RzaAwaitResult awaited = rza_await(ctx);
     CHECK(awaited.result.code == RZA_FAULT_ENTRY_STATE && awaited.completed == 0);
     CHECK(rza_arena_alloc(ctx, (RezCavity *)(uintptr_t)1, 8) == NULL);
-    RezCellMed forged = { .cell = &awaited, .owner = (RezCavity *)(uintptr_t)1 };
+    RzaMediator forged = {
+        .snapshot = { .cell = &awaited, .owner = (RezCavity *)(uintptr_t)1 }
+    };
     CHECK(rza_deref_cell(ctx, forged) == NULL);
     CHECK(rza_context_reset(ctx).code == RZA_OK);
     CHECK(rza_test_context_epoch(ctx) == 2 && guards_ok(box));
@@ -206,7 +209,7 @@ static int check_reset_and_isolation(ContextBox *first, Observer *first_observer
     uint32_t generation = rza_test_context_generation(a);
     uint32_t out_generation = rza_test_context_out_generation(a);
     rza_test_context_set_crc(a, 1);
-    RezCellMed stale = rza_med_state_m(a);
+    RzaMediator stale = rza_med_state_m(a);
     CHECK(rza_context_reset(a).code == RZA_OK);
     CHECK(rza_test_context_epoch(a) == 3 && rza_test_context_epoch(b) == 1);
     CHECK(rza_test_context_generation(a) == generation);

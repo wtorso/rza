@@ -474,7 +474,7 @@ append_context_test_hook() {
         '        &ctx->ac_pending_1) ? 0 : 1;' \
         '}' \
         'int rza_test_context_queue_fault(RzaContext *ctx) {' \
-        '    ctx->ac_state_2.meds[0] = rza_med_state_m(ctx);' \
+        '    ctx->ac_state_2.meds[0] = rza_med_state_m(ctx).snapshot;' \
         '    return rez_async_enqueue(&ctx->g_async, ac_run_2, ctx,' \
         '        &ctx->ac_pending_2) ? 0 : 1;' \
         '}' \
@@ -487,9 +487,9 @@ append_context_test_hook() {
 append_async_fault_test_hook() {
     local generated=$1
     printf '%s\n' '' 'int rza_test_enqueue_three(RzaContext *ctx) {' \
-        '    ctx->ac_state_1.meds[0] = rza_med_x_m(ctx);' \
-        '    ctx->ac_state_3.meds[0] = rza_med_x_m(ctx);' \
-        '    ctx->ac_state_4.meds[0] = rza_med_x_m(ctx);' \
+        '    ctx->ac_state_1.meds[0] = rza_med_x_m(ctx).snapshot;' \
+        '    ctx->ac_state_3.meds[0] = rza_med_x_m(ctx).snapshot;' \
+        '    ctx->ac_state_4.meds[0] = rza_med_x_m(ctx).snapshot;' \
         '    ctx->c_P_bad_entryXbad_out = rez_cell_z(ctx->f_field, 8);' \
         '    ctx->c_P_later_entryXlater_out = rez_cell_z(ctx->f_field, 8);' \
         '    if (ctx->c_P_bad_entryXbad_out == NULL ||' \
@@ -559,7 +559,7 @@ append_explicit_drain_test_hook() {
         '}' '' \
         'int rza_test_explicit_fifo(RzaContext *ctx) {' \
         '    if (ctx->g_async.count != 3) return 1;' \
-        '    ctx->ac_state_12.meds[0] = rza_med_state_m(ctx);' \
+        '    ctx->ac_state_12.meds[0] = rza_med_state_m(ctx).snapshot;' \
         '    ctx->c_P_thirdXfifo_three_out = rez_cell_z(ctx->f_field, 8);' \
         '    if (ctx->c_P_thirdXfifo_three_out == NULL) return 2;' \
         '    ctx->ac_out_gen_12++;' \
@@ -567,6 +567,42 @@ append_explicit_drain_test_hook() {
         '    if (ctx->g_async.tasks[head].run != ac_run_9) return 3;' \
         '    ctx->g_async.tasks[head].run = rza_test_explicit_fifo_parent;' \
         '    return 0;' \
+        '}' >>"$generated"
+}
+
+append_mediator_test_hook() {
+    local generated=$1
+    printf '%s\n' '' \
+        'RezAsyncQueue rza_test_mediator_queue(RzaContext *ctx) {' \
+        '    return ctx->g_async;' \
+        '}' '' \
+        'bool rza_test_mediator_queue_equal(' \
+        '    RzaContext *ctx, const RezAsyncQueue *queue) {' \
+        '    if (ctx->g_async.head != queue->head ||' \
+        '            ctx->g_async.count != queue->count) return false;' \
+        '    for (uint32_t i = 0; i < REZ_ASYNC_MAX; i++) {' \
+        '        if (ctx->g_async.tasks[i].run != queue->tasks[i].run ||' \
+        '                ctx->g_async.tasks[i].context != queue->tasks[i].context) {' \
+        '            return false;' \
+        '        }' \
+        '    }' \
+        '    return true;' \
+        '}' '' \
+        'bool rza_test_mediator_pending(RzaContext *ctx) {' \
+        '    return ctx->ac_pending_1;' \
+        '}' '' \
+        'RezArena rza_test_mediator_field_arena(RzaContext *ctx) {' \
+        '    return ctx->f_field->arena;' \
+        '}' '' \
+        'uint32_t rza_test_mediator_state(RzaContext *ctx) { return ctx->g_state; }' \
+        'uint32_t rza_test_mediator_activity(RzaContext *ctx) {' \
+        '    return ctx->g_activity;' \
+        '}' '' \
+        'void rza_test_mediator_set_generation(RzaContext *ctx, uint32_t value) {' \
+        '    ctx->g_runtime.next_generation = value;' \
+        '}' '' \
+        'void rza_test_mediator_set_epoch(RzaContext *ctx, uint64_t value) {' \
+        '    ctx->g_epoch = value;' \
         '}' >>"$generated"
 }
 
@@ -880,6 +916,10 @@ run_lib() {
     if [ "$t" = lib_explicit_drain ] &&
             ! append_explicit_drain_test_hook "$BUILD/$t.lib.c"; then
         bad "$t" "cannot append explicit-drain test hooks"
+        return
+    fi
+    if [ "$t" = lib_mediator ] && ! append_mediator_test_hook "$BUILD/$t.lib.c"; then
+        bad "$t" "cannot append mediator test hooks"
         return
     fi
     if [ -f "$dir/$t.harness.c" ]; then
@@ -1538,6 +1578,7 @@ run_lib lib_raise
 run_lib lib_async
 run_lib lib_async_boot
 run_lib lib_explicit_drain
+run_lib lib_mediator
 run_lib lib_async_fault
 run_async_mutants
 run_corpus_compare_cases
@@ -1585,7 +1626,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=356
+EXPECTED_PASS=357
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1595,7 +1636,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=355; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=356; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

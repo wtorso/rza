@@ -20,7 +20,7 @@ static void on_diagnostic(RzaDiagnostic diagnostic, void *context) {
         diagnostic.operation == NULL ? "" : diagnostic.operation);
 }
 
-static int64_t read_word(RzaContext *ctx, RezCellMed mediator, uint64_t offset) {
+static int64_t read_word(RzaContext *ctx, RzaMediator mediator, uint64_t offset) {
     int64_t value = INT64_MIN;
     void *cell = rza_deref_cell(ctx, mediator);
     if (cell != NULL) memcpy(&value, (char *)cell + offset, sizeof(value));

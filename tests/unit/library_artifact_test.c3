@@ -74,9 +74,10 @@ fn void library_header_contains_complete_public_contract() @test {
     assert(header.contains("void rza_context_init(RzaContext *ctx);"));
     assert(header.contains("RzaResult rza_context_reset(RzaContext *ctx);"));
     assert(header.contains("RzaResult rza_boot(RzaContext *ctx);"));
-    assert(header.contains("RezCellMed rza_med_x_m(RzaContext *ctx);"));
+    assert(header.contains("RzaMediator rza_med_x_m(RzaContext *ctx);"));
+    assert(header.contains("RzaMediator rza_med_ro(RzaMediator mediator);"));
     assert(header.contains("RzaAwaitResult rza_await(RzaContext *ctx);"));
-    assert(header.contains("void *rza_deref_cell(RzaContext *ctx, RezCellMed mediator);"));
+    assert(header.contains("void *rza_deref_cell(RzaContext *ctx, RzaMediator mediator);"));
     assert(generated.contains("#include \"name.rza.h\""));
     assert(!generated.contains("#include \"rez3ext.h\""));
     assert(!generated.contains("typedef struct RzaContext {"));

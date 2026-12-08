@@ -341,6 +341,78 @@ fn void emit_fault_support(Output* out) {
     emit_host_support(out);
 }
 
+fn int mediator_export_count() {
+    int count = 0;
+    for (sz i = 0; i < meds.len(); i++) {
+        if (!med_has_symbolic_extent((int)i)) count++;
+    }
+    return count;
+}
+
+fn uint mediator_export_id(int mi) {
+    if (mi < 0 || mi >= (int)meds.len() || med_has_symbolic_extent(mi)) return 0;
+    uint id = 1;
+    for (int i = 0; i < mi; i++) {
+        if (!med_has_symbolic_extent(i)) id++;
+    }
+    return id;
+}
+
+fn uint mediator_layout_id(int mi) {
+    int layout = med_layout(mi);
+    return layout >= 0 ? (uint)layout + 1 : 0;
+}
+
+fn void emit_mediator_origin_support(Output* out) {
+    if (!g_lib_mode) return;
+    int count = mediator_export_count();
+    if (count == 0) return;
+    out.append_string("typedef struct {\n    uint32_t layout_id;\n");
+    out.append_string("    uint32_t capability;\n} Rez3asmMediatorOrigin;\n");
+    out.appendf("static const Rez3asmMediatorOrigin rez3asm_mediator_origins[%d] = {\n",
+        count);
+    for (sz i = 0; i < meds.len(); i++) {
+        if (med_has_symbolic_extent((int)i)) continue;
+        out.appendf("    { %du, RZA_MEDIATOR_RW },\n", mediator_layout_id((int)i));
+    }
+    out.append_string("};\n\n");
+}
+
+fn void emit_mediator_validation_support(Output* out) {
+    if (!g_lib_mode) return;
+    int count = mediator_export_count();
+    out.append_string("static bool rez3asm_mediator_contract_ok(RzaContext *ctx,\n");
+    out.append_string("    RzaMediator mediator, uint32_t required_layout,\n");
+    out.append_string("    bool read_only, bool requires_field_root) {\n");
+    if (count == 0) {
+        out.append_string("    (void)ctx; (void)mediator; (void)required_layout;\n");
+        out.append_string("    (void)read_only; (void)requires_field_root;\n");
+        out.append_string("    return false;\n}\n\n");
+        return;
+    }
+    out.append_string("    if (mediator.context != ctx) return false;\n");
+    out.append_string("    if (mediator.epoch != ctx->g_epoch) return false;\n");
+    out.appendf("    if (mediator.export_id == 0 || mediator.export_id > %du) return false;\n",
+        count);
+    out.append_string("    Rez3asmMediatorOrigin origin =\n");
+    out.append_string("        rez3asm_mediator_origins[mediator.export_id - 1];\n");
+    out.append_string("    if (mediator.layout_id != origin.layout_id) return false;\n");
+    out.append_string("    if (origin.capability != RZA_MEDIATOR_RO &&\n");
+    out.append_string("            origin.capability != RZA_MEDIATOR_RW) return false;\n");
+    out.append_string("    if (mediator.reserved != 0) return false;\n");
+    out.append_string("    if (mediator.layout_id != required_layout) return false;\n");
+    out.append_string("    if (mediator.capability != RZA_MEDIATOR_RO &&\n");
+    out.append_string("            mediator.capability != RZA_MEDIATOR_RW) return false;\n");
+    out.append_string("    if (mediator.capability != RZA_MEDIATOR_RO &&\n");
+    out.append_string("            mediator.capability != origin.capability) return false;\n");
+    out.append_string("    if (!read_only && mediator.capability != RZA_MEDIATOR_RW)\n");
+    out.append_string("        return false;\n");
+    out.append_string("    if (requires_field_root &&\n");
+    out.append_string("            (mediator.snapshot.owner != ctx->f_field ||\n");
+    out.append_string("            mediator.snapshot.home != ctx->f_field)) return false;\n");
+    out.append_string("    return true;\n}\n\n");
+}
+
 fn String async_snapshot_name(int mi) {
     return cat({ "ac_med_", meds[mi].cname });
 }
@@ -1471,7 +1543,7 @@ fn void emit_proc_signature(Output* out, Proc* p, String cname) {
             out.appendf("%sint64_t %s", separator ? ", " : "", value_cname(param.value));
         } else {
             assert(param.kind == ProcParamKind.MEDIATOR);
-            out.appendf("%sRezCellMed %s", separator ? ", " : "", meds[param.med].cname);
+            out.appendf("%sRzaMediator %s", separator ? ", " : "", meds[param.med].cname);
         }
         separator = true;
     }
@@ -1498,7 +1570,8 @@ fn void emit_internal_proc_signature(Output* out, Proc* p, String cname) {
     out.append_string(")");
 }
 
-fn void emit_proc_forward_arguments(Output* out, Proc* p, String result) {
+fn void emit_proc_forward_arguments(Output* out, Proc* p, String result,
+        bool snapshots = false) {
     out.append_string("ctx");
     bool separator = true;
     for (int i = 0; i < p.param_count; i++) {
@@ -1507,7 +1580,8 @@ fn void emit_proc_forward_arguments(Output* out, Proc* p, String result) {
             out.appendf("%s%s", separator ? ", " : "", value_cname(param.value));
         } else {
             assert(param.kind == ProcParamKind.MEDIATOR);
-            out.appendf("%s%s", separator ? ", " : "", meds[param.med].cname);
+            out.appendf("%s%s%s", separator ? ", " : "", meds[param.med].cname,
+                snapshots ? ".snapshot" : "");
         }
         separator = true;
     }
@@ -1759,9 +1833,23 @@ fn void emit_host_enter(Output* out) {
     out.append_string("        return rez3asm_entry_result(ctx);\n    }\n");
 }
 
+fn void emit_proc_mediator_validation(Output* out, Proc* p) {
+    for (int i = 0; i < p.param_count; i++) {
+        ProcParam param = proc_params[(sz)(p.first_param + i)];
+        if (param.kind != ProcParamKind.MEDIATOR) continue;
+        uint layout = param.layout >= 0 ? (uint)param.layout + 1 : 0;
+        out.appendf("    if (!rez3asm_mediator_contract_ok(ctx, %s, %du, %s, %s)) {\n",
+            meds[param.med].cname, layout, param.read_only ? "true" : "false",
+            param.requires_field_root ? "true" : "false");
+        out.append_string("        rez3asm_fault(ctx, RZA_FAULT_MEDIATOR_CONTRACT, 0,\n");
+        out.appendf("            \"mediator contract\", \"%s\");\n", param.name);
+        out.append_string("        return rez3asm_host_leave(ctx);\n    }\n");
+    }
+}
+
 fn void emit_proc_host_call(Output* out, Proc* p, String result) {
     out.appendf("    (void)%s(", p.cname);
-    emit_proc_forward_arguments(out, p, result);
+    emit_proc_forward_arguments(out, p, result, true);
     out.append_string(");\n");
 }
 
@@ -1770,6 +1858,7 @@ fn void emit_proc_wrapper(Output* out, Proc* p) {
     emit_proc_signature(out, p, cat({ "rza_", p.name }));
     out.append_string(" {\n");
     emit_host_enter(out);
+    emit_proc_mediator_validation(out, p);
     emit_proc_host_call(out, p, "rza_result");
     out.append_string("    return rez3asm_host_leave(ctx);\n}\n\n");
 }
@@ -1781,6 +1870,7 @@ fn void emit_proc_host(Output* out, int pi) {
     out.append_string(" {\n");
     if (p.returns_value) out.append_string("    int64_t rza_host_result;\n");
     emit_host_enter(out);
+    emit_proc_mediator_validation(out, p);
     emit_proc_frame_reset(out, p);
     String result = p.returns_value ? "&rza_host_result" : "rza_result";
     emit_proc_host_call(out, p, result);
@@ -1943,10 +2033,19 @@ fn void emit_mediator_accessors(Output* out) {
         if (med_has_symbolic_extent((int)i)) continue;
         assert(meds[i].cell >= 0 && meds[i].cell < (int)cells.len());
         assert(meds[i].name.len > 0 && meds[i].gen > 0);
-        out.appendf("RezCellMed rza_med_%s(RzaContext *ctx) {\n", meds[i].name);
-        out.append_string("    if (!rez3asm_accessor_ok(ctx)) return (RezCellMed){0};\n");
-        out.appendf("    return %s;\n}\n", med_expr((int)i));
+        out.appendf("RzaMediator rza_med_%s(RzaContext *ctx) {\n", meds[i].name);
+        out.append_string("    if (!rez3asm_accessor_ok(ctx)) return (RzaMediator){0};\n");
+        out.append_string("    return (RzaMediator){\n");
+        out.appendf("        .context = ctx, .snapshot = %s, .epoch = ctx->g_epoch,\n",
+            med_expr((int)i));
+        out.appendf("        .export_id = %du, .layout_id = %du,\n",
+            mediator_export_id((int)i), mediator_layout_id((int)i));
+        out.append_string("        .capability = RZA_MEDIATOR_RW\n    };\n}\n");
     }
+    out.append_string("RzaMediator rza_med_ro(RzaMediator mediator) {\n");
+    out.append_string("    if (mediator.capability == RZA_MEDIATOR_RW) {\n");
+    out.append_string("        mediator.capability = RZA_MEDIATOR_RO;\n    }\n");
+    out.append_string("    return mediator;\n}\n");
 }
 
 fn void emit_await_and_arena(Output* out) {
@@ -1981,20 +2080,18 @@ fn void emit_host_api(Output* out) {
     out.append_string("    if (ctx == NULL || ctx->g_self != ctx) return;\n");
     out.append_string("    ctx->g_diag = handler;\n    ctx->g_diag_context = context;\n}\n");
     emit_await_and_arena(out);
-    out.append_string("void *rza_deref_cell(RzaContext *ctx, RezCellMed mediator) {\n");
+    out.append_string("void *rza_deref_cell(RzaContext *ctx, RzaMediator mediator) {\n");
     out.append_string("    if (!rez3asm_accessor_ok(ctx)) return NULL;\n");
-    out.append_string("    if (!rez_cell_med_metadata_ok(mediator) ||\n");
-    out.append_string("            !rez3asm_frame_owned(ctx, mediator.owner) ||\n");
-    out.append_string("            !rez3asm_frame_owned(ctx, mediator.home) ||\n");
-    out.append_string("            !rez3asm_allocation_owned(ctx, mediator.allocation)) {\n");
+    out.append_string("    if (!rez3asm_mediator_contract_ok(\n");
+    out.append_string("            ctx, mediator, mediator.layout_id, true, false))\n");
+    out.append_string("        return NULL;\n");
+    out.append_string("    if (!rez_cell_med_metadata_ok(mediator.snapshot) ||\n");
+    out.append_string("            !rez3asm_frame_owned(ctx, mediator.snapshot.owner) ||\n");
+    out.append_string("            !rez3asm_frame_owned(ctx, mediator.snapshot.home) ||\n");
+    out.append_string("            !rez3asm_allocation_owned(\n");
+    out.append_string("                ctx, mediator.snapshot.allocation)) {\n");
     out.append_string("        return NULL;\n    }\n");
-    out.append_string("    return rez_deref_cell(mediator);\n}\n");
-}
-
-fn bool reject_mediator_formal_emission() {
-    if (!g_lib_mode || !program_has_mediator_formals()) return false;
-    viol(0, "STRUCT", "--emit-lib does not support mediator formals");
-    return true;
+    out.append_string("    return rez_deref_cell(mediator.snapshot);\n}\n");
 }
 
 fn void emit_generated_include(Output* out, String library_header) {
@@ -2008,7 +2105,6 @@ fn void emit_generated_include(Output* out, String library_header) {
 fn String emit(String library_header = "") {
     assert(violations == 0);
     assert(frames.len() > 0 && frames[0].is_field);
-    if (reject_mediator_formal_emission()) return "";
     assert(!g_lib_mode || library_header.len > 0);
     Output out;
     out.init(8192, OUTPUT_BYTES_MAX);
@@ -2037,6 +2133,8 @@ fn String emit(String library_header = "") {
     out.append_string("#pragma warning(disable: 4702)\n#endif\n\n");
     if (!g_lib_mode) emit_context_definition(&out);
     emit_fault_support(&out);
+    emit_mediator_origin_support(&out);
+    emit_mediator_validation_support(&out);
     emit_context_lifecycle(&out);
     emit_async_callbacks(&out);
     emit_async_cancel_support(&out);

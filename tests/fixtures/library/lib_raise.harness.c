@@ -3,7 +3,7 @@
 
 int main(void) {
     static RzaContext ctx;
-    RezCellMed m;
+    RzaMediator m;
     (void)&rez_decay; (void)&rez_arena_alloc_z; (void)&rez_cell_z;
     (void)&rez_issue_cell; (void)&rez_deref_cell; (void)&rez_cell_bounds;
     (void)&rez_frame_reset; (void)&rez_cav_enter; (void)&rez_i64_add;
@@ -17,8 +17,8 @@ int main(void) {
     if (rza_boot(&ctx).code != RZA_OK) return 12;
     if (rza_setup(&ctx).code != RZA_OK) return 13;
     m = rza_med_x_m(&ctx);
-    if (m.owner != rza_frame_main(&ctx)) return 10;
-    if (m.home != rza_frame_tmp(&ctx)) return 11;
+    if (m.snapshot.owner != rza_frame_main(&ctx)) return 10;
+    if (m.snapshot.home != rza_frame_tmp(&ctx)) return 11;
     printf("owner ok\n");
     return 0;
 }

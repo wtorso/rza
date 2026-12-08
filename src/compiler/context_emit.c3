@@ -112,15 +112,16 @@ fn void emit_library_public_declarations(Output* out) {
     }
     for (sz i = 0; i < meds.len(); i++) {
         if (med_has_symbolic_extent((int)i)) continue;
-        out.appendf("RezCellMed rza_med_%s(RzaContext *ctx);\n", meds[i].name);
+        out.appendf("RzaMediator rza_med_%s(RzaContext *ctx);\n", meds[i].name);
     }
+    out.append_string("RzaMediator rza_med_ro(RzaMediator mediator);\n");
     out.append_string("uint32_t rza_rez3ext_abi(void);\n");
     out.append_string("void rza_set_diagnostic_handler(RzaContext *ctx,\n");
     out.append_string("    RzaDiagnosticHandler handler, void *context);\n");
     out.append_string("RzaAwaitResult rza_await(RzaContext *ctx);\n");
     out.append_string("void *rza_arena_alloc(RzaContext *ctx, RezCavity *cavity,\n");
     out.append_string("    uint64_t size);\n");
-    out.append_string("void *rza_deref_cell(RzaContext *ctx, RezCellMed mediator);\n");
+    out.append_string("void *rza_deref_cell(RzaContext *ctx, RzaMediator mediator);\n");
 }
 
 fn void emit_context_clear_program(Output* out) {

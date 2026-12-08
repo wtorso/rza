@@ -42,7 +42,7 @@ int main(void) {
         (unsigned long long)awaited.completed, (unsigned long long)read_x(&ctx));
 
     RezCellMed good_tail = {0};
-    CHECK(rez_view_cell(rza_med_good_out_m(&ctx), 0, 4, 1, &good_tail));
+    CHECK(rez_view_cell(rza_med_good_out_m(&ctx).snapshot, 0, 4, 1, &good_tail));
     CHECK(rez_deref_cell(good_tail) != NULL);
     RzaResult cancelled = rza_enqueue_fault(&ctx);
     CHECK(cancelled.code == RZA_FAULT_ARITHMETIC_OVERFLOW && cancelled.line == 11);

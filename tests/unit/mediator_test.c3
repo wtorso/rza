@@ -294,10 +294,10 @@ fn void c_emission_opens_only_direct_mediator_formals() @test {
 	free_checker();
 	prepare_checker("proc p(med input_m:ro):\nret\nret\n");
 	g_lib_mode = true;
-	code = emit();
-	assert(code.len == 0 && violations == 1 && lsp_diags.len() == 1);
-	assert(lsp_diags[0].rule == "STRUCT");
-	assert(lsp_diags[0].msg == "--emit-lib does not support mediator formals");
+	code = emit("mediator.rza.h");
+	assert(code.len > 0 && violations == 0 && lsp_diags.len() == 0);
+	assert(code.contains("static bool p_p(RzaContext *ctx, RezCellMed m_Pp_0)"));
+	assert(code.contains("RzaResult rza_p(RzaContext *ctx, RzaMediator m_Pp_0)"));
 	free_checker();
 }
 

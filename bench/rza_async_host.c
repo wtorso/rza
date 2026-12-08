@@ -25,7 +25,7 @@
 
 static RzaContext context;
 
-static uint64_t read_cell(RezCellMed mediator) {
+static uint64_t read_cell(RzaMediator mediator) {
     uint64_t *cell = rza_deref_cell(&context, mediator);
     if (cell == NULL) exit(1);
     uint64_t value;

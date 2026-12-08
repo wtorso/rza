@@ -144,9 +144,10 @@ fn int? check_library_pair_determinism() {
         first_h.contains("RzaResult rza_add(RzaContext *ctx, int64_t v0,") &&
         first_h.contains("int64_t v1, int64_t *rza_result);") &&
         first_h.contains("RzaResult rza_boot(RzaContext *ctx);") &&
-        first_h.contains("RezCellMed rza_med_x_m(RzaContext *ctx);") &&
+        first_h.contains("RzaMediator rza_med_x_m(RzaContext *ctx);") &&
+        first_h.contains("RzaMediator rza_med_ro(RzaMediator mediator);") &&
         first_h.contains("RzaAwaitResult rza_await(RzaContext *ctx);") &&
-        first_h.contains("void *rza_deref_cell(RzaContext *ctx, RezCellMed mediator);") &&
+        first_h.contains("void *rza_deref_cell(RzaContext *ctx, RzaMediator mediator);") &&
         !first_h.contains("rza_boot(void)") && !first_h.contains("rza_add(int64_t");
     if (!expect(deterministic && hash && includes && context && declarations,
             "paired artifacts are deterministic, path-independent, and complete")) return 1;
@@ -177,7 +178,7 @@ fn int? check_library_pair_cli_contract() {
     return 0;
 }
 
-fn int? check_library_pair_generation_preservation() {
+fn int? check_library_pair_mediator_generation() {
     String source = temp_path("pair-generation.rza");
     write_file(source, "res raw, field, 8\nmed raw_m, raw, field\n"
         "proc generic(med input_m:ro):\n    ret\ncall generic(raw_m)\nret\n")!;
@@ -186,11 +187,15 @@ fn int? check_library_pair_generation_preservation() {
     write_file(c_path, "old C\n")!;
     write_file(h_path, "old header\n")!;
     ProcessResult result = run_simple({ compiler_path(), source, "--emit-lib", "-o", c_path })!;
-    char[] old_c = read_file(c_path, artifact_output_buf[..])!;
-    char[16] old_h_buffer;
-    char[] old_h = read_file(h_path, old_h_buffer[..])!;
-    if (!expect(result.status == 1 && (String)old_c == "old C\n" &&
-            (String)old_h == "old header\n", "generation errors preserve both outputs")) return 1;
+    String generated = dstring::temp(
+        (String)read_file(c_path, artifact_output_buf[..])!).str_view();
+    String header = read_library_header(c_path)!;
+    bool typed = header.contains(
+        "RzaResult rza_generic(RzaContext *ctx, RzaMediator m_Pgeneric_0);") &&
+        generated.contains("RzaResult rza_generic(RzaContext *ctx, RzaMediator m_Pgeneric_0)") &&
+        generated.contains("static bool p_generic(RzaContext *ctx, RezCellMed m_Pgeneric_0)");
+    if (!expect(result.status == 0 && typed && generated != "old C\n" && header != "old header\n",
+            "mediator-formal generation replaces both outputs with typed public ABI")) return 1;
     return 0;
 }
 
@@ -224,7 +229,7 @@ fn int? check_library_pair_separate_tu() {
 fn int? check_library_pair_artifacts() {
     if (check_library_pair_determinism()! != 0) return 1;
     if (check_library_pair_cli_contract()! != 0) return 1;
-    if (check_library_pair_generation_preservation()! != 0) return 1;
+    if (check_library_pair_mediator_generation()! != 0) return 1;
     return check_library_pair_separate_tu();
 }
 
@@ -645,7 +650,7 @@ fn int? check_frame_free_artifact() {
             text_count(hello, "rez_frame_reset(&ctx->g_runtime, &ctx->f_P_greet") == 1 &&
             text_count(hello, "rez_decay(&ctx->g_runtime, &ctx->f_P_greet);") == 2,
             "frame-free host cleans its frame on success and fault")) return 1;
-    if (!expect(hello.contains("    return rez_deref_cell(mediator);\n}") &&
+    if (!expect(hello.contains("    return rez_deref_cell(mediator.snapshot);\n}") &&
             !hello.contains("{ return rez_deref_cell_inline(mediator); }"),
             "public deref wrapper keeps the portable helper")) return 1;
     String ring = emit_lib_artifact("bench/ring.rza",

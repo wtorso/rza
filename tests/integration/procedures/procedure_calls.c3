@@ -794,45 +794,6 @@ fn int? check_sync_cascade_diagnostics() {
         "sync cascade aborted: dead link on entry direct dead_m");
 }
 
-fn bool library_diagnostic(ProcessResult result) {
-    return result.status == 1 && result.stdout_text.len == 0 &&
-        normalize_lines(result.stderr_text) ==
-            "VIOLATION line 0 [STRUCT]: --emit-lib does not support mediator formals";
-}
-
-fn int? check_library_rejection(String name, String source) {
-    String path = temp_path(string::tformat("%s-lib.rza", name));
-    String absent = temp_path(string::tformat("%s-lib-absent.c", name));
-    String absent_h = artifact_header_path(absent);
-    String sentinel = temp_path(string::tformat("%s-lib-sentinel.c", name));
-    String sentinel_h = artifact_header_path(sentinel);
-    write_file(path, source)!;
-    ProcessResult missing = run_simple({compiler_path(), path, "--emit-lib", "-o", absent})!;
-    bool valid = library_diagnostic(missing);
-    if (!expect(valid, "library rejection with nonexistent output")) print_result(missing);
-    valid = expect(!path::exists(path::tnew(absent)!) &&
-        !path::exists(path::tnew(absent_h)!),
-        "library rejection creates no output") && valid;
-    String contents = "sentinel: existing library artifact\n";
-    write_file(sentinel, contents)!;
-    write_file(sentinel_h, contents)!;
-    ProcessResult existing = run_simple({compiler_path(), path, "--emit-lib", "-o", sentinel})!;
-    bool diagnostic = library_diagnostic(existing);
-    if (!expect(diagnostic, "library rejection with sentinel output")) print_result(existing);
-    valid = diagnostic && valid;
-    char[128] c_buffer;
-    char[128] h_buffer;
-    bool preserved = path::exists(path::tnew(sentinel)!) &&
-        path::exists(path::tnew(sentinel_h)!);
-    if (preserved) {
-        char[] c_data = read_file(sentinel, c_buffer[..])!;
-        char[] h_data = read_file(sentinel_h, h_buffer[..])!;
-        preserved = (String)c_data == contents && (String)h_data == contents;
-    }
-    valid = expect(preserved, "library rejection preserves sentinel bytes") && valid;
-    return valid ? 0 : 1;
-}
-
 fn int? check_library_boundary() {
     String[] names = { "called", "unused", "uncalled" };
     String[] sources = {
@@ -844,11 +805,29 @@ fn int? check_library_boundary() {
             "call unused(raw_m)\nret\n",
         "proc uncalled(med input_m:ro):\n    ret\nret\n"
     };
-    int status = 0;
     for (sz i = 0; i < sources.len; i++) {
-        if (check_library_rejection(names[i], sources[i])! != 0) status = 1;
+        String name = names[i];
+        String path = temp_path(string::tformat("%s-lib.rza", name));
+        String output = temp_path(string::tformat("%s-lib.c", name));
+        write_file(path, sources[i])!;
+        String core = emit_lib_artifact(path, output)!;
+        String header = read_library_header(output)!;
+        String public = string::tformat(
+            "RzaResult rza_%s(RzaContext *ctx, RzaMediator m_P%s_0", name, name);
+        String internal = string::tformat(
+            "static bool p_%s(RzaContext *ctx, RezCellMed m_P%s_0", name, name);
+        String forwarded = string::tformat("p_%s(ctx, m_P%s_0.snapshot", name, name);
+        bool shapes = header.contains(public) && core.contains(public) &&
+            core.contains(internal) && core.contains(forwarded) &&
+            !header.contains("RezCellMed m_P") &&
+            header.contains("RzaMediator rza_med_ro(RzaMediator mediator);") &&
+            header.contains("void *rza_deref_cell(RzaContext *ctx, RzaMediator mediator);");
+        if (!expect(shapes, "typed public and raw internal mediator library ABI")) return 1;
+        bool result_last = name == "uncalled" ||
+            header.contains("int64_t *rza_result);");
+        if (!expect(result_last, "mediator export result pointer remains last")) return 1;
     }
-    return status;
+    return 0;
 }
 
 fn String abi_shape_header(String cname, String proc_name) {

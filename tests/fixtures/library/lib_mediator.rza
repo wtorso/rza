@@ -1,0 +1,71 @@
+layout Ring: head:i64, tail:i64
+layout Twin: head:i64, tail:i64
+res first, field, Ring[2]
+med first_m, first, field
+res second, field, Ring[2]
+med second_m, second, field
+res other, field, Twin[1]
+med other_m, other, field
+res bytes, field, 24
+med bytes_m, bytes, field
+res short, field, 4
+med short_m, short, field
+cav temporary, field
+res dead, temporary, 8
+med dead_m, dead, temporary
+proc seed(value):
+    store [first_m + 0].head, value
+    store [second_m + 0].head, value
+    store [other_m + 0].head, value
+    store [bytes_m + 0], value
+    ret
+proc produce(med input_m:ro):
+    acasc produce: input_m -> produced
+        load value, [input_m + 0]
+    endc
+    ret
+med produced_m, produced, field
+proc capture(med input_m:ro):
+    acasc capture: input_m -> captured
+        load value, [input_m + 0]
+    endc
+    mov result, 42
+    ret result
+proc forward(med input_m:ro):
+    call capture(input_m)
+    ret
+proc capture_view(med input_m:ro):
+    view capture_window_m, input_m, 0, 8
+    acasc view_capture: capture_window_m -> viewed
+        load value, [capture_window_m + 0]
+    endc
+    ret
+proc read_view(med input_m:ro):
+    view read_window_m, input_m, 0, 8
+    load result, [read_window_m + 0]
+    ret result
+proc unused(med input_m:ro):
+    mov result, 42
+    ret result
+proc read_raw(med input_m:ro):
+    load result, [input_m + 0]
+    ret result
+proc write_raw(med output_m:rw, value):
+    store [output_m + 0], value
+    ret
+proc read_ring(med input_m:ro:Ring):
+    load result, [input_m + 0].head
+    ret result
+proc write_ring(med output_m:rw:Ring, value):
+    store [output_m + 0].head, value
+    ret
+proc pair(med left_m:rw:Ring, value, med right_m:rw:Ring):
+    store [left_m + 0].head, value
+    load result, [right_m + 0].head
+    ret result
+proc ordered(med ordered_first_m:ro, med ordered_second_m:ro:Ring, value, med ordered_third_m:rw):
+    mov result, 42
+    ret result
+call produce(bytes_m)
+decay temporary
+ret
