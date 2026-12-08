@@ -79,15 +79,4 @@ proc fifo:
     endc
     med fifo_four_out_m, fifo_four_out, field
     ret
-proc third:
-    acasc fifo_three: state_m -> fifo_three_out
-        load three_current, [state_m + 48]
-        mov three_ten, 10
-        mov three_digit, 3
-        mul three_scaled, three_current, three_ten
-        add three_next, three_scaled, three_digit
-        store [state_m + 48], three_next
-    endc
-    med fifo_three_out_m, fifo_three_out, field
-    ret
 ret

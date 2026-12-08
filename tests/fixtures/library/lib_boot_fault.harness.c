@@ -12,7 +12,7 @@ int main(void) {
     CHECK(fault.code == RZA_FAULT_ARITHMETIC_OVERFLOW && fault.line == 4);
     printf("fault %u %u\n", fault.code, fault.line);
     RzaResult repeat = rza_boot(&ctx);
-    CHECK(repeat.code == RZA_FAULT_ARITHMETIC_OVERFLOW && repeat.line == 4);
+    CHECK(repeat.code == RZA_FAULT_ENTRY_STATE);
     void *cell = rza_deref_cell(&ctx, rza_med_state_m(&ctx));
     CHECK(cell != NULL);
     int64_t value = -1;

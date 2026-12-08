@@ -83,6 +83,62 @@ static RzaResult async_fault(void *context) {
     return (RzaResult){ .code = RZA_FAULT_DIVISION };
 }
 
+typedef struct {
+    RezAsyncQueue queue;
+    int trace[3];
+    int count;
+    uint32_t during_count;
+    bool third_pending;
+} AsyncFifoState;
+
+static void async_fifo_record(AsyncFifoState *state, int value) {
+    state->trace[state->count++] = value;
+}
+
+static RzaResult async_fifo_third(void *opaque) {
+    AsyncFifoState *state = opaque;
+    async_fifo_record(state, 3);
+    return (RzaResult){ .code = RZA_OK };
+}
+
+static RzaResult async_fifo_second(void *opaque) {
+    AsyncFifoState *state = opaque;
+    async_fifo_record(state, 2);
+    return (RzaResult){ .code = RZA_OK };
+}
+
+static RzaResult async_fifo_first(void *opaque) {
+    AsyncFifoState *state = opaque;
+    async_fifo_record(state, 1);
+    if (!rez_async_enqueue(&state->queue, async_fifo_third, state,
+            &state->third_pending)) {
+        return (RzaResult){ .code = RZA_FAULT_ASYNC_QUEUE };
+    }
+    state->during_count = state->queue.count;
+    return (RzaResult){ .code = RZA_OK };
+}
+
+static int check_async_enqueue_during_drain(void) {
+    AsyncFifoState state = {0};
+    bool first_pending = false;
+    bool second_pending = false;
+    CHECK(rez_async_enqueue(&state.queue, async_fifo_first, &state, &first_pending));
+    CHECK(rez_async_enqueue(&state.queue, async_fifo_second, &state, &second_pending));
+    CHECK(state.queue.count == 2 && state.queue.head == 0);
+    CHECK(state.queue.tasks[0].run == async_fifo_first);
+    CHECK(state.queue.tasks[1].run == async_fifo_second);
+    RzaAwaitResult drained = rez_async_drain(&state.queue);
+    CHECK(drained.result.code == RZA_OK && drained.completed == 3);
+    CHECK(state.count == 3 && state.trace[0] == 1 && state.trace[1] == 2 &&
+        state.trace[2] == 3);
+    CHECK(state.during_count == 2 && state.third_pending);
+    CHECK(state.queue.count == 0 && state.queue.head == 0);
+    for (uint32_t i = 0; i < REZ_ASYNC_MAX; i++) {
+        CHECK(state.queue.tasks[i].run == NULL && state.queue.tasks[i].context == NULL);
+    }
+    return 0;
+}
+
 static int check_async_queue(void) {
     RezAsyncQueue queue = {0};
     RzaAwaitResult drained;
@@ -377,6 +433,7 @@ int main(void) {
     rez_decay(&runtime, &proc);
     rez_decay(&runtime, &slot);
     CHECK(check_async_queue() == 0);
+    CHECK(check_async_enqueue_during_drain() == 0);
     CHECK(check_context_isolation() == 0);
     return check_generation_exhaustion();
 }

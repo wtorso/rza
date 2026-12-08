@@ -496,8 +496,7 @@ fn int? run_cleanup_exhaustion_driver(String library, String c_path) {
         "void cleanup_test_set_generation(RzaContext *ctx, uint32_t value);\n"
         "static uint32_t diagnostics;\n"
         "static void observe(RzaDiagnostic diagnostic, void *user) {\n"
-        "    (void)user;\n"
-        "    if (diagnostic.fault == RZA_FAULT_ARITHMETIC_OVERFLOW) diagnostics++;\n"
+        "    (void)user;\n    (void)diagnostic;\n    diagnostics++;\n"
         "}\n"
         "int main(void) {\n"
         "    static RzaContext ctx;\n    static RzaContext other;\n"
@@ -518,6 +517,9 @@ fn int? run_cleanup_exhaustion_driver(String library, String c_path) {
         "            diagnostics != 1) return 5;\n"
         "    if (cleanup_test_generation(&ctx) != UINT32_MAX ||\n"
         "            cleanup_test_generation(&other) != other_generation) return 6;\n"
+        "    diagnostics = 0;\n"
+        "    observe((RzaDiagnostic){ .fault = RZA_FAULT_FRAME }, NULL);\n"
+        "    if (diagnostics != 1) return 7;\n"
         "    return 0;\n}\n")!;
     String executable = temp_path("cleanup-exhaustion-driver.exe");
     ProcessResult compiled = compile_c_sources({ c_path, host_path }, executable)!;

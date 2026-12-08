@@ -19,6 +19,13 @@ const uint CONTEXT_MODEL_RO = 1;
 const uint CONTEXT_MODEL_RW = 2;
 const uint CONTEXT_MODEL_GENERATION_MAX = 0xffffffff;
 
+const uint CONTEXT_MODEL_DIAG_ARITHMETIC_OVERFLOW = 1;
+const uint CONTEXT_MODEL_DIAG_ASYNC_OUTPUT_EXHAUSTED = 2;
+const uint CONTEXT_MODEL_DIAG_MEDIATOR_CONTRACT = 3;
+const uint CONTEXT_MODEL_DIAG_FRAME_ALLOCATION = 4;
+const uint CONTEXT_MODEL_DIAG_CONTEXT_RESET = 5;
+const uint CONTEXT_MODEL_DIAG_CASCADE_ABORT = 6;
+
 enum ContextModelLifecycle : char {
     READY,
     BOOTED,
@@ -79,7 +86,6 @@ struct ContextModelTask {
     uint line;
     uint out;
     bool abort;
-    bool enqueue_during_drain;
     ContextModelReentry reentry;
 }
 
@@ -138,7 +144,6 @@ struct ContextModelOperation {
     uint out;
     long value;
     bool enqueue;
-    bool enqueue_during_drain;
     bool abort;
     bool forged;
     bool has_saved_descriptor;
@@ -209,9 +214,27 @@ fn bool context_model_metadata_ok(ContextModel* model, int context,
 
 fn void context_model_diagnostic(ContextModelContext* context, uint fault_code, uint line,
         ContextModelOperationKind operation) {
+    (void)operation;
+    uint token;
+    switch (fault_code) {
+        case CONTEXT_MODEL_ORDINARY_FAULT:
+            token = CONTEXT_MODEL_DIAG_ARITHMETIC_OVERFLOW;
+        case CONTEXT_MODEL_ASYNC_QUEUE:
+            token = CONTEXT_MODEL_DIAG_ASYNC_OUTPUT_EXHAUSTED;
+        case CONTEXT_MODEL_MEDIATOR_CONTRACT:
+            token = CONTEXT_MODEL_DIAG_MEDIATOR_CONTRACT;
+        case CONTEXT_MODEL_FRAME:
+            token = CONTEXT_MODEL_DIAG_FRAME_ALLOCATION;
+        case CONTEXT_MODEL_CONTEXT_EXHAUSTED:
+            token = CONTEXT_MODEL_DIAG_CONTEXT_RESET;
+        case CONTEXT_MODEL_ABORT:
+            token = CONTEXT_MODEL_DIAG_CASCADE_ABORT;
+        default:
+            unreachable();
+    }
     context.diagnostic.fault_code = fault_code;
     context.diagnostic.line = line;
-    context.diagnostic.operation = (uint)operation;
+    context.diagnostic.operation = token;
     context.diagnostic.count++;
 }
 
@@ -256,7 +279,6 @@ fn ContextModelTask context_model_task(ContextModelOperation op) {
         .line = op.line,
         .out = op.out,
         .abort = op.abort,
-        .enqueue_during_drain = op.enqueue_during_drain,
         .reentry = op.task_reentry,
     };
 }
@@ -332,8 +354,7 @@ fn ContextModelStep context_model_boot(ContextModel* model, ContextModelOperatio
         step.code = CONTEXT_MODEL_CONTEXT_EXHAUSTED;
         return step;
     }
-    if (context.lifecycle != ContextModelLifecycle.READY &&
-            context.lifecycle != ContextModelLifecycle.BOOT_FAILED) {
+    if (context.lifecycle != ContextModelLifecycle.READY) {
         step.code = CONTEXT_MODEL_ENTRY_STATE;
         return step;
     }
@@ -447,16 +468,6 @@ fn ContextModelStep context_model_await(ContextModel* model, ContextModelOperati
         }
         context_model_write(model, op.context, task.value);
         step.completed++;
-        if (task.enqueue_during_drain) {
-            ContextModelTask nested = task;
-            nested.value++;
-            nested.enqueue_during_drain = false;
-            nested.reentry = ContextModelReentry.NONE;
-            assert(context.out_generations[nested.out] < CONTEXT_MODEL_GENERATION_MAX);
-            context.out_generations[nested.out]++;
-            bool queued = context_model_enqueue(&context.queue, nested);
-            assert(queued);
-        }
     }
     if (context.queue.count == 0) context.queue.head = 0;
     context.activity = ContextModelActivity.IDLE;

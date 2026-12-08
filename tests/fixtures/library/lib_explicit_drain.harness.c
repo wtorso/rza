@@ -21,7 +21,6 @@ typedef struct {
 uint32_t rza_test_explicit_queue_count(RzaContext *ctx);
 uint32_t rza_test_explicit_activity(RzaContext *ctx);
 bool rza_test_explicit_queue_clear(RzaContext *ctx);
-int rza_test_explicit_fifo(RzaContext *ctx);
 
 static int64_t read_word(RzaContext *ctx, uint64_t offset) {
     int64_t value = INT64_MIN;
@@ -121,16 +120,6 @@ static int check_drain_reentry(RzaContext *a, RzaContext *b, Observer *observer)
     return 0;
 }
 
-static int check_enqueue_during_drain(RzaContext *a) {
-    CHECK(rza_fifo(a).code == RZA_OK && rza_test_explicit_queue_count(a) == 3);
-    CHECK(rza_test_explicit_fifo(a) == 0);
-    RzaAwaitResult awaited = rza_await(a);
-    CHECK(awaited.result.code == RZA_OK && awaited.completed == 4);
-    CHECK(read_word(a, 48) == 1243 && rza_test_explicit_queue_clear(a));
-    CHECK(rza_deref_cell(a, rza_med_fifo_three_out_m(a)) != NULL);
-    return 0;
-}
-
 static int check_reset_cancellation(RzaContext *a, RzaContext *b) {
     CHECK(rza_leaf(a, 99, NULL).code == RZA_OK);
     CHECK(rza_test_explicit_queue_count(a) == 1 && read_word(a, 16) == 7);
@@ -155,8 +144,6 @@ int main(void) {
     status = check_immediate_fault(&a, &b);
     if (status != 0) return status;
     status = check_drain_reentry(&a, &b, &observer);
-    if (status != 0) return status;
-    status = check_enqueue_during_drain(&a);
     if (status != 0) return status;
     return check_reset_cancellation(&a, &b);
 }

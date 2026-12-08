@@ -549,24 +549,7 @@ append_explicit_drain_test_hook() {
         '        !ctx->ac_pending_5 && !ctx->ac_pending_6 &&' \
         '        !ctx->ac_pending_7 && !ctx->ac_pending_8 &&' \
         '        !ctx->ac_pending_9 && !ctx->ac_pending_10 &&' \
-        '        !ctx->ac_pending_11 && !ctx->ac_pending_12;' \
-        '}' '' \
-        'static RzaResult rza_test_explicit_fifo_parent(void *opaque) {' \
-        '    RzaContext *ctx = (RzaContext *)opaque;' \
-        '    if (!rez_async_enqueue(&ctx->g_async, ac_run_12, ctx,' \
-        '            &ctx->ac_pending_12)) return (RzaResult){ RZA_ABORT, 0 };' \
-        '    return ac_run_9(ctx);' \
-        '}' '' \
-        'int rza_test_explicit_fifo(RzaContext *ctx) {' \
-        '    if (ctx->g_async.count != 3) return 1;' \
-        '    ctx->ac_state_12.meds[0] = rza_med_state_m(ctx).snapshot;' \
-        '    ctx->c_P_thirdXfifo_three_out = rez_cell_z(ctx->f_field, 8);' \
-        '    if (ctx->c_P_thirdXfifo_three_out == NULL) return 2;' \
-        '    ctx->ac_out_gen_12++;' \
-        '    uint32_t head = ctx->g_async.head;' \
-        '    if (ctx->g_async.tasks[head].run != ac_run_9) return 3;' \
-        '    ctx->g_async.tasks[head].run = rza_test_explicit_fifo_parent;' \
-        '    return 0;' \
+        '        !ctx->ac_pending_11;' \
         '}' >>"$generated"
 }
 

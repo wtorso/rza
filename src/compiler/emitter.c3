@@ -327,9 +327,7 @@ fn void emit_host_support(Output* out) {
     out.append_string("    if (ctx == NULL || ctx->g_self != ctx ||\n");
     out.append_string("            ctx->g_activity != RZA_CONTEXT_IDLE) return false;\n");
     out.append_string("    if (ctx->g_state == RZA_CONTEXT_EXHAUSTED ||\n");
-    out.append_string("            (ctx->g_state != required &&\n");
-    out.append_string("                !(required == RZA_CONTEXT_READY &&\n");
-    out.append_string("                ctx->g_state == RZA_CONTEXT_BOOT_FAILED))) return false;\n");
+    out.append_string("            ctx->g_state != required) return false;\n");
     out.append_string("    ctx->g_activity = activity;\n");
     out.append_string("    ctx->g_result = (RzaResult){0};\n");
     out.append_string("    return true;\n}\n\n");
