@@ -539,10 +539,19 @@ fn int context_fuzz_public_observation_selftest() {
     return 0;
 }
 
+fn int context_fuzz_msvc_shadow_selftest() {
+    ContextAdapter adapter = { .world = context_fuzz_valid_world(0) };
+    String host = context_adapter_host(&adapter, "context-production-0.h");
+    bool named = host.contains("RezCellMed current_med =") &&
+        host.contains("uint32_t current_generation =");
+    return expect(named, "generated host uses role-specific local names for MSVC C4456") ? 0 : 1;
+}
+
 fn int context_fuzz_main() {
     defer (void)cleanup_temp_dir();
     if (catch reset_temp_dir()) return 2;
     if (context_model_known_answers() != 0) return 1;
+    if (context_fuzz_msvc_shadow_selftest() != 0) return 1;
     if (context_fuzz_flipped_selftest() != 0) return 1;
     if (context_fuzz_shrink_selftest() != 0) return 1;
     if (context_fuzz_distinct_selftest() != 0) return 1;
@@ -1953,12 +1962,14 @@ fn void context_host_print_queue(DString* host) {
         "        int64_t value = 0;\n"
         "        RezCellMed capture = {0};\n"
         "        if (rza_test_queue_capture(ctx, i, &value, &capture) != 0) return 1;\n"
-        "        RezCellMed current = rza_med_state_m(ctx).snapshot;\n"
-        "        bool valid = capture.cell == current.cell && capture.owner == current.owner &&\n"
-        "            capture.home == current.home && capture.gen == current.gen &&\n"
-        "            capture.home_gen == current.home_gen && capture.size == current.size &&\n"
-        "            capture.allocation == current.allocation &&\n"
-        "            capture.allocation_gen == current.allocation_gen;\n"
+        "        RezCellMed current_med = rza_med_state_m(ctx).snapshot;\n"
+        "        bool valid = capture.cell == current_med.cell &&\n"
+        "            capture.owner == current_med.owner && capture.home == current_med.home &&\n"
+        "            capture.gen == current_med.gen &&\n"
+        "            capture.home_gen == current_med.home_gen &&\n"
+        "            capture.size == current_med.size &&\n"
+        "            capture.allocation == current_med.allocation &&\n"
+        "            capture.allocation_gen == current_med.allocation_gen;\n"
         "        uint32_t slot_index = (head + i) % REZ_ASYNC_MAX;\n"
         "        printf(\"Q %d %u %d %lld %d\\n\", index, slot_index, operation,\n"
         "            (long long)value, valid ? 1 : 0);\n"
@@ -1974,17 +1985,17 @@ fn void context_host_print_context(ContextAdapter* adapter, DString* host) {
     context_host_out_totals(adapter, host, 1);
     String frame = context_fuzz_child_frame(adapter.world) ? "expiring" : "field";
     host.appendf("    RezCavity *frame = rza_frame_%s(ctx);\n", frame);
-    host.append_string("    uint32_t current = 0;\n"
+    host.append_string("    uint32_t current_generation = 0;\n"
         "    int alive = 0;\n"
         "    if (frame != NULL && frame->alive) {\n"
-        "        current = 1;\n        alive = 1;\n"
+        "        current_generation = 1;\n        alive = 1;\n"
         "    } else if (frame != NULL && frame->generation != 0) {\n"
-        "        current = UINT32_MAX;\n    }\n"
+        "        current_generation = UINT32_MAX;\n    }\n"
         "    uint64_t epoch = rza_test_epoch(ctx);\n"
         "    printf(\"C %d %u %u %llu %u %u %u %u %d %u %u %u %u %u %u %u\\n\",\n"
         "        index, rza_test_state(ctx), rza_test_activity(ctx),\n"
         "        (unsigned long long)(epoch == 0 ? 0 : epoch - 1),\n"
-        "        rza_test_generation(ctx), current, out_0, out_1, alive,\n"
+        "        rza_test_generation(ctx), current_generation, out_0, out_1, alive,\n"
         "        rza_test_queue_head(ctx), rza_test_queue_count(ctx),\n"
         "        observer->diagnostic, observer->diagnostic_line,\n"
         "        observer->diagnostic_operation, observer->diagnostic_count,\n"
