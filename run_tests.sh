@@ -606,6 +606,51 @@ append_mediator_test_hook() {
         '}' >>"$generated"
 }
 
+append_exhaustion_test_hook() {
+    local generated=$1
+    printf '%s\n' '' \
+        'void rza_test_exhaustion_set_epoch(RzaContext *ctx, uint64_t value) {' \
+        '    ctx->g_epoch = value;' \
+        '}' \
+        'uint64_t rza_test_exhaustion_epoch(RzaContext *ctx) { return ctx->g_epoch; }' \
+        'void rza_test_exhaustion_set_generation(RzaContext *ctx, uint32_t value) {' \
+        '    ctx->g_runtime.next_generation = value;' \
+        '}' \
+        'uint32_t rza_test_exhaustion_generation(RzaContext *ctx) {' \
+        '    return ctx->g_runtime.next_generation;' \
+        '}' \
+        'void rza_test_exhaustion_set_out_generation(' \
+        '    RzaContext *ctx, uint32_t out, uint32_t value) {' \
+        '    if (out == 0) ctx->ac_out_gen_2 = value;' \
+        '    else ctx->ac_out_gen_3 = value;' \
+        '}' \
+        'uint32_t rza_test_exhaustion_out_generation(RzaContext *ctx, uint32_t out) {' \
+        '    return out == 0 ? ctx->ac_out_gen_2 : ctx->ac_out_gen_3;' \
+        '}' \
+        'uint32_t rza_test_exhaustion_state(RzaContext *ctx) { return ctx->g_state; }' \
+        'uint32_t rza_test_exhaustion_activity(RzaContext *ctx) {' \
+        '    return ctx->g_activity;' \
+        '}' \
+        'RezAsyncQueue rza_test_exhaustion_queue(RzaContext *ctx) {' \
+        '    return ctx->g_async;' \
+        '}' \
+        'bool rza_test_exhaustion_queue_equal(' \
+        '    RzaContext *ctx, const RezAsyncQueue *queue) {' \
+        '    if (ctx->g_async.head != queue->head ||' \
+        '            ctx->g_async.count != queue->count) return false;' \
+        '    for (uint32_t i = 0; i < REZ_ASYNC_MAX; i++) {' \
+        '        if (ctx->g_async.tasks[i].run != queue->tasks[i].run ||' \
+        '                ctx->g_async.tasks[i].context != queue->tasks[i].context) {' \
+        '            return false;' \
+        '        }' \
+        '    }' \
+        '    return true;' \
+        '}' \
+        'bool rza_test_exhaustion_pending(RzaContext *ctx, uint32_t out) {' \
+        '    return out == 0 ? ctx->ac_pending_2 : ctx->ac_pending_3;' \
+        '}' >>"$generated"
+}
+
 make_value_cleanup_mutant() {
     local kind=$1 output=$2
     awk -v kind="$kind" '
@@ -700,8 +745,8 @@ run_async_mutants() {
     ok async_view_mutation
 
     if ! $TR tests/fixtures/async/async_out_reuse.rza --emit-c -o "$base/gen.c" ||
-            ! sed 's/rza_context_init(&ctx);/& ctx.ac_out_gen_1 = 4294967295;/' \
-                "$base/gen.c" >"$base/exhausted.c" ||
+            ! sed 's/rza_context_init(&ctx);/rza_context_init(\&ctx);\
+    ctx.ac_out_gen_1 = 4294967295;/' "$base/gen.c" >"$base/exhausted.c" ||
             ! rza_cc "$base/exhausted.c" -o "$base/exhausted.exe"; then
         bad async_generation_exhaustion "build failed"
         return
@@ -920,6 +965,10 @@ run_lib() {
     fi
     if [ "$t" = lib_mediator ] && ! append_mediator_test_hook "$BUILD/$t.lib.c"; then
         bad "$t" "cannot append mediator test hooks"
+        return
+    fi
+    if [ "$t" = lib_exhaustion ] && ! append_exhaustion_test_hook "$BUILD/$t.lib.c"; then
+        bad "$t" "cannot append exhaustion test hooks"
         return
     fi
     if [ -f "$dir/$t.harness.c" ]; then
@@ -1579,6 +1628,7 @@ run_lib lib_async
 run_lib lib_async_boot
 run_lib lib_explicit_drain
 run_lib lib_mediator
+run_lib lib_exhaustion
 run_lib lib_async_fault
 run_async_mutants
 run_corpus_compare_cases
@@ -1626,7 +1676,7 @@ fi
 echo "----------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 if [ "$FAIL" -ne 0 ]; then exit 1; fi
-EXPECTED_PASS=357
+EXPECTED_PASS=358
 if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     case ${RZA_TARGET_EXPECTED_PASS:-} in
         ''|*[!0-9]*)
@@ -1636,7 +1686,7 @@ if [ -n "${RZA_TARGET_ARCH:-}" ]; then
     esac
     EXPECTED_PASS=$RZA_TARGET_EXPECTED_PASS
 fi
-if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=356; fi
+if [ "${OS:-}" = "Windows_NT" ] && ! rza_cc_is_msvc; then EXPECTED_PASS=357; fi
 case "$TEST_GROUP" in
     oracles) EXPECTED_PASS=8 ;;
     execution) EXPECTED_PASS=2 ;;

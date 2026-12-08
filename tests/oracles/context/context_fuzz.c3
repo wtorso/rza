@@ -1,5 +1,6 @@
 module rza_tests;
 
+import std::core::dstring;
 import std::io;
 
 const int CONTEXT_FUZZ_OPERATIONS_MAX = 16;
@@ -133,7 +134,7 @@ fn int context_model_lifecycle_answers() {
     ok = expect(observed.steps[0].code == CONTEXT_MODEL_OK &&
         model.contexts[0].lifecycle == ContextModelLifecycle.READY &&
         model.contexts[0].epoch == 1 && model.contexts[0].handler == 7 &&
-        model.contexts[0].next_generation == 1 && model.writes[0].count == 1,
+        model.contexts[0].next_generation == 5 && model.writes[0].count == 1,
         "reset starts an epoch, preserves handler and never rolls back writes") && ok;
 
     ok = context_model_exhaustion_answer(&model, op) && ok;
@@ -144,17 +145,27 @@ fn bool context_model_exhaustion_answer(ContextModel* model, ContextModelOperati
     model.contexts[0].next_generation = CONTEXT_MODEL_GENERATION_MAX;
     op = context_fuzz_op(ContextModelOperationKind.BOOT, 0);
     ContextModelObservation observed = context_model_apply(model, op);
-    bool ok = expect(observed.steps[0].code == CONTEXT_MODEL_CONTEXT_EXHAUSTED &&
-        model.contexts[0].lifecycle == ContextModelLifecycle.EXHAUSTED &&
+    bool ok = expect(observed.steps[0].code == CONTEXT_MODEL_FRAME &&
+        model.contexts[0].lifecycle == ContextModelLifecycle.BOOT_FAILED &&
         model.contexts[0].current_generation == 0 &&
         model.contexts[0].next_generation == CONTEXT_MODEL_GENERATION_MAX,
-        "generation exhaustion never issues a live UINT32_MAX generation");
+        "frame exhaustion never issues a live UINT32_MAX generation");
     op = context_fuzz_op(ContextModelOperationKind.AWAIT, 0);
+    observed = context_model_apply(model, op);
+    ok = expect(observed.steps[0].code == CONTEXT_MODEL_ENTRY_STATE &&
+        observed.steps[0].completed == 0,
+        "frame exhaustion is not terminal epoch exhaustion") && ok;
+    model.contexts[0].lifecycle = ContextModelLifecycle.EXHAUSTED;
     observed = context_model_apply(model, op);
     ok = expect(observed.steps[0].code == CONTEXT_MODEL_CONTEXT_EXHAUSTED &&
         observed.steps[0].completed == 0 && model.contexts[0].queue.count == 0 &&
         model.contexts[0].activity == ContextModelActivity.IDLE,
         "EXHAUSTED await is terminal for the epoch and completes zero") && ok;
+    op = context_fuzz_op(ContextModelOperationKind.RESET, 0);
+    observed = context_model_apply(model, op);
+    ok = expect(observed.steps[0].code == CONTEXT_MODEL_CONTEXT_EXHAUSTED &&
+        model.contexts[0].lifecycle == ContextModelLifecycle.EXHAUSTED,
+        "EXHAUSTED reset cannot revive the context") && ok;
     return ok;
 }
 
@@ -286,7 +297,7 @@ fn bool context_model_stale_descriptor_answers(ContextModel* model, ContextModel
     ok = expect(observed.steps[0].code == CONTEXT_MODEL_DEAD_MEDIATOR &&
         !observed.steps[0].dereferenced &&
         model.contexts[0].current_generation == CONTEXT_MODEL_GENERATION_MAX &&
-        model.contexts[0].next_generation == next,
+        model.contexts[0].next_generation == next + 1,
         "decay is non-failing and leaves a terminal tombstone without wrapping") && ok;
     op = context_fuzz_op(ContextModelOperationKind.DEREF, 1);
     op.source = 0;
@@ -402,6 +413,8 @@ fn int context_fuzz_shrink_selftest() {
 }
 
 fn int context_fuzz_main() {
+    defer (void)cleanup_temp_dir();
+    if (catch reset_temp_dir()) return 2;
     if (context_model_known_answers() != 0) return 1;
     if (context_fuzz_flipped_selftest() != 0) return 1;
     if (context_fuzz_shrink_selftest() != 0) return 1;
@@ -709,6 +722,7 @@ fn void context_fuzz_valid_isolation(ContextFuzzWorld* world) {
             context_fuzz_add_await(world, 0);
             context_fuzz_add(world, context_fuzz_op(ContextModelOperationKind.RESET, 0));
             context_fuzz_add_boot(world, 0);
+            world.expected_code = CONTEXT_MODEL_FRAME;
         default:
             unreachable();
     }
@@ -812,18 +826,33 @@ fn void context_fuzz_inject(ContextFuzzWorld world, ContextModel* model) {
     }
 }
 
+fn bool context_fuzz_child_frame(ContextFuzzWorld world) {
+    for (int i = 0; i < world.count; i++) {
+        ContextModelOperationKind kind = world.operations[i].kind;
+        if (kind == ContextModelOperationKind.DECAY ||
+                kind == ContextModelOperationKind.ISSUE ||
+                kind == ContextModelOperationKind.NARROW_RO ||
+                kind == ContextModelOperationKind.NARROW_RW ||
+                kind == ContextModelOperationKind.DEREF ||
+                kind == ContextModelOperationKind.ALIAS) return true;
+    }
+    return false;
+}
+
 fn ContextModelObservation context_fuzz_expectation(ContextFuzzWorld world) {
     ContextModel model;
     context_model_init(&model);
+    model.child_frame = context_fuzz_child_frame(world);
     context_fuzz_inject(world, &model);
     return context_model_expectation(&model, world.operations[:world.count]);
 }
 
+fn ContextModelObservation context_fuzz_production_observe(ContextFuzzWorld world) {
+    return context_adapter_observe(world);
+}
+
 fn ContextModelObservation context_fuzz_observe(ContextFuzzWorld world) {
-    ContextModel model;
-    context_model_init(&model);
-    context_fuzz_inject(world, &model);
-    return context_model_expectation(&model, world.operations[:world.count]);
+    return context_fuzz_production_observe(world);
 }
 
 ContextFuzzMismatch context_fuzz_target_mismatch;
@@ -846,6 +875,25 @@ fn int context_fuzz_shrink_failure(ContextFuzzWorld world, ContextFuzzMismatch m
     ContextFuzzWorld reduced = context_fuzz_shrink(world, &context_fuzz_real_failure);
     io::eprintfn("context mismatch class=%d seed=%d attempts=%d operations=%d",
         (int)mismatch, reduced.seed, context_fuzz_shrink_attempts, reduced.count);
+    ContextModelObservation expected = context_fuzz_expectation(reduced);
+    ContextModelObservation observed = context_fuzz_observe(reduced);
+    for (int i = 0; i < reduced.count; i++) {
+        ContextModelStep want = expected.steps[i];
+        ContextModelStep got = observed.steps[i];
+        io::eprintfn("context step=%d want=%d/%d/%d got=%d/%d/%d nested=%d/%d",
+            i, want.code, want.line, want.completed, got.code, got.line, got.completed,
+            got.nested_code);
+    }
+    for (int i = 0; i < CONTEXT_MODEL_COUNT; i++) {
+        ContextModelContext want = expected.contexts[i];
+        ContextModelContext got = observed.contexts[i];
+        io::eprintfn("context state=%d want=%d/%d/%d/%d got=%d/%d/%d/%d", i,
+            (int)want.lifecycle, (int)want.activity, want.epoch, want.next_generation,
+            (int)got.lifecycle, (int)got.activity, got.epoch, got.next_generation);
+        io::eprintfn("context generations=%d want=%d/%d/%d got=%d/%d/%d", i,
+            want.current_generation, want.out_generations[0], want.out_generations[1],
+            got.current_generation, got.out_generations[0], got.out_generations[1]);
+    }
     return 1;
 }
 
@@ -881,6 +929,12 @@ fn int context_fuzz_run_world(ContextFuzzWorld world) {
             world.expected_code, last.completed, world.expected_completed);
         return 1;
     }
+    if (!world.valid && world.mutation == ContextFuzzInvalid.OUT_EXHAUSTION) {
+        ContextModelStep exhausted = observed.steps[1];
+        if (!expect(exhausted.code == CONTEXT_MODEL_ASYNC_QUEUE && exhausted.line == 20 &&
+                observed.contexts[0].queue.count == 0 && observed.writes[0].count == 0,
+                "context OUT exhaustion is an enqueue-time ASYNC_QUEUE fault")) return 1;
+    }
     if (!world.valid && world.mutation == ContextFuzzInvalid.STALE_EPOCH) {
         ContextModelDescriptor current = observed.contexts[0].descriptors[0];
         bool genuine = last.descriptor.metadata && current.metadata &&
@@ -903,7 +957,7 @@ fn int context_fuzz_corpus() {
     }
     if (!context_fuzz_coverage_ok()) return 1;
     context_fuzz_coverage_print();
-    io::printn("CONTEXT_FUZZ OK (128 host sequences: 64 valid + 64 invalid)");
+    io::printn("CONTEXT_FUZZ OK (128 generated-library sequences: 64 valid + 64 invalid)");
     io::printfn("CONTEXT_FUZZ_DIAGNOSTICS shrink_attempts=%d", context_fuzz_shrink_attempts);
     return 0;
 }
@@ -996,6 +1050,7 @@ fn void context_fuzz_vary_valid_early(ContextFuzzWorld* world) {
             world.operations[2].out = seed % 2;
         case ContextFuzzValid.ASYNC_ABORT:
             world.operations[1].value = value;
+            world.operations[1].line = 20;
             world.operations[2].value = value + 1;
             world.operations[2].out = seed % 2;
         default:
@@ -1116,6 +1171,8 @@ fn void context_fuzz_vary_invalid_late(ContextFuzzWorld* world) {
             world.out_generations[out] = CONTEXT_MODEL_GENERATION_MAX;
             world.operations[1].out = out;
             world.operations[1].value = value;
+            world.operations[1].line = 20;
+            world.expected_code = CONTEXT_MODEL_OK;
         default:
             unreachable();
     }
@@ -1127,4 +1184,1138 @@ fn void context_fuzz_vary_invalid(ContextFuzzWorld* world) {
         return;
     }
     context_fuzz_vary_invalid_late(world);
+}
+
+
+const int CONTEXT_ADAPTER_CASCADES_MAX = 18;
+
+struct ContextAdapterCascade {
+    int operation;
+    int sequence;
+    uint out;
+    uint initial;
+}
+
+struct ContextAdapter {
+    ContextFuzzWorld world;
+    int line;
+    int cascade_count;
+    int nested_sequence;
+    bool resume;
+    ContextModelContext[CONTEXT_MODEL_COUNT] resume_contexts;
+    ContextAdapterCascade[CONTEXT_ADAPTER_CASCADES_MAX] cascades;
+}
+
+fn void context_adapter_src(ContextAdapter* adapter, DString* source, String text) {
+    source.append(text);
+    source.append("\n");
+    adapter.line++;
+}
+
+fn void context_adapter_at(ContextAdapter* adapter, DString* source, int line, String text) {
+    while (adapter.line < line - 1) context_adapter_src(adapter, source, ";");
+    context_adapter_src(adapter, source, text);
+}
+
+fn bool context_adapter_kind(ContextFuzzWorld world, ContextModelOperationKind wanted) {
+    for (int i = 0; i < world.count; i++) {
+        if (world.operations[i].kind == wanted) return true;
+    }
+    return false;
+}
+
+fn bool context_adapter_abort(ContextFuzzWorld world) {
+    for (int i = 0; i < world.count; i++) {
+        if (world.operations[i].abort) return true;
+    }
+    return false;
+}
+
+fn int context_adapter_boot_fault(ContextFuzzWorld world) {
+    for (int i = 0; i < world.count; i++) {
+        if (world.operations[i].kind == ContextModelOperationKind.BOOT &&
+                world.operations[i].fault_code != 0) return i;
+    }
+    return -1;
+}
+
+fn int context_adapter_fifo(ContextFuzzWorld world) {
+    for (int i = 0; i < world.count; i++) {
+        if (world.operations[i].enqueue_during_drain) return i;
+    }
+    return -1;
+}
+
+fn int context_adapter_task_await(ContextFuzzWorld world) {
+    for (int i = 0; i < world.count; i++) {
+        if (world.operations[i].task_reentry == ContextModelReentry.AWAIT) return i;
+    }
+    return -1;
+}
+
+fn void context_adapter_add_cascade(ContextAdapter* adapter, int operation, uint out) {
+    assert(adapter.cascade_count < CONTEXT_ADAPTER_CASCADES_MAX);
+    int index = adapter.cascade_count++;
+    adapter.cascades[index] = {
+        .operation = operation,
+        .sequence = index + 1,
+        .out = out,
+        .initial = 1,
+    };
+}
+
+fn void context_adapter_source_common(ContextAdapter* adapter, DString* source) {
+    bool child = context_fuzz_child_frame(adapter.world);
+    if (child) context_adapter_src(adapter, source, "cav expiring, field");
+    String home = child ? "expiring" : "field";
+    context_adapter_src(adapter, source, string::tformat("res state, %s, 8", home));
+    context_adapter_src(adapter, source, "med state_m, state, field");
+}
+
+fn void context_adapter_source_helpers(ContextAdapter* adapter, DString* source) {
+    if (context_adapter_kind(adapter.world, ContextModelOperationKind.FRAME_ENTER)) {
+        context_adapter_src(adapter, source, "proc enter:");
+        context_adapter_src(adapter, source, "    res scratch, enter, 8");
+        context_adapter_src(adapter, source, "    ret");
+    }
+    if (context_adapter_kind(adapter.world, ContextModelOperationKind.NARROW_RW)) {
+        context_adapter_src(adapter, source, "proc check_rw(med output_m:rw):");
+        context_adapter_src(adapter, source, "    ret");
+    }
+    if (context_adapter_kind(adapter.world, ContextModelOperationKind.DECAY)) {
+        context_adapter_src(adapter, source, "proc expire:");
+        context_adapter_src(adapter, source, "    decay expiring");
+        context_adapter_src(adapter, source, "    ret");
+    }
+}
+
+fn void context_adapter_source_fault(ContextAdapter* adapter, DString* source,
+        int index, ContextModelOperation op) {
+    context_adapter_src(adapter, source, string::tformat("proc export_%d:", index));
+    context_adapter_src(adapter, source,
+        string::tformat("    res scratch_%d, export_%d, 8", index, index));
+    context_adapter_at(adapter, source, (int)op.line - 1,
+        "    mov maximum, 9223372036854775807");
+    context_adapter_at(adapter, source, (int)op.line,
+        "    cadd overflow, maximum, 1");
+    context_adapter_src(adapter, source, "    ret");
+}
+
+fn void context_adapter_source_task(ContextAdapter* adapter, DString* source,
+        ContextModelOperation op) {
+    if (op.abort) {
+        context_adapter_src(adapter, source, "        mov skipped, 0");
+        return;
+    }
+    if (op.task_fault != 0) {
+        context_adapter_at(adapter, source, (int)op.line - 1,
+            "        mov maximum, 9223372036854775807");
+        context_adapter_at(adapter, source, (int)op.line,
+            "        cadd overflow, maximum, 1");
+        return;
+    }
+    context_adapter_src(adapter, source, string::tformat("        mov task_value, %d", op.value));
+    context_adapter_src(adapter, source, "        print task_value");
+}
+
+fn void context_adapter_source_enqueue(ContextAdapter* adapter, DString* source,
+        int index, ContextModelOperation op) {
+    context_adapter_src(adapter, source, string::tformat("proc export_%d:", index));
+    String inputs = "state_m";
+    String declaration = string::tformat("    acasc work_%d: %s -> out_%d", index, inputs, index);
+    if ((op.abort || op.line != 0) && op.task_fault == 0) {
+        context_adapter_at(adapter, source, (int)op.line, declaration);
+    } else {
+        context_adapter_src(adapter, source, declaration);
+    }
+    context_adapter_source_task(adapter, source, op);
+    context_adapter_src(adapter, source, "    endc");
+    context_adapter_src(adapter, source, "    ret");
+    context_adapter_add_cascade(adapter, index, op.out);
+}
+
+fn void context_adapter_source_exports(ContextAdapter* adapter, DString* source) {
+    for (int i = 0; i < adapter.world.count; i++) {
+        ContextModelOperation op = adapter.world.operations[i];
+        if (op.kind != ContextModelOperationKind.EXPORT || !op.enqueue) {
+            if (op.kind == ContextModelOperationKind.EXPORT && op.fault_code != 0) {
+                context_adapter_source_fault(adapter, source, i, op);
+            } else if (op.kind == ContextModelOperationKind.EXPORT) {
+                context_adapter_src(adapter, source, string::tformat("proc export_%d:", i));
+                context_adapter_src(adapter, source,
+                    string::tformat("    res scratch_%d, export_%d, 8", i, i));
+                context_adapter_src(adapter, source, "    ret");
+            }
+            continue;
+        }
+        context_adapter_source_enqueue(adapter, source, i, op);
+    }
+}
+
+fn void context_adapter_source_nested(ContextAdapter* adapter, DString* source) {
+    int fifo = context_adapter_fifo(adapter.world);
+    if (fifo < 0) return;
+    ContextModelOperation op = adapter.world.operations[fifo];
+    context_adapter_src(adapter, source, "proc nested:");
+    context_adapter_src(adapter, source, "    acasc nested_work: state_m -> nested_out");
+    context_adapter_src(adapter, source,
+        string::tformat("        mov nested_value, %d", op.value + 1));
+    context_adapter_src(adapter, source, "        print nested_value");
+    context_adapter_src(adapter, source, "    endc");
+    context_adapter_src(adapter, source, "    ret");
+    context_adapter_add_cascade(adapter, fifo, op.out);
+    adapter.nested_sequence = adapter.cascade_count;
+}
+
+fn void context_adapter_source_spare(ContextAdapter* adapter, DString* source) {
+    int operation = context_adapter_task_await(adapter.world);
+    if (operation < 0 || adapter.cascade_count != 1) return;
+    context_adapter_src(adapter, source, "proc spare:");
+    context_adapter_src(adapter, source, "    acasc spare_work: state_m -> spare_out");
+    context_adapter_src(adapter, source, "        mov spare_value, 0");
+    context_adapter_src(adapter, source, "    endc");
+    context_adapter_src(adapter, source, "    ret");
+    context_adapter_add_cascade(adapter, operation, adapter.world.operations[operation].out);
+}
+
+fn void context_adapter_source_boot_control(ContextAdapter* adapter, DString* source,
+        ContextModelOperation op) {
+    context_adapter_at(adapter, source, (int)op.line - 1,
+        "mov maximum, 9223372036854775807");
+    context_adapter_at(adapter, source, (int)op.line, "cadd overflow, maximum, 1");
+}
+
+fn void context_adapter_source_boot(ContextAdapter* adapter, DString* source) {
+    int fault_index = context_adapter_boot_fault(adapter.world);
+    if (fault_index >= 0) {
+        context_adapter_source_boot_control(adapter, source,
+            adapter.world.operations[fault_index]);
+    }
+    for (int i = 0; i < adapter.world.count; i++) {
+        ContextModelOperation op = adapter.world.operations[i];
+        if (op.kind != ContextModelOperationKind.BOOT || !op.enqueue) continue;
+        context_adapter_src(adapter, source, "acasc boot_work: state_m -> boot_out");
+        context_adapter_src(adapter, source,
+            string::tformat("    mov boot_value, %d", op.value));
+        context_adapter_src(adapter, source, "    print boot_value");
+        context_adapter_src(adapter, source, "endc");
+        context_adapter_add_cascade(adapter, i, op.out);
+    }
+    context_adapter_src(adapter, source, "ret");
+}
+
+fn String context_adapter_source(ContextAdapter* adapter) {
+    DString source = dstring::temp();
+    context_adapter_source_common(adapter, &source);
+    context_adapter_source_helpers(adapter, &source);
+    context_adapter_source_exports(adapter, &source);
+    context_adapter_source_nested(adapter, &source);
+    context_adapter_source_spare(adapter, &source);
+    context_adapter_source_boot(adapter, &source);
+    return source.str_view();
+}
+
+
+fn int context_adapter_sequence(ContextAdapter* adapter, int operation) {
+    for (int i = 0; i < adapter.cascade_count; i++) {
+        if (adapter.cascades[i].operation == operation) return adapter.cascades[i].sequence;
+    }
+    return -1;
+}
+
+fn void context_adapter_injection(ContextAdapter* adapter) {
+    for (uint out = 0; out < 2; out++) {
+        uint initial = adapter.world.out_generations[out];
+        if (initial == 0) continue;
+        for (int i = 0; i < adapter.cascade_count; i++) {
+            if (adapter.cascades[i].out != out) continue;
+            adapter.cascades[i].initial = initial;
+            break;
+        }
+    }
+}
+
+fn void context_adapter_hook_counters(ContextAdapter* adapter, DString* code) {
+    code.append_string("\nuint64_t rza_test_epoch(RzaContext *ctx) { return ctx->g_epoch; }\n"
+        "void rza_test_set_epoch(RzaContext *ctx, uint64_t value) { ctx->g_epoch = value; }\n"
+        "void rza_test_set_generation(RzaContext *ctx, uint32_t value) {\n"
+        "    ctx->g_runtime.next_generation = value;\n}\n"
+        "void rza_test_set_state(RzaContext *ctx, uint32_t value) { ctx->g_state = value; }\n"
+        "uint32_t rza_test_generation(RzaContext *ctx) {\n"
+        "    return ctx->g_runtime.next_generation;\n}\n"
+        "uint32_t rza_test_state(RzaContext *ctx) { return ctx->g_state; }\n"
+        "uint32_t rza_test_activity(RzaContext *ctx) { return ctx->g_activity; }\n"
+        "uint32_t rza_test_queue_head(RzaContext *ctx) { return ctx->g_async.head; }\n"
+        "uint32_t rza_test_queue_count(RzaContext *ctx) { return ctx->g_async.count; }\n"
+        "uint32_t rza_test_out(RzaContext *ctx, uint32_t sequence) {\n"
+        "    (void)ctx;\n    (void)sequence;\n    switch (sequence) {\n");
+    for (int i = 0; i < adapter.cascade_count; i++) {
+        int seq = adapter.cascades[i].sequence;
+        code.appendf("        case %d: return ctx->ac_out_gen_%d;\n", seq, seq);
+    }
+    code.append_string("        default: return 0;\n    }\n}\n"
+        "void rza_test_set_out(RzaContext *ctx, uint32_t sequence, uint32_t value) {\n"
+        "    (void)ctx;\n    (void)sequence;\n    (void)value;\n    switch (sequence) {\n");
+    for (int i = 0; i < adapter.cascade_count; i++) {
+        int seq = adapter.cascades[i].sequence;
+        code.appendf("        case %d: ctx->ac_out_gen_%d = value; break;\n", seq, seq);
+    }
+    code.append_string("        default: break;\n    }\n}\n");
+}
+
+fn void context_adapter_hook_queue(ContextAdapter* adapter, DString* code) {
+    if (context_adapter_task_await(adapter.world) >= 0) {
+        code.append_string("static RzaResult rza_test_wrap_await(void *opaque);\n");
+    }
+    if (context_adapter_fifo(adapter.world) >= 0) {
+        code.append_string("static RzaResult rza_test_wrap_fifo(void *opaque);\n");
+    }
+    code.append_string("int rza_test_queue_operation(RzaContext *ctx, uint32_t position) {\n"
+        "    if (position >= ctx->g_async.count) return -1;\n"
+        "    uint32_t index = (ctx->g_async.head + position) % REZ_ASYNC_MAX;\n"
+        "    RezAsyncRun run = ctx->g_async.tasks[index].run;\n    (void)run;\n");
+    for (int i = 0; i < adapter.cascade_count; i++) {
+        ContextAdapterCascade cascade = adapter.cascades[i];
+        code.appendf("    if (run == ac_run_%d) return %d;\n",
+            cascade.sequence, cascade.operation);
+    }
+    if (context_adapter_task_await(adapter.world) >= 0) {
+        code.appendf("    if (run == rza_test_wrap_await) return %d;\n",
+            context_adapter_task_await(adapter.world));
+    }
+    if (context_adapter_fifo(adapter.world) >= 0) {
+        code.appendf("    if (run == rza_test_wrap_fifo) return %d;\n",
+            context_adapter_fifo(adapter.world));
+    }
+    code.append_string("    return -1;\n}\n");
+}
+
+fn void context_adapter_hook_await(ContextAdapter* adapter, DString* code) {
+    int operation = context_adapter_task_await(adapter.world);
+    if (operation < 0) return;
+    int sequence = context_adapter_sequence(adapter, operation);
+    code.append_string("static uint32_t rza_test_nested_code;\n"
+        "static uint64_t rza_test_nested_completed;\n"
+        "uint32_t rza_test_await_nested_code(void) { return rza_test_nested_code; }\n"
+        "uint64_t rza_test_await_nested_completed(void) {\n"
+        "    return rza_test_nested_completed;\n}\n"
+        "void rza_test_await_nested_clear(void) {\n"
+        "    rza_test_nested_code = 0;\n    rza_test_nested_completed = 0;\n}\n");
+    code.appendf("static RzaResult rza_test_wrap_await(void *opaque) {\n"
+        "    RzaContext *ctx = (RzaContext *)opaque;\n"
+        "    RzaAwaitResult nested = rza_await(ctx);\n"
+        "    rza_test_nested_code = nested.result.code;\n"
+        "    rza_test_nested_completed = nested.completed;\n"
+        "    return ac_run_%d(ctx);\n}\n", sequence);
+    code.appendf("int rza_test_arm_await(RzaContext *ctx) {\n"
+        "    for (uint32_t i = 0; i < REZ_ASYNC_MAX; i++) {\n"
+        "        if (ctx->g_async.tasks[i].run == ac_run_%d) {\n"
+        "            ctx->g_async.tasks[i].run = rza_test_wrap_await;\n"
+        "            return 0;\n        }\n    }\n    return 1;\n}\n", sequence);
+}
+
+fn void context_adapter_hook_fifo(ContextAdapter* adapter, DString* code) {
+    int operation = context_adapter_fifo(adapter.world);
+    if (operation < 0) return;
+    int sequence = context_adapter_sequence(adapter, operation);
+    int nested = adapter.nested_sequence;
+    code.appendf("static RzaResult rza_test_wrap_fifo(void *opaque) {\n"
+        "    RzaContext *ctx = (RzaContext *)opaque;\n"
+        "    RzaResult status = ac_run_%d(ctx);\n"
+        "    if (status.code != RZA_OK) return status;\n"
+        "    if (ctx->ac_out_gen_%d == UINT32_MAX) {\n"
+        "        return (RzaResult){ RZA_FAULT_ASYNC_QUEUE, 0 };\n    }\n"
+        "    if (!rez_deref_cell(ctx->m_state_m)) return (RzaResult){ RZA_ABORT, 0 };\n"
+        "    ctx->ac_state_%d.meds[0] = ctx->m_state_m;\n"
+        "    ctx->ac_out_gen_%d++;\n"
+        "    if (ctx->c_P_nestedXnested_out == NULL) {\n"
+        "        ctx->c_P_nestedXnested_out = rez_cell_z(ctx->f_field, 8);\n    }\n"
+        "    if (ctx->c_P_nestedXnested_out == NULL) {\n"
+        "        return (RzaResult){ RZA_FAULT_ARENA, 0 };\n    }\n"
+        "    memset(ctx->c_P_nestedXnested_out, 0, 8);\n"
+        "    if (!rez_async_enqueue(&ctx->g_async, ac_run_%d, ctx,\n"
+        "            &ctx->ac_pending_%d)) {\n"
+        "        return (RzaResult){ RZA_FAULT_ASYNC_QUEUE, 0 };\n    }\n"
+        "    return status;\n}\n", sequence, nested, nested, nested, nested, nested);
+    code.appendf("int rza_test_arm_fifo(RzaContext *ctx) {\n"
+        "    for (uint32_t i = 0; i < REZ_ASYNC_MAX; i++) {\n"
+        "        if (ctx->g_async.tasks[i].run == ac_run_%d) {\n"
+        "            ctx->g_async.tasks[i].run = rza_test_wrap_fifo;\n"
+        "            return 0;\n        }\n    }\n    return 1;\n}\n", sequence);
+}
+
+char[1024 * 1024] context_adapter_read_buf;
+
+fn void context_adapter_hook_abort(ContextAdapter* adapter, DString* code) {
+    if (!context_adapter_abort(adapter.world)) return;
+    for (int i = 0; i < adapter.world.count; i++) {
+        if (!adapter.world.operations[i].abort) continue;
+        int sequence = context_adapter_sequence(adapter, i);
+        code.appendf("void rza_test_abort(RzaContext *ctx) {\n"
+            "    rez_cell_med_clear(&ctx->ac_state_%d.meds[0]);\n}\n", sequence);
+        return;
+    }
+}
+
+fn void? context_adapter_append_hook(ContextAdapter* adapter, String generated) {
+    DString code = dstring::temp();
+    context_adapter_hook_counters(adapter, &code);
+    context_adapter_hook_queue(adapter, &code);
+    context_adapter_hook_await(adapter, &code);
+    context_adapter_hook_fifo(adapter, &code);
+    context_adapter_hook_abort(adapter, &code);
+    DString library = dstring::temp();
+    char[] data = read_file(generated, context_adapter_read_buf[..])!;
+    library.append_string((String)data);
+    library.append(code.str_view());
+    write_file(generated, library.str_view())!;
+}
+
+
+fn void context_host_task_meta(ContextAdapter* adapter, DString* host) {
+    host.append_string("typedef struct { int64_t value; uint32_t fault, line, out;\n"
+        "    bool abort, enqueue; uint32_t reentry; } TaskMeta;\n"
+        "static const TaskMeta task_meta[16] = {\n");
+    for (int i = 0; i < adapter.world.count; i++) {
+        ContextModelOperation op = adapter.world.operations[i];
+        host.appendf("    [%d] = { %d, %d, %d, %d, %d, %d, %d },\n",
+            i, op.value, op.task_fault, op.line, op.out, op.abort ? 1 : 0,
+            op.enqueue_during_drain ? 1 : 0, (int)op.task_reentry);
+    }
+    host.append_string("};\n");
+}
+
+fn void context_host_hook_declarations(ContextAdapter* adapter, DString* host) {
+    host.append_string("uint64_t rza_test_epoch(RzaContext *ctx);\n"
+        "void rza_test_set_epoch(RzaContext *ctx, uint64_t value);\n"
+        "void rza_test_set_generation(RzaContext *ctx, uint32_t value);\n"
+        "void rza_test_set_state(RzaContext *ctx, uint32_t value);\n"
+        "uint32_t rza_test_generation(RzaContext *ctx);\n"
+        "uint32_t rza_test_state(RzaContext *ctx);\n"
+        "uint32_t rza_test_activity(RzaContext *ctx);\n"
+        "uint32_t rza_test_queue_head(RzaContext *ctx);\n"
+        "uint32_t rza_test_queue_count(RzaContext *ctx);\n"
+        "uint32_t rza_test_out(RzaContext *ctx, uint32_t sequence);\n"
+        "void rza_test_set_out(RzaContext *ctx, uint32_t sequence, uint32_t value);\n"
+        "int rza_test_queue_operation(RzaContext *ctx, uint32_t position);\n");
+    if (context_adapter_task_await(adapter.world) >= 0) {
+        host.append_string("uint32_t rza_test_await_nested_code(void);\n"
+            "uint64_t rza_test_await_nested_completed(void);\n"
+            "void rza_test_await_nested_clear(void);\n"
+            "int rza_test_arm_await(RzaContext *ctx);\n");
+    }
+    if (context_adapter_fifo(adapter.world) >= 0) {
+        host.append_string("int rza_test_arm_fifo(RzaContext *ctx);\n");
+    }
+    if (context_adapter_abort(adapter.world)) {
+        host.append_string("void rza_test_abort(RzaContext *ctx);\n");
+    }
+}
+
+fn void context_host_types(ContextAdapter* adapter, DString* host) {
+    host.append_string("typedef struct {\n"
+        "    RzaContext *ctx; uint32_t handler, diagnostic, diagnostic_line;\n"
+        "    uint32_t diagnostic_operation, diagnostic_count, current_kind;\n"
+        "    uint32_t nested_code; uint64_t nested_completed; bool reenter_reset;\n"
+        "} Observer;\n"
+        "typedef struct {\n"
+        "    bool metadata; int context; uint64_t epoch; uint32_t generation;\n"
+        "    uint32_t root, layout; uint64_t extent; uint32_t capability, callsite;\n"
+        "    RzaMediator value;\n"
+        "} Slot;\n"
+        "static RzaContext contexts[2];\n"
+        "static Observer observers[2];\n"
+        "static Slot slots[2][4];\n");
+    context_host_task_meta(adapter, host);
+}
+
+fn void context_host_observer(DString* host) {
+    host.append_string("static void on_diagnostic(RzaDiagnostic diagnostic, void *user) {\n"
+        "    Observer *observer = user;\n"
+        "    observer->diagnostic = diagnostic.fault;\n"
+        "    observer->diagnostic_line = diagnostic.line;\n"
+        "    observer->diagnostic_operation = observer->current_kind;\n"
+        "    observer->diagnostic_count++;\n"
+        "    if (observer->reenter_reset) {\n"
+        "        RzaResult nested = rza_context_reset(observer->ctx);\n"
+        "        observer->nested_code = nested.code;\n"
+        "        observer->nested_completed = 0;\n    }\n}\n"
+        "[[maybe_unused]] static void operation_begin(\n"
+        "        int context, int kind, bool reenter) {\n"
+        "    printf(\"O %d\\n\", context);\n"
+        "    Observer *observer = &observers[context];\n"
+        "    observer->current_kind = (uint32_t)kind;\n"
+        "    observer->nested_code = 0;\n"
+        "    observer->nested_completed = 0;\n"
+        "    observer->reenter_reset = reenter;\n}\n");
+}
+
+fn void context_host_slot_helpers(ContextAdapter* adapter, DString* host) {
+    host.append_string("[[maybe_unused]] static Slot slot_public(\n"
+        "        int context, uint32_t root, uint32_t callsite,\n"
+        "        uint32_t capability) {\n"
+        "    RzaMediator value = rza_med_state_m(&contexts[context]);\n"
+        "    if (capability == RZA_MEDIATOR_RO) value = rza_med_ro(value);\n"
+        "    Slot slot = { .value = value, .context = context, .root = root,\n"
+        "        .layout = 3, .extent = value.snapshot.size, .callsite = callsite };\n"
+        "    slot.metadata = value.context == &contexts[context] && value.export_id == 1 &&\n"
+        "        value.layout_id == 0 && value.reserved == 0 && value.epoch != 0 &&\n"
+        "        (value.capability == RZA_MEDIATOR_RO || value.capability == RZA_MEDIATOR_RW);\n"
+        "    slot.epoch = value.epoch == 0 ? 0 : value.epoch - 1;\n"
+        "    slot.capability = value.capability;\n"
+        "    if (!slot.metadata) {\n"
+        "        slot.context = 0; slot.root = 0; slot.layout = 0; slot.callsite = 0;\n    }\n"
+        "    RezCavity *frame;\n");
+    String frame = context_fuzz_child_frame(adapter.world) ? "expiring" : "field";
+    host.appendf("    frame = rza_frame_%s(&contexts[context]);\n", frame);
+    host.append_string("    slot.generation = value.snapshot.gen == 0 ? 0 :\n"
+        "        (frame != NULL && frame->alive ? 1 : UINT32_MAX);\n"
+        "    return slot;\n}\n"
+        "[[maybe_unused]] static bool slot_contract(int context, Slot slot) {\n"
+        "    return slot.metadata && slot.value.context == &contexts[context] &&\n"
+        "        slot.value.epoch == rza_test_epoch(&contexts[context]) &&\n"
+        "        slot.value.export_id == 1 && slot.value.layout_id == 0 &&\n"
+        "        slot.value.reserved == 0 &&\n"
+        "        (slot.value.capability == RZA_MEDIATOR_RO ||\n"
+        "         slot.value.capability == RZA_MEDIATOR_RW);\n}\n");
+}
+
+fn void context_host_print_helpers(DString* host) {
+    host.append_string("static void descriptor_print(Slot slot) {\n"
+        "    printf(\" %d %d %llu %u %u %u %llu %u %u\", slot.metadata ? 1 : 0,\n"
+        "        slot.context, (unsigned long long)slot.epoch, slot.generation,\n"
+        "        slot.root, slot.layout, (unsigned long long)slot.extent,\n"
+        "        slot.capability, slot.callsite);\n}\n"
+        "[[maybe_unused]] static void print_step(\n"
+        "        int index, uint32_t code, uint32_t line,\n"
+        "        uint64_t completed, int alias, bool dereferenced, uint32_t nested,\n"
+        "        uint64_t nested_completed, Slot slot) {\n"
+        "    printf(\"D %d %u %u %llu %d %d %u %llu\", index, code, line,\n"
+        "        (unsigned long long)completed, alias, dereferenced ? 1 : 0,\n"
+        "        nested, (unsigned long long)nested_completed);\n"
+        "    descriptor_print(slot);\n    printf(\"\\n\");\n}\n"
+        "[[maybe_unused]] static bool accumulate_out(\n"
+        "        RzaContext *ctx, uint32_t sequence, uint32_t initial,\n"
+        "        uint32_t *total) {\n"
+        "    uint32_t actual = rza_test_out(ctx, sequence);\n"
+        "    if (actual < initial) return false;\n"
+        "    uint64_t sum = (uint64_t)*total + actual - initial;\n"
+        "    if (sum > UINT32_MAX) return false;\n"
+        "    *total = (uint32_t)sum;\n    return true;\n}\n");
+}
+
+fn void context_host_saved_declarations(ContextAdapter* adapter, DString* host) {
+    for (int i = 0; i < adapter.world.count; i++) {
+        if (!adapter.world.operations[i].has_saved_descriptor) continue;
+        host.appendf("static Slot saved_%d;\n", i);
+    }
+}
+
+fn void context_host_preamble(ContextAdapter* adapter, DString* host, String header) {
+    host.append_string("#include <stdbool.h>\n#include <stdint.h>\n"
+        "#include <stdio.h>\n#include <string.h>\n#include \"");
+    host.append(header);
+    host.append_string("\"\n");
+    context_host_hook_declarations(adapter, host);
+    context_host_types(adapter, host);
+    context_host_saved_declarations(adapter, host);
+    context_host_observer(host);
+    context_host_slot_helpers(adapter, host);
+    context_host_print_helpers(host);
+}
+
+
+fn void context_host_generation_injection(ContextAdapter* adapter, DString* host) {
+    if (adapter.world.next_generation == 0) return;
+    host.appendf("    rza_test_set_generation(&contexts[%d], %d);\n",
+        adapter.world.injection_context, adapter.world.next_generation);
+}
+
+fn void context_host_out_initializers(ContextAdapter* adapter, DString* host) {
+    for (int i = 0; i < adapter.cascade_count; i++) {
+        ContextAdapterCascade cascade = adapter.cascades[i];
+        for (int context = 0; context < CONTEXT_MODEL_COUNT; context++) {
+            uint initial = context == adapter.world.injection_context ? cascade.initial : 1;
+            host.appendf("    rza_test_set_out(&contexts[%d], %d, %d);\n",
+                context, cascade.sequence, initial);
+        }
+    }
+}
+
+fn void context_host_out_totals(ContextAdapter* adapter, DString* host, uint out) {
+    uint initial = adapter.world.out_generations[out];
+    if (initial == 0) initial = 1;
+    host.appendf("    uint32_t out_%d = index == %d ? %d : 1;\n",
+        out, adapter.world.injection_context, initial);
+    for (int i = 0; i < adapter.cascade_count; i++) {
+        ContextAdapterCascade cascade = adapter.cascades[i];
+        if (cascade.out != out) continue;
+        host.appendf("    if (!accumulate_out(ctx, %d, index == %d ? %d : 1,\n",
+            cascade.sequence, adapter.world.injection_context, cascade.initial);
+        host.appendf("            &out_%d)) return 1;\n", out);
+    }
+}
+
+fn void context_host_print_queue(DString* host) {
+    host.append_string("    uint32_t count = rza_test_queue_count(ctx);\n"
+        "    uint32_t head = rza_test_queue_head(ctx);\n"
+        "    for (uint32_t i = 0; i < count; i++) {\n"
+        "        int operation = rza_test_queue_operation(ctx, i);\n"
+        "        if (operation < 0 || operation >= 16) return 1;\n"
+        "        TaskMeta meta = task_meta[operation];\n"
+        "        uint32_t slot_index = (head + i) % REZ_ASYNC_MAX;\n"
+        "        printf(\"Q %d %u %lld %u %u %u %d %d %u\\n\", index, slot_index,\n"
+        "            (long long)meta.value, meta.fault, meta.line, meta.out,\n"
+        "            meta.abort ? 1 : 0, meta.enqueue ? 1 : 0, meta.reentry);\n"
+        "    }\n");
+}
+
+fn void context_host_print_context(ContextAdapter* adapter, DString* host) {
+    host.append_string("static int print_context(int index) {\n"
+        "    RzaContext *ctx = &contexts[index];\n"
+        "    Observer *observer = &observers[index];\n");
+    context_host_out_totals(adapter, host, 0);
+    context_host_out_totals(adapter, host, 1);
+    String frame = context_fuzz_child_frame(adapter.world) ? "expiring" : "field";
+    host.appendf("    RezCavity *frame = rza_frame_%s(ctx);\n", frame);
+    host.append_string("    uint32_t current = 0;\n"
+        "    int alive = 0;\n"
+        "    if (frame != NULL && frame->alive) {\n"
+        "        current = 1;\n        alive = 1;\n"
+        "    } else if (frame != NULL && frame->generation != 0) {\n"
+        "        current = UINT32_MAX;\n    }\n"
+        "    uint64_t epoch = rza_test_epoch(ctx);\n"
+        "    printf(\"C %d %u %u %llu %u %u %u %u %d %u %u %u %u %u %u %u\\n\",\n"
+        "        index, rza_test_state(ctx), rza_test_activity(ctx),\n"
+        "        (unsigned long long)(epoch == 0 ? 0 : epoch - 1),\n"
+        "        rza_test_generation(ctx), current, out_0, out_1, alive,\n"
+        "        rza_test_queue_head(ctx), rza_test_queue_count(ctx),\n"
+        "        observer->diagnostic, observer->diagnostic_line,\n"
+        "        observer->diagnostic_operation, observer->diagnostic_count,\n"
+        "        observer->handler);\n"
+        "    for (int slot = 0; slot < 4; slot++) {\n"
+        "        printf(\"M %d %d\", index, slot);\n"
+        "        descriptor_print(slots[index][slot]);\n"
+        "        printf(\"\\n\");\n"
+        "    }\n");
+    context_host_print_queue(host);
+    host.append_string("    return 0;\n}\n");
+}
+
+fn void context_host_save_reset(ContextAdapter* adapter, DString* host, int reset) {
+    for (int i = reset + 1; i < adapter.world.count; i++) {
+        ContextModelOperation op = adapter.world.operations[i];
+        if (!op.has_saved_descriptor) continue;
+        int nearest = -1;
+        for (int j = i - 1; j >= 0; j--) {
+            if (adapter.world.operations[j].kind == ContextModelOperationKind.RESET) {
+                nearest = j;
+                break;
+            }
+        }
+        if (nearest == reset) {
+            host.appendf("    saved_%d = slots[%d][%d];\n", i, op.source, op.slot);
+        }
+    }
+}
+
+fn void context_host_simple_operation(ContextAdapter* adapter, DString* host,
+        int index, ContextModelOperation op) {
+    host.appendf("    operation_begin(%d, %d, %d);\n", op.context, (int)op.kind,
+        op.reentry == ContextModelReentry.RESET ? 1 : 0);
+    switch (op.kind) {
+        case ContextModelOperationKind.BOOT:
+            host.appendf("    RzaResult status_%d = rza_boot(&contexts[%d]);\n",
+                index, op.context);
+        case ContextModelOperationKind.EXPORT:
+            host.appendf("    RzaResult status_%d = rza_export_%d(&contexts[%d]);\n",
+                index, index, op.context);
+        case ContextModelOperationKind.RESET:
+            context_host_save_reset(adapter, host, index);
+            host.appendf("    RzaResult status_%d = rza_context_reset(&contexts[%d]);\n",
+                index, op.context);
+        case ContextModelOperationKind.FRAME_ENTER:
+            host.appendf("    RzaResult status_%d = rza_enter(&contexts[%d]);\n",
+                index, op.context);
+        case ContextModelOperationKind.DECAY:
+            host.appendf("    RzaResult status_%d = rza_expire(&contexts[%d]);\n",
+                index, op.context);
+        default:
+            unreachable();
+    }
+    host.appendf("    print_step(%d, status_%d.code, status_%d.line, 0, 0, false,\n",
+        index, index, index);
+    host.appendf("        observers[%d].nested_code, observers[%d].nested_completed,\n",
+        op.context, op.context);
+    host.append_string("        (Slot){0});\n");
+    if (op.kind == ContextModelOperationKind.RESET) {
+        host.appendf("    if (status_%d.code == RZA_OK) {\n", index);
+        host.appendf("        memset(slots[%d], 0, sizeof(slots[%d]));\n",
+            op.context, op.context);
+        host.appendf("        observers[%d].diagnostic = 0;\n", op.context);
+        host.appendf("        observers[%d].diagnostic_line = 0;\n", op.context);
+        host.appendf("        observers[%d].diagnostic_operation = 0;\n", op.context);
+        host.appendf("        observers[%d].diagnostic_count = 0;\n    }\n", op.context);
+    }
+}
+
+fn void context_host_await(ContextAdapter* adapter, DString* host,
+        int index, ContextModelOperation op) {
+    host.appendf("    operation_begin(%d, %d, false);\n", op.context, (int)op.kind);
+    if (context_adapter_task_await(adapter.world) >= 0) {
+        host.append_string("    rza_test_await_nested_clear();\n");
+        host.appendf("    if (rza_test_arm_await(&contexts[%d]) != 0) return __LINE__;\n",
+            op.context);
+    }
+    if (context_adapter_fifo(adapter.world) >= 0) {
+        host.appendf("    if (rza_test_arm_fifo(&contexts[%d]) != 0) return __LINE__;\n",
+            op.context);
+    }
+    if (context_adapter_abort(adapter.world)) {
+        host.appendf("    rza_test_abort(&contexts[%d]);\n", op.context);
+    }
+    host.appendf("    RzaAwaitResult awaited_%d = rza_await(&contexts[%d]);\n",
+        index, op.context);
+    if (context_adapter_task_await(adapter.world) >= 0) {
+        host.appendf("    observers[%d].nested_code = rza_test_await_nested_code();\n",
+            op.context);
+        host.appendf("    observers[%d].nested_completed =\n"
+            "        rza_test_await_nested_completed();\n", op.context);
+    }
+    host.appendf("    print_step(%d, awaited_%d.result.code, awaited_%d.result.line,\n",
+        index, index, index);
+    host.appendf("        awaited_%d.completed, 0, false, observers[%d].nested_code,\n",
+        index, op.context);
+    host.appendf("        observers[%d].nested_completed, (Slot){0});\n", op.context);
+}
+
+
+fn void context_host_issue(DString* host, int index, ContextModelOperation op) {
+    host.appendf("    Slot slot_%d = slot_public(%d, %d, %d, %d);\n",
+        index, op.context, op.root, op.callsite, op.capability);
+    host.appendf("    slots[%d][%d] = slot_%d;\n", op.context, op.slot, index);
+    host.appendf("    print_step(%d, 0, 0, 0, 0, false, 0, 0, slot_%d);\n",
+        index, index);
+}
+
+fn void context_host_narrow(DString* host, int index, ContextModelOperation op) {
+    host.appendf("    Slot slot_%d = slots[%d][%d];\n", index, op.source, op.slot);
+    if (op.kind == ContextModelOperationKind.NARROW_RO) {
+        host.appendf("    slot_%d.value = rza_med_ro(slot_%d.value);\n", index, index);
+        host.appendf("    slot_%d.capability = slot_%d.value.capability;\n", index, index);
+        host.appendf("    RzaResult status_%d = {0};\n", index);
+    } else {
+        host.appendf("    RzaResult status_%d = rza_check_rw(&contexts[%d], slot_%d.value);\n",
+            index, op.context, index);
+    }
+    host.appendf("    print_step(%d, status_%d.code, status_%d.line, 0, 0, false,\n",
+        index, index, index);
+    host.appendf("        observers[%d].nested_code, observers[%d].nested_completed, slot_%d);\n",
+        op.context, op.context, index);
+}
+
+fn void context_host_deref(DString* host, int index, ContextModelOperation op) {
+    if (op.has_saved_descriptor) {
+        host.appendf("    Slot slot_%d = saved_%d;\n", index, index);
+    } else {
+        host.appendf("    Slot slot_%d = slots[%d][%d];\n", index, op.source, op.slot);
+    }
+    if (op.forged) {
+        host.appendf("    slot_%d.metadata = false;\n", index);
+        host.appendf("    slot_%d.value.export_id = 0;\n", index);
+    }
+    host.appendf("    void *cell_%d = rza_deref_cell(&contexts[%d], slot_%d.value);\n",
+        index, op.context, index);
+    host.appendf("    bool contract_%d = slot_contract(%d, slot_%d);\n",
+        index, op.context, index);
+    host.appendf("    uint32_t state_%d = rza_test_state(&contexts[%d]);\n",
+        index, op.context);
+    host.appendf("    uint32_t code_%d = state_%d == RZA_CONTEXT_EXHAUSTED ? 14 :\n",
+        index, index);
+    host.appendf("        (!contract_%d ? 13 : (cell_%d != NULL ? 0 : 2));\n",
+        index, index);
+    host.appendf("    print_step(%d, code_%d, 0, 0, 0, code_%d == 0, 0, 0, slot_%d);\n",
+        index, index, index, index);
+}
+
+fn void context_host_alias(DString* host, int index, ContextModelOperation op) {
+    host.appendf("    Slot left_%d = slots[%d][%d];\n", index, op.source, op.slot);
+    host.appendf("    Slot right_%d = slots[%d][%d];\n", index, op.source, op.other_slot);
+    host.appendf("    int alias_%d = 0;\n", index);
+    host.appendf("    if (slot_contract(%d, left_%d) && slot_contract(%d, right_%d) &&\n",
+        op.context, index, op.context, index);
+    host.appendf("            left_%d.callsite == %d && right_%d.callsite == %d) {\n",
+        index, op.callsite, index, op.callsite);
+    host.appendf("        if (left_%d.root != right_%d.root) alias_%d = 2;\n",
+        index, index, index);
+    host.appendf("        else if (left_%d.layout == right_%d.layout &&\n",
+        index, index);
+    host.appendf("                left_%d.extent == right_%d.extent) alias_%d = 1;\n",
+        index, index, index);
+    host.append_string("    }\n");
+    host.appendf("    print_step(%d, 0, 0, 0, alias_%d, false, 0, 0, left_%d);\n",
+        index, index, index);
+}
+
+fn void context_host_descriptor_operation(ContextAdapter* adapter, DString* host,
+        int index, ContextModelOperation op) {
+    (void)adapter;
+    host.appendf("    operation_begin(%d, %d, false);\n", op.context, (int)op.kind);
+    switch (op.kind) {
+        case ContextModelOperationKind.ISSUE:
+            context_host_issue(host, index, op);
+        case ContextModelOperationKind.NARROW_RO:
+        case ContextModelOperationKind.NARROW_RW:
+            context_host_narrow(host, index, op);
+        case ContextModelOperationKind.DEREF:
+            context_host_deref(host, index, op);
+        case ContextModelOperationKind.ALIAS:
+            context_host_alias(host, index, op);
+        default:
+            unreachable();
+    }
+}
+
+fn void context_host_set_handler(DString* host, int index, ContextModelOperation op) {
+    (void)index;
+    host.appendf("    operation_begin(%d, %d, false);\n", op.context, (int)op.kind);
+    host.appendf("    observers[%d].handler = %d;\n", op.context, op.value);
+    host.appendf("    rza_set_diagnostic_handler(&contexts[%d], on_diagnostic,\n"
+        "        &observers[%d]);\n", op.context, op.context);
+    host.appendf("    print_step(%d, 0, 0, 0, 0, false, 0, 0, (Slot){0});\n", index);
+}
+
+fn void context_host_operations(ContextAdapter* adapter, DString* host) {
+    for (int i = 0; i < adapter.world.count; i++) {
+        ContextModelOperation op = adapter.world.operations[i];
+        switch (op.kind) {
+            case ContextModelOperationKind.BOOT:
+            case ContextModelOperationKind.EXPORT:
+            case ContextModelOperationKind.RESET:
+            case ContextModelOperationKind.FRAME_ENTER:
+            case ContextModelOperationKind.DECAY:
+                context_host_simple_operation(adapter, host, i, op);
+            case ContextModelOperationKind.AWAIT:
+                context_host_await(adapter, host, i, op);
+            case ContextModelOperationKind.ISSUE:
+            case ContextModelOperationKind.NARROW_RO:
+            case ContextModelOperationKind.NARROW_RW:
+            case ContextModelOperationKind.DEREF:
+            case ContextModelOperationKind.ALIAS:
+                context_host_descriptor_operation(adapter, host, i, op);
+            case ContextModelOperationKind.SET_HANDLER:
+                context_host_set_handler(host, i, op);
+            default:
+                unreachable();
+        }
+    }
+}
+
+fn void context_host_resume(ContextAdapter* adapter, DString* host) {
+    if (!adapter.resume) return;
+    for (int i = 0; i < CONTEXT_MODEL_COUNT; i++) {
+        ContextModelContext context = adapter.resume_contexts[i];
+        host.appendf("    rza_test_set_epoch(&contexts[%d], %d + 1);\n", i, context.epoch);
+        host.appendf("    rza_test_set_generation(&contexts[%d], %d);\n",
+            i, context.next_generation);
+        host.appendf("    rza_test_set_state(&contexts[%d], %d);\n", i, (int)context.lifecycle);
+        host.appendf("    observers[%d].diagnostic = %d;\n", i, context.diagnostic.fault_code);
+        host.appendf("    observers[%d].diagnostic_line = %d;\n", i, context.diagnostic.line);
+        host.appendf("    observers[%d].diagnostic_operation = %d;\n",
+            i, context.diagnostic.operation);
+        host.appendf("    observers[%d].diagnostic_count = %d;\n", i, context.diagnostic.count);
+        host.appendf("    observers[%d].handler = %d;\n", i, context.handler);
+    }
+}
+
+fn String context_adapter_host(ContextAdapter* adapter, String header) {
+    DString host = dstring::temp();
+    context_host_preamble(adapter, &host, header);
+    context_host_print_context(adapter, &host);
+    host.append_string("int main(void) {\n"
+        "    rza_context_init(&contexts[0]);\n"
+        "    rza_context_init(&contexts[1]);\n"
+        "    for (int i = 0; i < 2; i++) {\n"
+        "        observers[i].ctx = &contexts[i];\n"
+        "        rza_set_diagnostic_handler(&contexts[i], on_diagnostic, &observers[i]);\n"
+        "    }\n");
+    context_host_out_initializers(adapter, &host);
+    context_host_generation_injection(adapter, &host);
+    context_host_resume(adapter, &host);
+    context_host_operations(adapter, &host);
+    host.append_string("    if (print_context(0) != 0 || print_context(1) != 0) {\n"
+        "        return 90;\n    }\n"
+        "    printf(\"E\\n\");\n    return 0;\n}\n");
+    return host.str_view();
+}
+
+
+fn long context_adapter_number(String text, bool* ok) {
+    if (text.len == 0) {
+        *ok = false;
+        return 0;
+    }
+    bool negative = text[0] == '-';
+    sz start = negative ? 1 : 0;
+    if (start == text.len) {
+        *ok = false;
+        return 0;
+    }
+    long value = 0;
+    for (sz i = start; i < text.len; i++) {
+        if (text[i] < '0' || text[i] > '9') {
+            *ok = false;
+            return 0;
+        }
+        value = value * 10 + (long)(text[i] - '0');
+    }
+    return negative ? -value : value;
+}
+
+fn long context_adapter_field(String[] fields, sz index, bool* ok) {
+    if (index >= fields.len) {
+        *ok = false;
+        return 0;
+    }
+    return context_adapter_number(fields[index], ok);
+}
+
+fn bool context_adapter_descriptor(String[] fields, sz offset,
+        ContextModelDescriptor* descriptor) {
+    bool ok = true;
+    descriptor.metadata = context_adapter_field(fields, offset, &ok) != 0;
+    descriptor.context = (int)context_adapter_field(fields, offset + 1, &ok);
+    descriptor.epoch = (ulong)context_adapter_field(fields, offset + 2, &ok);
+    descriptor.generation = (uint)context_adapter_field(fields, offset + 3, &ok);
+    descriptor.root = (uint)context_adapter_field(fields, offset + 4, &ok);
+    descriptor.layout = (uint)context_adapter_field(fields, offset + 5, &ok);
+    descriptor.extent = (ulong)context_adapter_field(fields, offset + 6, &ok);
+    descriptor.capability = (uint)context_adapter_field(fields, offset + 7, &ok);
+    descriptor.callsite = (uint)context_adapter_field(fields, offset + 8, &ok);
+    return ok;
+}
+
+fn bool context_adapter_parse_step(String line, ContextModelObservation* observed) {
+    String[] fields = line.tsplit(" ", skip_empty: true);
+    bool ok = true;
+    int index = (int)context_adapter_field(fields, 1, &ok);
+    if (!ok || fields.len != 18 || index != observed.count || index < 0 ||
+            index >= CONTEXT_MODEL_STEPS_MAX) return false;
+    ContextModelStep* step = &observed.steps[index];
+    step.code = (uint)context_adapter_field(fields, 2, &ok);
+    step.line = (uint)context_adapter_field(fields, 3, &ok);
+    step.completed = (ulong)context_adapter_field(fields, 4, &ok);
+    step.alias_result = (ContextModelAlias)(int)context_adapter_field(fields, 5, &ok);
+    step.dereferenced = context_adapter_field(fields, 6, &ok) != 0;
+    step.nested_code = (uint)context_adapter_field(fields, 7, &ok);
+    step.nested_completed = (ulong)context_adapter_field(fields, 8, &ok);
+    ok = context_adapter_descriptor(fields, 9, &step.descriptor) && ok;
+    if (ok) observed.count++;
+    return ok;
+}
+
+fn bool context_adapter_parse_context(String line, ContextModelObservation* observed,
+        int* seen) {
+    String[] fields = line.tsplit(" ", skip_empty: true);
+    bool ok = true;
+    int index = (int)context_adapter_field(fields, 1, &ok);
+    if (!ok || fields.len != 17 || index < 0 || index >= CONTEXT_MODEL_COUNT) return false;
+    ContextModelContext* context = &observed.contexts[index];
+    context.lifecycle = (ContextModelLifecycle)(int)context_adapter_field(fields, 2, &ok);
+    context.activity = (ContextModelActivity)(int)context_adapter_field(fields, 3, &ok);
+    context.epoch = (ulong)context_adapter_field(fields, 4, &ok);
+    context.next_generation = (uint)context_adapter_field(fields, 5, &ok);
+    context.current_generation = (uint)context_adapter_field(fields, 6, &ok);
+    context.out_generations[0] = (uint)context_adapter_field(fields, 7, &ok);
+    context.out_generations[1] = (uint)context_adapter_field(fields, 8, &ok);
+    context.frame_alive = context_adapter_field(fields, 9, &ok) != 0;
+    context.queue.head = (uint)context_adapter_field(fields, 10, &ok);
+    context.queue.count = (uint)context_adapter_field(fields, 11, &ok);
+    context.diagnostic.fault_code = (uint)context_adapter_field(fields, 12, &ok);
+    context.diagnostic.line = (uint)context_adapter_field(fields, 13, &ok);
+    context.diagnostic.operation = (uint)context_adapter_field(fields, 14, &ok);
+    context.diagnostic.count = (uint)context_adapter_field(fields, 15, &ok);
+    context.handler = (uint)context_adapter_field(fields, 16, &ok);
+    *seen |= 1 << index;
+    return ok && context.queue.count <= CONTEXT_MODEL_QUEUE_MAX;
+}
+
+fn bool context_adapter_parse_descriptor_row(String line,
+        ContextModelObservation* observed) {
+    String[] fields = line.tsplit(" ", skip_empty: true);
+    bool ok = true;
+    int context = (int)context_adapter_field(fields, 1, &ok);
+    int slot = (int)context_adapter_field(fields, 2, &ok);
+    if (!ok || fields.len != 12 || !context_model_index_ok(context) ||
+            !context_model_slot_ok(slot)) return false;
+    return context_adapter_descriptor(fields, 3,
+        &observed.contexts[context].descriptors[slot]);
+}
+
+fn bool context_adapter_parse_queue(String line, ContextModelObservation* observed) {
+    String[] fields = line.tsplit(" ", skip_empty: true);
+    bool ok = true;
+    int context = (int)context_adapter_field(fields, 1, &ok);
+    int slot = (int)context_adapter_field(fields, 2, &ok);
+    if (!ok || fields.len != 10 || !context_model_index_ok(context) ||
+            slot < 0 || slot >= CONTEXT_MODEL_QUEUE_MAX) return false;
+    ContextModelTask* task = &observed.contexts[context].queue.tasks[slot];
+    task.value = context_adapter_field(fields, 3, &ok);
+    task.fault_code = (uint)context_adapter_field(fields, 4, &ok);
+    task.line = (uint)context_adapter_field(fields, 5, &ok);
+    task.out = (uint)context_adapter_field(fields, 6, &ok);
+    task.abort = context_adapter_field(fields, 7, &ok) != 0;
+    task.enqueue_during_drain = context_adapter_field(fields, 8, &ok) != 0;
+    task.reentry = (ContextModelReentry)(int)context_adapter_field(fields, 9, &ok);
+    return ok;
+}
+
+fn ContextModelObservation context_adapter_parse(String output, int operations) {
+    ContextModelObservation observed;
+    String[] lines = normalize_lines(output).tsplit("\n", skip_empty: true);
+    int context = -1;
+    int seen = 0;
+    bool ended = false;
+    for (sz i = 0; i < lines.len; i++) {
+        String line = lines[i];
+        bool ok = true;
+        if (line.starts_with("O ")) {
+            context = (int)context_adapter_number(line[2..], &ok);
+            ok = ok && context_model_index_ok(context);
+        } else if (line.starts_with("D ")) {
+            ok = context_adapter_parse_step(line, &observed);
+        } else if (line.starts_with("C ")) {
+            ok = context_adapter_parse_context(line, &observed, &seen);
+        } else if (line.starts_with("M ")) {
+            ok = context_adapter_parse_descriptor_row(line, &observed);
+        } else if (line.starts_with("Q ")) {
+            ok = context_adapter_parse_queue(line, &observed);
+        } else if (line == "E") {
+            ended = true;
+        } else {
+            long value = context_adapter_number(line, &ok);
+            if (ok && !context_model_index_ok(context)) ok = false;
+            if (ok && observed.writes[context].count >= CONTEXT_MODEL_WRITE_MAX) ok = false;
+            if (ok) {
+                int index = observed.writes[context].count++;
+                observed.writes[context].values[index] = value;
+            }
+        }
+        if (!ok) return { .count = -1 };
+    }
+    if (!ended || seen != 3 || observed.count != operations) return { .count = -1 };
+    return observed;
+}
+
+
+fn ContextModelObservation context_adapter_tool_failure(String stage, ProcessResult result) {
+    io::eprintfn("CONTEXT_FUZZ production %s failed", stage);
+    print_result(result);
+    return { .count = -1 };
+}
+
+fn ContextModelObservation context_adapter_io_failure(String stage) {
+    io::eprintfn("CONTEXT_FUZZ production %s failed", stage);
+    return { .count = -1 };
+}
+
+ulong context_adapter_serial;
+
+fn ContextModelObservation? context_adapter_execute(ContextAdapter* adapter,
+        String source_path, String generated, String host_path, String executable) {
+    write_file(source_path, context_adapter_source(adapter))!;
+    ProcessResult emitted = run_simple({ compiler_path(), source_path, "--emit-lib",
+        "-o", generated })!;
+    if (emitted.status != 0 || emitted.stdout_text.len != 0 ||
+            emitted.stderr_text.len != 0) {
+        return context_adapter_tool_failure("emission", emitted);
+    }
+    context_adapter_injection(adapter);
+    context_adapter_append_hook(adapter, generated)!;
+    String header = string::tformat("%s.h", generated[:generated.len - 2]);
+    write_file(host_path, context_adapter_host(adapter, header))!;
+    ProcessResult compiled = compile_c_sources({ generated, host_path }, executable)!;
+    if (compiled.status != 0 || compiled.stderr_text.len != 0) {
+        return context_adapter_tool_failure("separate compilation", compiled);
+    }
+    ProcessResult runtime = run_program({ executable })!;
+    if (runtime.status != 0 || runtime.stderr_text.len != 0) {
+        return context_adapter_tool_failure("execution", runtime);
+    }
+    return context_adapter_parse(runtime.stdout_text, adapter.world.count);
+}
+
+fn ContextModelObservation context_adapter_run(ContextAdapter* adapter) {
+    ulong serial = context_adapter_serial++;
+    String base = string::tformat("context-production-%d", serial);
+    String source_path = temp_path(string::tformat("%s.rza", base));
+    String generated = temp_path(string::tformat("%s.c", base));
+    String host_path = temp_path(string::tformat("%s-host.c", base));
+    String executable = temp_path(string::tformat("%s.exe", base));
+    ContextModelObservation? observed = context_adapter_execute(adapter,
+        source_path, generated, host_path, executable);
+    if (catch observed) return context_adapter_io_failure("I/O");
+    return observed;
+}
+
+fn ContextModelObservation context_adapter_single(ContextFuzzWorld world) {
+    ContextAdapter adapter = { .world = world, .nested_sequence = -1 };
+    return context_adapter_run(&adapter);
+}
+
+fn int context_adapter_retry(ContextFuzzWorld world) {
+    int fault_index = context_adapter_boot_fault(world);
+    if (fault_index < 0) return -1;
+    for (int i = fault_index + 1; i < world.count; i++) {
+        if (world.operations[i].kind == ContextModelOperationKind.BOOT) return i;
+    }
+    return -1;
+}
+
+fn bool context_adapter_resumable(ContextModelObservation observed, int contexts) {
+    if (observed.count != contexts) return false;
+    for (int i = 0; i < CONTEXT_MODEL_COUNT; i++) {
+        if (observed.contexts[i].queue.count != 0 || observed.writes[i].count != 0) {
+            return false;
+        }
+        for (int j = 0; j < CONTEXT_MODEL_DESCRIPTORS_MAX; j++) {
+            if (observed.contexts[i].descriptors[j].metadata) return false;
+        }
+    }
+    return true;
+}
+
+fn ContextModelObservation context_adapter_two_phase(ContextFuzzWorld world, int retry) {
+    ContextFuzzWorld first_world = world;
+    first_world.count = retry;
+    ContextModelObservation first = context_adapter_single(first_world);
+    if (!context_adapter_resumable(first, retry)) return { .count = -1 };
+    ContextFuzzWorld second_world = world;
+    second_world.count = world.count - retry;
+    second_world.next_generation = 0;
+    second_world.out_generations = {};
+    for (int i = 0; i < second_world.count; i++) {
+        second_world.operations[i] = world.operations[retry + i];
+    }
+    ContextAdapter adapter = {
+        .world = second_world,
+        .nested_sequence = -1,
+        .resume = true,
+        .resume_contexts = first.contexts,
+    };
+    ContextModelObservation second = context_adapter_run(&adapter);
+    if (second.count != second_world.count) return { .count = -1 };
+    ContextModelObservation combined = second;
+    combined.count = world.count;
+    for (int i = 0; i < retry; i++) combined.steps[i] = first.steps[i];
+    for (int i = retry; i < world.count; i++) {
+        combined.steps[i] = second.steps[i - retry];
+    }
+    return combined;
+}
+
+fn ContextModelObservation context_adapter_observe(ContextFuzzWorld world) {
+    int retry = context_adapter_retry(world);
+    if (retry < 0) return context_adapter_single(world);
+    return context_adapter_two_phase(world, retry);
 }

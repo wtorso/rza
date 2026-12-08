@@ -234,6 +234,15 @@ static int check_valid_calls(RzaContext *a, RzaContext *b) {
     CHECK(rza_write_raw(a, bytes, 99).code == RZA_OK && read_at(a, bytes, 0) == 99);
     CHECK(rza_read_ring(b, rza_med_first_m(b), &result).code == RZA_OK && result == 111);
     CHECK(read_at(a, first, 0) == 32 && read_at(b, rza_med_second_m(b), 0) == 222);
+    RzaMediator original = rza_med_first_m(a);
+    RzaMediator restored = rza_med_ro(original);
+    CHECK(same_narrowed(original, restored, RZA_MEDIATOR_RO));
+    restored.capability = RZA_MEDIATOR_RW;
+    CHECK(same_narrowed(original, restored, RZA_MEDIATOR_RW));
+    CHECK(memcmp(&original, &restored, sizeof(original)) == 0);
+    CHECK(rza_write_ring(a, restored, 56).code == RZA_OK);
+    CHECK(read_at(a, original, 0) == 56 && read_at(a, second, 0) == 55);
+    CHECK(read_at(b, rza_med_first_m(b), 0) == 111);
     return 0;
 }
 

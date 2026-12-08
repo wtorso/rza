@@ -1,0 +1,37 @@
+cav expiring, field
+res state, field, 16
+med state_m, state, field
+proc setup:
+    cav tmp, field
+    res t, tmp, 8
+    ret
+med t_m, t, tmp
+proc worker:
+    casc trigger: t_m, state_m -> trigger_out[field]
+        mov one, 1
+        store [state_m + 0], one
+    endc
+    ret
+proc killer:
+    decay tmp
+    ret
+proc fail:
+    cav scratch, fail
+    mov maximum, 9223372036854775807
+    cadd overflow, maximum, 1
+    ret
+proc succeed:
+    cav success_scratch, succeed
+    mov result, 42
+    ret result
+proc enqueue_zero(value):
+    acasc zero: state_m -> zero_out
+        store [state_m + 0], value
+    endc
+    ret
+proc enqueue_one(value):
+    acasc one: state_m -> one_out
+        store [state_m + 8], value
+    endc
+    ret
+ret

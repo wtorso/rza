@@ -10,6 +10,7 @@ const uint CONTEXT_MODEL_OK = 0;
 const uint CONTEXT_MODEL_ABORT = 1;
 const uint CONTEXT_MODEL_DEAD_MEDIATOR = 2;
 const uint CONTEXT_MODEL_ORDINARY_FAULT = 3;
+const uint CONTEXT_MODEL_FRAME = 7;
 const uint CONTEXT_MODEL_ASYNC_QUEUE = 10;
 const uint CONTEXT_MODEL_ENTRY_STATE = 12;
 const uint CONTEXT_MODEL_MEDIATOR_CONTRACT = 13;
@@ -117,6 +118,7 @@ struct ContextModelWriteLog {
 struct ContextModel {
     ContextModelContext[CONTEXT_MODEL_COUNT] contexts;
     ContextModelWriteLog[CONTEXT_MODEL_COUNT] writes;
+    bool child_frame;
 }
 
 struct ContextModelOperation {
@@ -164,7 +166,7 @@ struct ContextModelObservation {
 }
 
 fn void context_model_init(ContextModel* model) {
-    *model = {};
+    *model = { .child_frame = true };
     for (int i = 0; i < CONTEXT_MODEL_COUNT; i++) {
         model.contexts[i].next_generation = 1;
         model.contexts[i].out_generations = { 1, 1 };
@@ -222,13 +224,28 @@ fn void context_model_exhaust(ContextModelContext* context, uint line,
 
 fn uint context_model_frame_enter(ContextModelContext* context, uint line,
         ContextModelOperationKind operation) {
-    if (context.next_generation == CONTEXT_MODEL_GENERATION_MAX) {
-        context_model_exhaust(context, line, operation);
-        return CONTEXT_MODEL_CONTEXT_EXHAUSTED;
+    if (context.next_generation == 0 ||
+            context.next_generation == CONTEXT_MODEL_GENERATION_MAX) {
+        context_model_diagnostic(context, CONTEXT_MODEL_FRAME, line, operation);
+        return CONTEXT_MODEL_FRAME;
     }
-    context.current_generation = context.next_generation;
     context.next_generation++;
-    context.frame_alive = true;
+    return CONTEXT_MODEL_OK;
+}
+
+fn uint context_model_enqueue_task(ContextModelContext* context,
+        ContextModelOperation op) {
+    if (op.out >= 2 || context.out_generations[op.out] == CONTEXT_MODEL_GENERATION_MAX) {
+        context.queue = {};
+        context_model_diagnostic(context, CONTEXT_MODEL_ASYNC_QUEUE, op.line, op.kind);
+        return CONTEXT_MODEL_ASYNC_QUEUE;
+    }
+    context.out_generations[op.out]++;
+    if (!context_model_enqueue(&context.queue, context_model_task(op))) {
+        context.queue = {};
+        context_model_diagnostic(context, CONTEXT_MODEL_ASYNC_QUEUE, op.line, op.kind);
+        return CONTEXT_MODEL_ASYNC_QUEUE;
+    }
     return CONTEXT_MODEL_OK;
 }
 
@@ -270,14 +287,19 @@ fn void context_model_write(ContextModel* model, int context, long value) {
 
 fn uint context_model_reset(ContextModelContext* context) {
     if (context.activity != ContextModelActivity.IDLE) return CONTEXT_MODEL_ENTRY_STATE;
+    if (context.lifecycle == ContextModelLifecycle.EXHAUSTED) {
+        return CONTEXT_MODEL_CONTEXT_EXHAUSTED;
+    }
     ulong epoch = context.epoch + 1;
     uint handler = context.handler;
+    uint next_generation = context.next_generation;
+    uint[2] out_generations = context.out_generations;
     *context = {
         .lifecycle = ContextModelLifecycle.READY,
         .activity = ContextModelActivity.IDLE,
         .epoch = epoch,
-        .next_generation = 1,
-        .out_generations = { 1, 1 },
+        .next_generation = next_generation,
+        .out_generations = out_generations,
         .handler = handler,
     };
     return CONTEXT_MODEL_OK;
@@ -316,26 +338,33 @@ fn ContextModelStep context_model_boot(ContextModel* model, ContextModelOperatio
         return step;
     }
     context.activity = ContextModelActivity.BOOT;
+    step.code = context_model_frame_enter(context, 0, op.kind);
+    if (step.code == CONTEXT_MODEL_OK && model.child_frame) {
+        step.code = context_model_frame_enter(context, 1, op.kind);
+        step.line = 1;
+    }
+    if (step.code != CONTEXT_MODEL_OK) {
+        context.lifecycle = ContextModelLifecycle.BOOT_FAILED;
+        context.activity = ContextModelActivity.IDLE;
+        return step;
+    }
+    step.line = 0;
+    context.current_generation = 1;
+    context.frame_alive = true;
+    context.lifecycle = ContextModelLifecycle.BOOTED;
     if (op.fault_code != CONTEXT_MODEL_OK) {
         context.lifecycle = ContextModelLifecycle.BOOT_FAILED;
+        context.queue = {};
         step.code = op.fault_code;
         step.line = op.line;
         context_model_diagnostic(context, op.fault_code, op.line, op.kind);
         ContextModelStep nested = context_model_reentry(model, op.context, op.reentry);
         step.nested_code = nested.code;
         step.nested_completed = nested.completed;
-        context.activity = ContextModelActivity.IDLE;
-        return step;
+    } else if (op.enqueue) {
+        step.code = context_model_enqueue_task(context, op);
+        step.line = step.code == CONTEXT_MODEL_OK ? 0 : op.line;
     }
-    step.code = context_model_frame_enter(context, op.line, op.kind);
-    if (step.code == CONTEXT_MODEL_OK) {
-        context.lifecycle = ContextModelLifecycle.BOOTED;
-        if (op.enqueue && !context_model_enqueue(&context.queue, context_model_task(op))) {
-            step.code = CONTEXT_MODEL_ASYNC_QUEUE;
-            context_model_diagnostic(context, step.code, op.line, op.kind);
-        }
-    }
-    step.line = op.line;
     context.activity = ContextModelActivity.IDLE;
     return step;
 }
@@ -356,17 +385,23 @@ fn ContextModelStep context_model_export(ContextModel* model, ContextModelOperat
         return step;
     }
     context.activity = ContextModelActivity.EXPORT;
+    step.code = context_model_frame_enter(context, op.line, op.kind);
+    if (step.code != CONTEXT_MODEL_OK) {
+        context.queue = {};
+        context.activity = ContextModelActivity.IDLE;
+        return step;
+    }
     if (op.fault_code != CONTEXT_MODEL_OK) {
+        context.queue = {};
         step.code = op.fault_code;
         step.line = op.line;
         context_model_diagnostic(context, op.fault_code, op.line, op.kind);
         ContextModelStep nested = context_model_reentry(model, op.context, op.reentry);
         step.nested_code = nested.code;
         step.nested_completed = nested.completed;
-    } else if (op.enqueue && !context_model_enqueue(&context.queue, context_model_task(op))) {
-        step.code = CONTEXT_MODEL_ASYNC_QUEUE;
-        step.line = op.line;
-        context_model_diagnostic(context, step.code, op.line, op.kind);
+    } else if (op.enqueue) {
+        step.code = context_model_enqueue_task(context, op);
+        step.line = step.code == CONTEXT_MODEL_OK ? 0 : op.line;
     }
     context.activity = ContextModelActivity.IDLE;
     return step;
@@ -391,8 +426,7 @@ fn ContextModelStep context_model_await(ContextModel* model, ContextModelOperati
         step.code = CONTEXT_MODEL_CONTEXT_EXHAUSTED;
         return step;
     }
-    if (context.lifecycle != ContextModelLifecycle.BOOTED &&
-            context.lifecycle != ContextModelLifecycle.BOOT_FAILED) {
+    if (context.lifecycle != ContextModelLifecycle.BOOTED) {
         step.code = CONTEXT_MODEL_ENTRY_STATE;
         return step;
     }
@@ -412,19 +446,14 @@ fn ContextModelStep context_model_await(ContextModel* model, ContextModelOperati
             break;
         }
         context_model_write(model, op.context, task.value);
-        if (context.out_generations[task.out] == CONTEXT_MODEL_GENERATION_MAX) {
-            step.code = CONTEXT_MODEL_CONTEXT_EXHAUSTED;
-            step.line = task.line;
-            context_model_exhaust(context, task.line, op.kind);
-            break;
-        }
-        context.out_generations[task.out]++;
         step.completed++;
         if (task.enqueue_during_drain) {
             ContextModelTask nested = task;
             nested.value++;
             nested.enqueue_during_drain = false;
             nested.reentry = ContextModelReentry.NONE;
+            assert(context.out_generations[nested.out] < CONTEXT_MODEL_GENERATION_MAX);
+            context.out_generations[nested.out]++;
             bool queued = context_model_enqueue(&context.queue, nested);
             assert(queued);
         }
@@ -479,6 +508,7 @@ fn ContextModelStep context_model_narrow(ContextModel* model, ContextModelOperat
     if (op.kind == ContextModelOperationKind.NARROW_RW &&
             step.descriptor.capability != CONTEXT_MODEL_RW) {
         step.code = CONTEXT_MODEL_MEDIATOR_CONTRACT;
+        context_model_diagnostic(context, step.code, 0, op.kind);
         return step;
     }
     if (op.kind == ContextModelOperationKind.NARROW_RO) {
@@ -565,6 +595,16 @@ fn ContextModelStep context_model_execute(ContextModel* model, ContextModelOpera
                 step.code = CONTEXT_MODEL_ENTRY_STATE;
                 return step;
             }
+            if (context.lifecycle == ContextModelLifecycle.EXHAUSTED) {
+                step.code = CONTEXT_MODEL_CONTEXT_EXHAUSTED;
+                return step;
+            }
+            if (context.lifecycle != ContextModelLifecycle.BOOTED) {
+                step.code = CONTEXT_MODEL_ENTRY_STATE;
+                return step;
+            }
+            step.code = context_model_frame_enter(context, op.line, op.kind);
+            if (step.code != CONTEXT_MODEL_OK) return step;
             context.frame_alive = false;
             context.current_generation = CONTEXT_MODEL_GENERATION_MAX;
             return step;

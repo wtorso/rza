@@ -67,6 +67,8 @@ fn void context_fuzz_coverage_print() {
         context_fuzz_coverage.valid, context_fuzz_coverage.invalid,
         context_fuzz_coverage.valid_mask, context_fuzz_coverage.invalid_mask);
     io::printfn("CONTEXT_OPERATIONS mask=%x", context_fuzz_coverage.operation_mask);
+    io::printfn("CONTEXT_PRODUCTION separate_tu=%d observations=public-abi",
+        context_fuzz_coverage.valid + context_fuzz_coverage.invalid);
 }
 
 fn int context_fuzz_coverage_selftest() {
