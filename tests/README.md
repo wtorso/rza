@@ -69,19 +69,23 @@ The separate `context-fuzz` command contributes exactly one host-only PASS row. 
 model owns two contexts, lifecycle/activity states, epochs, generation counters, descriptors,
 queues, diagnostics, and abstract completed writes. It calls no production semantic helper and
 performs no post-exit process-memory inspection. The corpus executes 64 valid and 64 invalid host
-operation sequences with closed `0xffff`, `0xff`, and `0xfff` scenario/operation masks. Known
-answers cover lifecycle transitions, fault retry, exhausted awaits, reset persistence, stale and
-cross-context descriptors, callsite-local aliases, RO/RW narrowing, explicit FIFO drains, and A/B
-isolation. Flipped-observation self-tests check mismatch detection; shrinking preserves the seed
-and mismatch class.
+operation sequences with closed `0x1ffff`, `0xff`, and `0xbff` scenario/operation masks; the ALIAS
+operation bit is deliberately excluded. Known answers cover lifecycle transitions, fault retry,
+exhausted awaits, reset persistence, terminal epoch exhaustion, stale and cross-context descriptors,
+RO/RW narrowing, explicit FIFO drains, and A/B isolation. Callsite-local alias facts are model-only.
+Flipped-observation self-tests check mismatch detection; shrinking preserves the seed and mismatch
+class.
 
 The production adapter emits a generated C/header pair for every sequence, compiles generated C and
 its host as separate translation units, and compares public-ABI observations before process exit.
-Generation-counter injection and captured-state observation hooks exist only in generated test
-variants, never in production APIs.
-The differential covers sequential generated drains. Enqueue-during-drain FIFO is covered only by
-C callbacks through the real runtime queue helper in `tests/host/runtime_safety.c`; the current RZA
-grammar rejects nested RZA enqueue, so no end-to-end nested-RZA coverage is claimed.
+Descriptor observations use actual export/layout metadata, not seed root/callsite/layout fields.
+Pending queue observations use callback identity/order and actual `ac_state_N.values`/`.meds`
+captures; pending fault/line/OUT/abort/reentry fields are not inferred from the seed. Epoch,
+generation-counter, and captured-state hooks exist only in generated test variants, never in
+production APIs. Differential coverage includes sequential generated drains and terminal reset.
+Enqueue-during-drain FIFO is covered only by C callbacks through the real runtime queue helper in
+`tests/host/runtime_safety.c`; the current RZA grammar rejects nested RZA enqueue, so no end-to-end
+nested-RZA coverage is claimed.
 
 The separate `procedure-fuzz` command contributes exactly one host-only PASS row, distinct from the
 directed `procedure-calls` command. Its test-only model executes a small three-procedure value world

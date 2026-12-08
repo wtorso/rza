@@ -2,9 +2,9 @@ module rza_tests;
 
 import std::io;
 
-const ulong CONTEXT_FUZZ_VALID_MASK_ALL = ((ulong)1 << 16) - 1;
+const ulong CONTEXT_FUZZ_VALID_MASK_ALL = ((ulong)1 << 17) - 1;
 const ulong CONTEXT_FUZZ_INVALID_MASK_ALL = ((ulong)1 << 8) - 1;
-const ulong CONTEXT_FUZZ_OPERATION_MASK_ALL = ((ulong)1 << 12) - 1;
+const ulong CONTEXT_FUZZ_OPERATION_MASK_ALL = ((ulong)1 << 12) - 1 - ((ulong)1 << 10);
 
 struct ContextFuzzCoverage {
     ulong valid_mask;
@@ -71,22 +71,27 @@ fn void context_fuzz_coverage_print() {
         context_fuzz_coverage.valid + context_fuzz_coverage.invalid);
 }
 
+fn ContextModelOperationKind context_fuzz_coverage_kind(int seed) {
+    int kind = seed % 11;
+    return (ContextModelOperationKind)(kind >= 10 ? kind + 1 : kind);
+}
+
 fn int context_fuzz_coverage_selftest() {
     context_fuzz_coverage_reset();
     for (int seed = 0; seed < 64; seed++) {
         ContextFuzzWorld valid = {
             .valid = true,
-            .scenario = (ContextFuzzValid)(seed % 16),
+            .scenario = (ContextFuzzValid)(seed % 17),
             .count = 1,
         };
-        valid.operations[0].kind = (ContextModelOperationKind)(seed % 12);
+        valid.operations[0].kind = context_fuzz_coverage_kind(seed);
         context_fuzz_coverage_record(&valid);
         ContextFuzzWorld invalid = {
             .valid = false,
             .mutation = (ContextFuzzInvalid)(seed % 8),
             .count = 1,
         };
-        invalid.operations[0].kind = (ContextModelOperationKind)(seed % 12);
+        invalid.operations[0].kind = context_fuzz_coverage_kind(seed);
         context_fuzz_coverage_record(&invalid);
     }
     bool ok = expect(context_fuzz_coverage_closed(),

@@ -18,6 +18,7 @@ const uint CONTEXT_MODEL_CONTEXT_EXHAUSTED = 14;
 const uint CONTEXT_MODEL_RO = 1;
 const uint CONTEXT_MODEL_RW = 2;
 const uint CONTEXT_MODEL_GENERATION_MAX = 0xffffffff;
+const ulong CONTEXT_MODEL_EPOCH_MAX = 0xfffffffffffffffe;
 
 const uint CONTEXT_MODEL_DIAG_ARITHMETIC_OVERFLOW = 1;
 const uint CONTEXT_MODEL_DIAG_ASYNC_OUTPUT_EXHAUSTED = 2;
@@ -39,6 +40,7 @@ enum ContextModelActivity : char {
     EXPORT,
     AWAIT,
     HOST,
+    RESETTING,
 }
 
 enum ContextModelAlias : char {
@@ -86,6 +88,7 @@ struct ContextModelTask {
     uint line;
     uint out;
     bool abort;
+    bool capture_valid;
     ContextModelReentry reentry;
 }
 
@@ -241,6 +244,10 @@ fn void context_model_diagnostic(ContextModelContext* context, uint fault_code, 
 fn void context_model_exhaust(ContextModelContext* context, uint line,
         ContextModelOperationKind operation) {
     context.lifecycle = ContextModelLifecycle.EXHAUSTED;
+    context.activity = ContextModelActivity.RESETTING;
+    context.current_generation = 0;
+    context.frame_alive = false;
+    context.descriptors = {};
     context.queue = {};
     context_model_diagnostic(context, CONTEXT_MODEL_CONTEXT_EXHAUSTED, line, operation);
 }
@@ -279,6 +286,7 @@ fn ContextModelTask context_model_task(ContextModelOperation op) {
         .line = op.line,
         .out = op.out,
         .abort = op.abort,
+        .capture_valid = true,
         .reentry = op.task_reentry,
     };
 }
@@ -310,6 +318,10 @@ fn void context_model_write(ContextModel* model, int context, long value) {
 fn uint context_model_reset(ContextModelContext* context) {
     if (context.activity != ContextModelActivity.IDLE) return CONTEXT_MODEL_ENTRY_STATE;
     if (context.lifecycle == ContextModelLifecycle.EXHAUSTED) {
+        return CONTEXT_MODEL_CONTEXT_EXHAUSTED;
+    }
+    if (context.epoch == CONTEXT_MODEL_EPOCH_MAX) {
+        context_model_exhaust(context, 0, ContextModelOperationKind.RESET);
         return CONTEXT_MODEL_CONTEXT_EXHAUSTED;
     }
     ulong epoch = context.epoch + 1;
@@ -492,11 +504,11 @@ fn ContextModelStep context_model_issue(ContextModel* model, ContextModelOperati
         .context = op.context,
         .epoch = context.epoch,
         .generation = context.current_generation,
-        .root = op.root,
-        .layout = op.layout,
+        .root = (uint)op.slot + 1,
+        .layout = 0,
         .extent = op.extent,
         .capability = op.capability,
-        .callsite = op.callsite,
+        .callsite = 0,
     };
     context.descriptors[op.slot] = step.descriptor;
     return step;
@@ -521,6 +533,10 @@ fn ContextModelStep context_model_narrow(ContextModel* model, ContextModelOperat
         step.code = CONTEXT_MODEL_MEDIATOR_CONTRACT;
         context_model_diagnostic(context, step.code, 0, op.kind);
         return step;
+    }
+    if (op.kind == ContextModelOperationKind.NARROW_RW) {
+        step.code = context_model_frame_enter(context, op.line, op.kind);
+        if (step.code != CONTEXT_MODEL_OK) return step;
     }
     if (op.kind == ContextModelOperationKind.NARROW_RO) {
         step.descriptor.capability = CONTEXT_MODEL_RO;
@@ -573,6 +589,19 @@ fn ContextModelStep context_model_alias(ContextModel* model, ContextModelOperati
     return step;
 }
 
+fn ContextModelStep context_model_reset_step(ContextModel* model, ContextModelOperation op) {
+    ContextModelStep step;
+    ContextModelContext* context = &model.contexts[op.context];
+    step.code = context_model_reset(context);
+    if (context.activity == ContextModelActivity.RESETTING) {
+        ContextModelStep nested = context_model_reentry(model, op.context, op.reentry);
+        step.nested_code = nested.code;
+        step.nested_completed = nested.completed;
+        context.activity = ContextModelActivity.IDLE;
+    }
+    return step;
+}
+
 fn ContextModelStep context_model_execute(ContextModel* model, ContextModelOperation op) {
     ContextModelStep step;
     if (!context_model_index_ok(op.context)) {
@@ -588,8 +617,7 @@ fn ContextModelStep context_model_execute(ContextModel* model, ContextModelOpera
         case ContextModelOperationKind.AWAIT:
             return context_model_await(model, op);
         case ContextModelOperationKind.RESET:
-            step.code = context_model_reset(context);
-            return step;
+            return context_model_reset_step(model, op);
         case ContextModelOperationKind.FRAME_ENTER:
             if (context.activity != ContextModelActivity.IDLE ||
                     context.lifecycle != ContextModelLifecycle.BOOTED) {
